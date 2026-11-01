@@ -1,0 +1,31 @@
+{
+  "name": "visualizer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Live isometric city of a project's architecture and the Claude Code sessions working on it.",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "vite build",
+    "start": "node --no-warnings server/index.mjs",
+    "index": "node --no-warnings server/cli.mjs index",
+    "hooks:install": "node server/hooks-install.mjs install",
+    "hooks:uninstall": "node server/hooks-install.mjs uninstall",
+    "autostart:install": "node scripts/autostart.mjs install",
+    "autostart:uninstall": "node scripts/autostart.mjs uninstall"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.170.0",
+    "gsap": "^3.12.5",
+    "playwright": "^1.64.1",
+    "three": "^0.170.0",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}
