@@ -389,7 +389,8 @@ export class CityView {
     e.stage.style.visibility = e.overlay.style.visibility = e.tags.style.visibility = notCity ? 'hidden' : '';
     e.compass.style.visibility = schem ? 'hidden' : '';
     // the domain map's own panel takes the left; the open sessions lead the task log instead
-    e.left.style.display = which === 'domain' ? 'none' : 'flex';
+    // '' (not 'flex') so the stylesheet decides: .panel is flex, and hidden on phones
+    e.left.style.display = which === 'domain' ? 'none' : '';
     this.renderLog();
     e.levelChip.style.display = notCity ? 'none' : '';
     e.cityOpts.style.display = notCity ? 'none' : '';
