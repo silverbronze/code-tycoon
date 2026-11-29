@@ -429,6 +429,14 @@ div.pp-grp > .pp-row { padding-left: 24px; }
   .bd-row .bd-sel { flex: 1 1 0; min-width: 0; max-width: none; }
   .bd-row .chip.go { flex: 1 0 100%; }
 }
+/* phone = check in and act (same query as PHONE_MQ in phone.ts): tasks, to-do, open sessions,
+   then slim project cards; the deep-dive panels (coaching, setup audit, weekly numbers,
+   untracked folders) stay on the desktop */
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  .overview .coach, .overview .sa, .overview .ov-h2row, .overview .grid.small,
+  .pcard .weekrow, .pcard .spark, .pcard .path { display: none; }
+  .overview .os { order: -1; }
+}
 .pcard .untrack.confirm { color: #fff; background: var(--red); font-size: 12px; font-weight: 600; }
 
 @media (max-width: 1700px) { .chip.wide { display: none; } }
@@ -462,6 +470,9 @@ div.pp-grp > .pp-row { padding-left: 24px; }
   .topbar .back { width: 44px; height: 44px; }
   .controls { height: 46px; }
   .pcard .untrack { padding: 12px 14px; }
+  /* iOS Safari zooms the whole page in on focus when a field's text is under 16px (and never
+     zooms back out), pushing the layout past the screen edges — keep every field at 16px */
+  input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select, [contenteditable] { font-size: 16px !important; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }
