@@ -1,8 +1,15 @@
-/* ---------------- project page on a phone (phone.ts): a list, no maps ---------------- */
-.phone { position: absolute; inset: 0; overflow-y: auto; background: var(--bg); color: var(--text);
-  padding: 0 16px calc(112px + env(safe-area-inset-bottom)); /* room for the floating mic */ }
-.ph-top { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; margin: 0 -16px; padding: calc(8px + env(safe-area-inset-top)) 16px 8px 8px;
-  background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+/* ---------------- Code Tycoon on a phone (phone.ts): two lists, no maps ---------------- */
+/* --px: the side padding, wider on a phone on its side (the notch) */
+.phone { --px: max(16px, env(safe-area-inset-left), env(safe-area-inset-right)); position: absolute; inset: 0; overflow-y: auto; overscroll-behavior-y: contain;
+  background: var(--bg); color: var(--text); padding: 0 var(--px) calc(40px + env(safe-area-inset-bottom)); -webkit-tap-highlight-color: transparent; }
+.ph-top { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; margin: 0 calc(-1 * var(--px)); padding: calc(6px + env(safe-area-inset-top)) var(--px) 6px calc(var(--px) - 8px);
+  min-height: 56px; box-sizing: border-box; background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.ph-grow { flex: 1; }
+.ph-logo { height: 24px; margin-left: 8px; display: block; }
+/* the mic docks in the header (voice.ts); the language is picked in Settings */
+.ph-top .vc-lang { display: none; }
+.ph-top .vc.docked .vc-btn { width: 44px; height: 44px; border-radius: 12px; }
+.ph-top .chip.icon { width: 44px; height: 44px; justify-content: center; }
 .ph-back { width: 44px; height: 44px; flex: none; border: 0; background: none; font-size: 22px; color: var(--text); border-radius: 10px; cursor: pointer; }
 .ph-back:active { background: rgba(0, 0, 0, 0.06); }
 .ph-name { margin: 0; font: 600 20px/1.2 var(--ui); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -20,6 +27,8 @@
 .ph-none { margin: 0; color: var(--muted); font-size: 14px; }
 .ph-card, .ph-task, .ph-alert { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--panel-solid); }
 .ph-card { cursor: pointer; }
+/* a press shows at once, as in an app */
+.ph-card:active, .ph-task.needs-you:active, .ph-prow:active, .ph-back:active { background: rgba(0, 0, 0, 0.05); }
 .ph-card.needs-you, .ph-task.needs-you { border-color: var(--red); box-shadow: inset 3px 0 0 var(--red); }
 .ph-card.focus { box-shadow: 0 0 0 2px var(--text); }
 .ph-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
@@ -52,4 +61,24 @@
 .ph-ltext.mono { font: 13px var(--mono); white-space: normal; overflow-wrap: anywhere; }
 .ph-more { margin-top: 8px; }
 .ph-more summary { min-height: 44px; display: flex; align-items: center; font-size: 14px; color: var(--text); cursor: pointer; }
+/* old alerts only: one quiet line, not an empty section with buttons */
+.ph-quiet { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 13px; color: var(--dim); }
+.ph-link { min-height: 44px; padding: 0; border: 0; background: none; font: 500 14px var(--ui); color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+/* home: a session's project, and the tracked projects as rows */
+.ph-proj { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ph-rows { gap: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-solid); overflow: hidden; }
+.ph-prow { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 0 8px 0 14px; border: 0; border-bottom: 1px solid var(--line);
+  background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
+.ph-prow:last-child { border-bottom: 0; }
+.ph-pname { flex: 1; min-width: 0; font-size: 15px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ph-chev { width: 20px; font-size: 22px; color: var(--dim); text-align: center; }
+.phone .pulse.big { margin: 0; }
+/* home: the board panel (board.ts, phone layout) - the to-do first, then a short task box */
+.phone-board { margin: 14px 0 0; }
+.phone-board .bd-todo { margin-bottom: 8px; }
+.phone-board .bd-todo-h em { display: none; }
+.phone-board .bd-todo-h b { font-size: 17px; }
+.phone-board > .ov-h { margin: 18px 0 10px; font: 600 12px/1 var(--ui); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.phone-board .bd-row .bd-sel { flex: 1 1 100%; max-width: none; }
+.phone-board .bd-row .chip.go { flex: 1 1 100%; justify-content: center; font-size: 15px; }
 .ph-foot { margin: 32px 0 0; font-size: 13px; color: var(--dim); text-align: center; }

@@ -14,8 +14,8 @@
   --violet: #5c5c5c;
   --red: #d2232a;
   --green: #111111;
-  --ui: 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+  --ui: 'Space Grotesk Variable', 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, Consolas, monospace;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 var(--ui); overflow: hidden; }
@@ -412,31 +412,7 @@ div.pp-grp > .pp-row { padding-left: 24px; }
 /* no hover on touch screens: keep it visible, quieter */
 @media (hover: none) { .pcard .untrack { opacity: 0.6; } }
 .pcard .untrack:hover { color: var(--text); border-color: var(--line-2); }
-/* phone: the task box is what you come for, so it goes first; the hero shrinks to a slim
-   logo + settings row (no slogan) and the pulse meters move below the board */
-@media (max-width: 760px) {
-  .overview { display: flex; flex-direction: column; padding: 12px 16px 112px; }
-  .overview > * { flex-shrink: 0; }
-  /* the slots are display: contents, so their children are the flex items */
-  .overview .ov-hero { order: -2; }
-  .overview .setup, .overview > .board { order: -1; }
-  .ov-hero { flex-wrap: nowrap; align-items: center; gap: 12px; margin-bottom: 4px; }
-  .brand p { display: none; }
-  .brand h1 img { height: 26px; }
-  .ov-switches { padding-top: 0; }
-  .board .ov-h:first-child { margin-top: 8px; }
-  .pulse.big { margin: 28px 0 8px; }
-  .bd-row .bd-sel { flex: 1 1 0; min-width: 0; max-width: none; }
-  .bd-row .chip.go { flex: 1 0 100%; }
-}
-/* phone = check in and act (same query as PHONE_MQ in phone.ts): tasks, to-do, open sessions,
-   then slim project cards; the deep-dive panels (coaching, setup audit, weekly numbers,
-   untracked folders) stay on the desktop */
-@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
-  .overview .coach, .overview .sa, .overview .ov-h2row, .overview .grid.small,
-  .pcard .weekrow, .pcard .spark, .pcard .path { display: none; }
-  .overview .os { order: -1; }
-}
+/* on a phone the overview is not used: main.ts opens PhoneHome (phone.ts) instead */
 .pcard .untrack.confirm { color: #fff; background: var(--red); font-size: 12px; font-weight: 600; }
 
 @media (max-width: 1700px) { .chip.wide { display: none; } }

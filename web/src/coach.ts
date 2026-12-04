@@ -1,6 +1,6 @@
 import './coach.css';
 import { api, type Coach, type CoachSession, type CoachKind, type CoachRoll, type CoachHabit } from './api';
-import { h, put, morph, ago, dur, money } from './util';
+import { h, put, morph, ago, dur, money, every } from './util';
 
 // How sessions use context and cache, for the whole machine or one project, with
 // the sessions behind each number and what would have saved money in each.
@@ -21,10 +21,10 @@ export class CoachPanel {
   private open: string | null = null;
   private data: Coach | null = null;
   private details = new Map<string, CoachSession>();
-  private timer = 0;
+  private stopTick = () => {}; // every(): rests while the page is hidden
   private loading = false;
 
-  constructor() { this.load(); this.timer = window.setInterval(() => this.load(), 60e3); }
+  constructor() { this.load(); this.stopTick = every(60e3, () => this.load()); }
 
   private async load() {
     if (this.loading) return;
@@ -176,7 +176,7 @@ export class CoachPanel {
     return box;
   }
 
-  dispose() { clearInterval(this.timer); }
+  dispose() { this.stopTick(); }
 }
 
 function seg<T>(opts: [string, T][], cur: T, on: (v: T) => void) {

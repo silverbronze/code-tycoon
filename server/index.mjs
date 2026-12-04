@@ -89,9 +89,13 @@ function city(pid, fresh = false) {
 
 // --- websocket fan-out ----------------------------------------------------
 const clients = new Set();
+// Pages without a map (the overview, both phone views) subscribe `quiet`: they get what changes
+// a list (sessions, alerts, the board, git sync) but not the stream of map events (one message
+// per tool call in every project), which on a phone through the relay was most of the traffic.
+const QUIET_OK = new Set(['session', 'alert', 'alert-resolved', 'alerts-dismissed', 'board', 'board-removed', 'ship', 'indexed', 'sync']);
 function broadcast(msg, pid) {
   const s = JSON.stringify(msg);
-  for (const c of clients) if (c.readyState === 1 && (!pid || !c.pid || c.pid === pid)) c.send(s);
+  for (const c of clients) if (c.readyState === 1 && (!pid || !c.pid || c.pid === pid) && (!c.quiet || QUIET_OK.has(msg.type))) c.send(s);
 }
 // alerts go to every page (desktop notifications work from any view); pages filter by pid
 // cards show how the session's current task is going
@@ -280,6 +284,22 @@ function taskDetail(id) {
   return { ...taskOut(t, cost.c), prompt: t.prompt, events: evs, tokens: { in: cost.i, out: cost.o } };
 }
 
+// alert kinds that ask for action; the coaching notes (cache expired, compacted, cost) are desktop reading
+const URGENT_ALERTS = new Set(['collision', 'overlap', 'needs-you', 'loop', 'failing', 'red-stop']);
+
+// a project card's numbers: open sessions, what waits on you, git sync, 14 days of cost (and tasks per day)
+function projectRow(p, open, withSpark = true) {
+  const day0 = Date.now() - 14 * 86400e3;
+  let spark = null;
+  if (p.tracked && withSpark) {
+    spark = new Array(14).fill(0);
+    for (const r of db.prepare('SELECT CAST((ts - ?) / 86400000 AS INTEGER) d, COUNT(*) n FROM tasks WHERE project_id=? AND ts > ? GROUP BY d').all(day0, p.id, day0)) if (r.d >= 0 && r.d < 14) spark[r.d] = r.n;
+  }
+  return { ...p, spark, open: open.filter(s => s.pid === p.id).length,
+    needs: open.filter(s => s.pid === p.id && s.state === 'needs-you').length, indexing: indexing.get(p.id) || null, sync: p.tracked ? syncStatus(p.id) : null,
+    cost14: p.tracked ? db.prepare('SELECT COALESCE(SUM(cost),0) c FROM usage WHERE project_id=? AND ts > ?').get(p.id, day0).c : null };
+}
+
 function send(res, code, body, req) {
   const json = typeof body === 'string' ? body : JSON.stringify(body);
   const gz = json.length > 4096 && /gzip/.test(req.headers['accept-encoding'] || '');
@@ -295,7 +315,37 @@ function readBytes(req, max = 10e6) {
   return new Promise((r, j) => { const c = []; let n = 0; req.on('data', d => { n += d.length; if (n > max) { req.destroy(); j(new Error('recording too long')); } else c.push(d); }); req.on('end', () => r(Buffer.concat(c))); });
 }
 
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+
+// Static files (dist/), read per request so a new build shows without a restart. A phone on a
+// slow line, or one coming in through the relay, paid the full 1.2 MB of JavaScript on every
+// visit: text files are now compressed once per build (brotli, or gzip) and kept in memory,
+// Vite's hashed /assets/ files are cached by the browser for good (their name changes with
+// their content), and everything else is revalidated with an ETag.
+const TEXT = new Set(['.html', '.js', '.css', '.svg', '.json', '.webmanifest']);
+const packed = new Map(); // file -> { key, etag, raw, br, gz }
+function serveStatic(req, res, f) {
+  const st = fs.statSync(f), ext = path.extname(f);
+  const key = st.size + ':' + st.mtimeMs;
+  let p = packed.get(f);
+  if (!p || p.key !== key) {
+    const raw = fs.readFileSync(f);
+    p = { key, raw, etag: '"' + crypto.createHash('sha1').update(raw).digest('base64url').slice(0, 16) + '"', br: null, gz: null };
+    if (TEXT.has(ext) && raw.length > 1024) {
+      p.br = zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length } });
+      p.gz = zlib.gzipSync(raw, { level: 9 });
+    }
+    packed.set(f, p);
+  }
+  const immutable = f.startsWith(path.join(DIST, 'assets') + path.sep);
+  const head = { 'content-type': MIME[ext] || 'application/octet-stream', etag: p.etag, vary: 'accept-encoding',
+    'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache' };
+  if (req.headers['if-none-match'] === p.etag) { res.writeHead(304, head); return res.end(); }
+  const ae = req.headers['accept-encoding'] || '';
+  const [body, enc] = p.br && /\bbr\b/.test(ae) ? [p.br, 'br'] : p.gz && /gzip/.test(ae) ? [p.gz, 'gzip'] : [p.raw, null];
+  res.writeHead(200, { ...head, 'content-length': body.length, ...(enc ? { 'content-encoding': enc } : {}) });
+  res.end(req.method === 'HEAD' ? undefined : body);
+}
 
 const server = http.createServer(async (req, res) => {
   if (!allowed(req)) { res.writeHead(403).end(); return; }
@@ -320,15 +370,8 @@ const server = http.createServer(async (req, res) => {
       if (parts[1] === 'projects' && parts.length === 2) {
         const all = u.searchParams.get('all') === '1';
         const open = openSessions();
-        const day0 = Date.now() - 14 * 86400e3;
-        const sparkQ = db.prepare('SELECT CAST((ts - ?) / 86400000 AS INTEGER) d, COUNT(*) n FROM tasks WHERE project_id=? AND ts > ? GROUP BY d');
-        const rows = listProjects(all).map(p => {
-          let spark = null;
-          if (p.tracked) { spark = new Array(14).fill(0); for (const r of sparkQ.all(day0, p.id, day0)) if (r.d >= 0 && r.d < 14) spark[r.d] = r.n; }
-          return { ...p, spark, open: open.filter(s => s.pid === p.id).length,
-            needs: open.filter(s => s.pid === p.id && s.state === 'needs-you').length, indexing: indexing.get(p.id) || null, sync: p.tracked ? syncStatus(p.id) : null,
-            cost14: p.tracked ? db.prepare('SELECT COALESCE(SUM(cost),0) c FROM usage WHERE project_id=? AND ts > ?').get(p.id, day0).c : null };
-        });
+        // ?lite=1 (the phone's home): no sparklines, they are desktop reading
+        const rows = listProjects(all).map(p => projectRow(p, open, u.searchParams.get('lite') !== '1'));
         const names = new Map(db.prepare('SELECT id, name FROM projects').all().map(r => [r.id, r.name]));
         return send(res, 200, { projects: rows, summarizer: summarizerStatus(),
           sessions: open.map(s => ({ ...s, project: names.get(s.pid) || null, tracked: trackedSet().has(s.pid) })) }, req);
@@ -441,7 +484,7 @@ const server = http.createServer(async (req, res) => {
           return fs.createReadStream(f).pipe(res);
         }
         if (req.method !== 'POST' && parts[2] && parts[3] === 'output') { const r = taskOutput(parts[2]); return send(res, r.error ? 404 : 200, r, req); }
-        if (req.method !== 'POST') return send(res, 200, listBoard(), req);
+        if (req.method !== 'POST') return send(res, 200, listBoard({ pid: u.searchParams.get('pid'), lite: u.searchParams.get('lite') === '1' }), req);
         if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
         const b = JSON.parse(await readBody(req) || '{}');
         const r = parts[2] ? boardAction(parts[2], parts[3], b) : createTask(b);
@@ -466,12 +509,19 @@ const server = http.createServer(async (req, res) => {
           dismissAlerts(Array.isArray(b.ids) ? b.ids.map(Number) : null, b.pid ?? null);
           return send(res, 200, { ok: true }, req);
         }
+        // ?urgent=1 (phone): only the open ones that ask for action, the newest 30 and how many there are
+        if (u.searchParams.get('urgent') === '1') {
+          const all = listAlerts(u.searchParams.get('pid'), 500).filter(a => !a.resolved && URGENT_ALERTS.has(a.kind));
+          return send(res, 200, { alerts: all.slice(0, 30), total: all.length }, req);
+        }
         return send(res, 200, { alerts: listAlerts(u.searchParams.get('pid')) }, req);
       }
       const pid = parts[2];
       if (parts[1] === 'projects' && pid) {
         const proj = db.prepare('SELECT * FROM projects WHERE id=?').get(pid);
         if (!proj) return send(res, 404, { error: 'unknown project' }, req);
+        // one project's card (the phone's project page), instead of the whole list every refresh
+        if (parts.length === 3 && req.method === 'GET') return send(res, 200, { project: projectRow(proj, openSessions(), false) }, req);
         if (parts[3] === 'track' && req.method === 'POST') {
           setTracked(pid, true);
           if (!indexing.has(pid)) {
@@ -587,8 +637,7 @@ const server = http.createServer(async (req, res) => {
     let f = path.join(DIST, u.pathname === '/' ? 'index.html' : u.pathname);
     if (!f.startsWith(DIST) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) f = path.join(DIST, 'index.html');
     if (!fs.existsSync(f)) { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('Run `npm run build` first, or use `npm run dev`.'); }
-    res.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' });
-    fs.createReadStream(f).pipe(res);
+    serveStatic(req, res, f);
   } catch (e) {
     console.error(e);
     if (!res.headersSent) send(res, 500, { error: e.message }, req);
@@ -599,7 +648,7 @@ const wss = new WebSocketServer({ server, path: '/ws', verifyClient: ({ req }) =
 wss.on('error', () => {}); // ws re-emits the http server's errors; handled on `server` below
 wss.on('connection', ws => {
   clients.add(ws);
-  ws.on('message', m => { try { const j = JSON.parse(m); if (j.type === 'subscribe') ws.pid = j.pid || null; } catch {} });
+  ws.on('message', m => { try { const j = JSON.parse(m); if (j.type === 'subscribe') { ws.pid = j.pid || null; ws.quiet = !!j.quiet; } } catch {} });
   ws.on('close', () => clients.delete(ws));
 });
 

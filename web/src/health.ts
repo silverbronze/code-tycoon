@@ -1,5 +1,5 @@
 import { api, live, type Health } from './api';
-import { h, put, morph, ago } from './util';
+import { h, put, morph, ago, every } from './util';
 
 const FACTOR_HINT: Record<string, string> = {
   shipping: 'Open Insights: what landed this week', tidiness: 'Open Review: uncommitted files, riskiest first',
@@ -14,14 +14,14 @@ export class HealthChip {
   el: HTMLButtonElement;
   private data: Health | null = null;
   private pop: HTMLDivElement | null = null;
-  private timer = 0;
+  private stopTick = () => {}; // every(): rests while the page is hidden
   private pending = 0;
   private off: () => void;
 
   constructor(private pid: string, private opts: { onData?: (d: Health, prev: Health | null) => void; onFactor?: (key: string) => void } = {}) {
     this.el = h('button', { class: 'chip health', title: 'City health: how well work in this project lands', onclick: (e: Event) => { e.stopPropagation(); this.toggle(); } }, 'Health …');
     this.refresh();
-    this.timer = window.setInterval(() => this.refresh(), 60e3);
+    this.stopTick = every(60e3, () => this.refresh());
     // a commit or a finished task can move the score; wait for the burst to settle
     this.off = live.on(m => { if (m.type === 'session' && !this.pending) this.pending = window.setTimeout(() => { this.pending = 0; this.refresh(); }, 15e3); });
   }
@@ -105,7 +105,7 @@ export class HealthChip {
   }
 
   dispose() {
-    clearInterval(this.timer); clearTimeout(this.pending);
+    this.stopTick(); clearTimeout(this.pending);
     this.off();
     this.close();
   }

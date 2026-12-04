@@ -1,5 +1,5 @@
 import { api, live, type PulseT, type PulseDetail, type ProcBreakdown, type IdleScan, type IdleProc, type StopResult } from './api';
-import { h, put, morph, heldBy, ago, dur } from './util';
+import { h, put, morph, heldBy, ago, dur, every } from './util';
 
 const GB = 1024 ** 3;
 const gb = (n: number) => (n / GB).toFixed(n < 10 * GB ? 1 : 0);
@@ -19,7 +19,7 @@ const WORK = new Set(['sessions', 'needs', 'tracked']);
 // with what it is made of.
 export class Pulse {
   el: HTMLDivElement;
-  private timer = 0;
+  private stopTick = () => {}; // every(): rests while the page is hidden
   private off: () => void;
   private pending = 0;
   private pop: HTMLDivElement | null = null;
@@ -36,7 +36,7 @@ export class Pulse {
   constructor(private variant: 'big' | 'strip') {
     this.el = h('div', { class: 'pulse ' + variant + (variant === 'strip' ? ' glass' : '') });
     this.refresh();
-    this.timer = window.setInterval(() => this.refresh(), 5000);
+    this.stopTick = every(5000, () => this.refresh());
     this.off = live.on(m => { if (m.type === 'session' && !this.pending) this.pending = window.setTimeout(() => { this.pending = 0; this.refresh(); }, 800); });
   }
 
@@ -304,7 +304,7 @@ export class Pulse {
     return box;
   }
 
-  dispose() { this.close(); clearInterval(this.timer); clearTimeout(this.pending); this.off(); this.el.remove(); }
+  dispose() { this.close(); this.stopTick(); clearTimeout(this.pending); this.off(); this.el.remove(); }
 }
 
 // matches IDLE_AFTER in server/idle.mjs
