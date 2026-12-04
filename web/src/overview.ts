@@ -1,5 +1,5 @@
 import { api, live, type Project, type OpenSession, type Weekly, type Setup, type SyncStatus } from './api';
-import { h, put, morph, heldBy, ago, bytes, dur, tail, money } from './util';
+import { h, put, morph, heldBy, ago, bytes, dur, tail, money, every } from './util';
 import { Pulse } from './pulse';
 import { CoachPanel } from './coach';
 import { BoardPanel } from './board';
@@ -11,7 +11,7 @@ const GROUPS: [string, string][] = [['needs-you', 'Needs you'], ['working', 'Wor
 
 export class Overview {
   root: HTMLDivElement;
-  private timer = 0;
+  private stopTick = () => {}; // every(): rests while the page is hidden
   private soon = 0;
   private off: (() => void) | null = null;
   private showAll = false;
@@ -30,8 +30,8 @@ export class Overview {
     parent.appendChild(this.root);
     this.render();
     api.setup().then(s => { this.setup = s; this.render(); }).catch(() => {});
-    this.timer = window.setInterval(() => this.render(), 5000);
-    live.subscribe(null);
+    this.stopTick = every(5000, () => this.render());
+    live.subscribe(null, true); // no map events on the overview
     // live messages come in bursts while sessions work: one rebuild per burst
     this.off = live.on(m => { if ((m.type === 'session' || m.type === 'indexed' || m.type === 'sync') && !this.soon) this.soon = window.setTimeout(() => { this.soon = 0; this.render(); }, 400); });
     settings.onSetupChange.push(this.onSetup);
@@ -221,7 +221,7 @@ export class Overview {
       cell('wait', w.waitMedian ? dur(w.waitMedian) : '–', w.waitMedian, p.waitMedian, 'down', 'Median time a finished turn waited for your next prompt'));
   }
 
-  dispose() { clearInterval(this.timer); settings.onSetupChange = settings.onSetupChange.filter(f => f !== this.onSetup); this.off?.(); this.pulse.dispose(); this.coach.dispose(); this.board.dispose(); this.setupAudit.dispose(); this.root.remove(); }
+  dispose() { this.stopTick(); settings.onSetupChange = settings.onSetupChange.filter(f => f !== this.onSetup); this.off?.(); this.pulse.dispose(); this.coach.dispose(); this.board.dispose(); this.setupAudit.dispose(); this.root.remove(); }
 }
 
 function spark(v: number[]) {

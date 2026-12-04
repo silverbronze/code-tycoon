@@ -89,7 +89,7 @@ const NODE: Record<Kind, { stroke: string; fill: string; label: string; group: s
   schedule: { ...ENT, label: 'Entry point', group: 'Schedules' },
 };
 const isEntry = (k: Kind): k is EKind => k === 'page' || k === 'http' || k === 'cli' || k === 'hook' || k === 'schedule';
-const UI = "'Space Grotesk', system-ui, sans-serif", MONO = "'JetBrains Mono', Consolas, monospace";
+const UI = "'Space Grotesk Variable', 'Space Grotesk', system-ui, sans-serif", MONO = "'JetBrains Mono Variable', 'JetBrains Mono', Consolas, monospace";
 // layout, in world units (one unit is a pixel at zoom 1)
 const CW = 176, CH = 46, GAP = 14, PAD = 14, HEAD = 36, DGAP = 72, G = 18; // G: routing cell, one lane (wide enough that lines side by side read as two)
 const DGAP_MIN = 100, LANES_X = 6, LANES_Y = 8; // gutters: the narrowest, and how many extra lanes they may grow by (rule 11)

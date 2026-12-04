@@ -3,7 +3,7 @@
 // alone (questions, secrets, manual steps, commands it was not allowed to run) shows up
 // in "Your to-do"; answering the last one sends the answers back and the session carries on.
 import { api, live, type Board, type BoardTask, type BoardAsk, type BoardStep, type ShipInfo, type ShipRecipe, type ShipStep } from './api';
-import { h, morph, heldBy, ago, dur, money, autoGrow } from './util';
+import { h, morph, heldBy, ago, dur, money, autoGrow, every } from './util';
 import { notify } from './notify';
 import './board.css';
 
@@ -36,10 +36,14 @@ export class BoardPanel {
   private todoEl: HTMLElement;
   private listEl: HTMLElement;
   private off: () => void;
-  private timer = 0;
+  private stopTick = () => {}; // every(): rests while the page is hidden
 
-  constructor() {
-    this.text = h('textarea', { class: 'bd-text', rows: 2, 'data-k': 'new', 'aria-label': 'New task', placeholder: 'A task for any of your projects, a list of them, or one change for many (“in all my sites…”). Code Tycoon splits a list into separate tasks, finds each one’s project and runs it in a Claude Code session there.',
+  private loadedAt = 0;
+
+  // phone: the to-do first, then a short task box without the model picker (the project's
+  // model is the default), then the task list; the desktop keeps the box on top
+  constructor(private opts: { phone?: boolean } = {}) {
+    this.text = h('textarea', { class: 'bd-text', rows: 2, 'data-k': 'new', 'aria-label': 'New task', placeholder: opts.phone ? 'A task for any project, or a list of them' : 'A task for any of your projects, a list of them, or one change for many (“in all my sites…”). Code Tycoon splits a list into separate tasks, finds each one’s project and runs it in a Claude Code session there.',
       onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this.add(); } } });
     this.fitText = autoGrow(this.text);
     this.pick = h('select', { class: 'bd-sel', title: 'Which project the task is for', 'aria-label': 'Project', onchange: () => this.nameDefault() }, h('option', { value: '' }, 'Find the project for me'));
@@ -49,17 +53,18 @@ export class BoardPanel {
     this.addErr = h('div', { class: 'bd-err' });
     this.todoEl = h('div', { class: 'bd-todo' });
     this.listEl = h('div', { class: 'bd-list' });
-    this.el = h('section', { class: 'board' },
-      h('h2', { class: 'ov-h' }, 'Tasks, all projects'),
-      h('div', { class: 'bd-compose' }, this.text,
-        h('div', { class: 'bd-row' }, this.pick, this.model,
-          h('span', { class: 'bd-hint' }, 'Ctrl+Enter'), this.addBtn),
-        this.addErr),
-      this.todoEl, this.listEl);
+    const compose = h('div', { class: 'bd-compose' }, this.text,
+      h('div', { class: 'bd-row' }, this.pick, opts.phone ? null : this.model,
+        opts.phone ? null : h('span', { class: 'bd-hint' }, 'Ctrl+Enter'), this.addBtn),
+      this.addErr);
+    this.el = opts.phone
+      ? h('section', { class: 'board phone-board' }, this.todoEl, h('h2', { class: 'ov-h' }, 'New task'), compose, this.listEl)
+      : h('section', { class: 'board' }, h('h2', { class: 'ov-h' }, 'Tasks, all projects'), compose, this.todoEl, this.listEl);
     this.load();
-    this.timer = window.setInterval(() => this.load(), 60e3);
+    // live board messages keep it current; the full reload (~70 KB) only catches what they missed
+    this.stopTick = every(5 * 60e3, () => this.load());
     this.off = live.on(m => {
-      if (m.type === 'connected') this.load();
+      if (m.type === 'connected' && Date.now() - this.loadedAt > 3000) this.load(); // not twice on the first connect
       if (m.type === 'board' && this.data) {
         const t = m.task as BoardTask, i = this.data.tasks.findIndex(x => x.id === t.id);
         const was = i >= 0 ? this.data.tasks[i] : null;
@@ -73,6 +78,7 @@ export class BoardPanel {
   }
 
   private async load() {
+    this.loadedAt = Date.now();
     try { this.data = await api.board(); } catch { return; }
     this.render();
   }
@@ -595,7 +601,7 @@ export class BoardPanel {
         t.state !== 'running' ? h('button', { class: 'chip ghost', disabled: busy, onclick: () => this.act(t, 'delete') }, 'Delete') : null));
   }
 
-  dispose() { this.off(); clearInterval(this.timer); this.el.remove(); }
+  dispose() { this.off(); this.stopTick(); this.el.remove(); }
 }
 
 // a task's own branch (git projects): where its merge into the main folder stands

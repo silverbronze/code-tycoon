@@ -68,8 +68,14 @@ function save(t, pub = true) {
   if (pub) for (const l of listeners) l({ type: 'board', task: view(t) });
 }
 
-export function listBoard() {
-  const list = [...tasks.values()];
+// lite (the phone's project page): one project's tasks as one-liners, without runs, steps,
+// questions or worktrees, and without the picker lists; the whole board was ~330 KB a refresh
+const liteView = t => ({ id: t.id, pid: t.pid, project: t.project, state: t.state, text: t.text.slice(0, 300), tldr: t.tldr || null,
+  summary: t.summary ? t.summary.slice(0, 300) : null, error: t.error ? String(t.error).slice(0, 300) : null,
+  created: t.created, updated: t.updated, open: openAsks(t).length, asks: [], runs: [], steps: [] });
+export function listBoard({ pid = null, lite = false } = {}) {
+  const list = [...tasks.values()].filter(t => !pid || t.pid === pid);
+  if (lite) return { tasks: list.sort((a, b) => b.created - a.created).map(liteView), projects: [], ships: {} };
   return { tasks: list.sort((a, b) => b.created - a.created).map(view),
     // model: what a task here runs on when no model is picked (the project's latest session's)
     projects: profiles().map(p => ({ id: p.id, name: p.name, root: p.root, tracked: p.tracked, model: effectiveModel(projectModel(p.id)) })),

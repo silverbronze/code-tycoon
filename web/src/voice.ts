@@ -50,6 +50,8 @@ export class Voice {
     };
     setInterval(dock, 1000);
     window.addEventListener('hashchange', () => setTimeout(dock, 50));
+    window.addEventListener('vz-view', dock); // main.ts built a page: its header may have a slot
+    dock();
     window.addEventListener('keydown', e => {
       // by physical key, so it works on Russian and Hebrew layouts too
       if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyV') { e.preventDefault(); this.toggle(); }

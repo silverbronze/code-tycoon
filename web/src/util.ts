@@ -174,3 +174,14 @@ export function bytes(n: number) {
 }
 export function tail(p: string, n = 2) { return p.split('/').slice(-n).join('/'); }
 export function money(n: number) { return n >= 100 ? '$' + Math.round(n) : n >= 1 ? '$' + n.toFixed(2) : n > 0 ? '$' + n.toFixed(3) : '$0'; }
+
+// setInterval that rests while the page is hidden (a phone in a pocket, a background tab) and
+// runs once as soon as it is shown again, if a tick was missed. Returns the stop function.
+export function every(ms: number, fn: () => void) {
+  let last = Date.now();
+  const tick = () => { if (document.visibilityState === 'visible') { last = Date.now(); fn(); } };
+  const t = window.setInterval(tick, ms);
+  const vis = () => { if (document.visibilityState === 'visible' && Date.now() - last >= ms) tick(); };
+  document.addEventListener('visibilitychange', vis);
+  return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); };
+}

@@ -285,7 +285,9 @@ async function get<T>(url: string): Promise<T> {
   return r.json();
 }
 export const api = {
-  projects: (all = false) => get<{ projects: Project[]; sessions: OpenSession[]; summarizer: { enabled: boolean; running: boolean; total: number; done: number } }>(`/api/projects${all ? '?all=1' : ''}`),
+  projects: (all = false, lite = false) => get<{ projects: Project[]; sessions: OpenSession[]; summarizer: { enabled: boolean; running: boolean; total: number; done: number } }>(`/api/projects${all ? '?all=1' : lite ? '?lite=1' : ''}`),
+  // one project's card (phone project page)
+  project: (id: string) => get<{ project: Project }>(`/api/projects/${enc(id)}`),
   pulse: () => get<PulseT>('/api/pulse'),
   pulseDetail: (k: string) => get<PulseDetail>(`/api/pulse/${enc(k)}`),
   stopProcs: async (pids: number[]) => { const r = await post('/api/procs/stop', { pids }); if (!r.ok) throw new Error(String(r.status)); return r.json() as Promise<StopResult>; },
@@ -303,6 +305,8 @@ export const api = {
   setSync: async (pid: string, b: { pull?: boolean; push?: boolean }) => { const r = await post(`/api/projects/${enc(pid)}/sync`, b), d = await r.json(); if (!r.ok) throw new Error(d.error || String(r.status)); return d as SyncStatus; },
   syncNow: async (pid: string, how: 'now' | 'rebase') => { const r = await post(`/api/projects/${enc(pid)}/sync/${how}`, {}), d = await r.json(); if (!r.ok) throw new Error(d.error || String(r.status)); return d; },
   board: () => get<Board>('/api/board'),
+  // one project's tasks as one-liners (phone): no runs, steps, questions or picker lists
+  boardLite: (pid: string) => get<Board>(`/api/board?pid=${enc(pid)}&lite=1`),
   addTask: async (b: { text: string; pid?: string | null; mode: 'ask' | 'full'; autoRun: boolean; pause?: boolean; model?: string | null }) => {
     const r = await post('/api/board', b), d = await r.json();
     if (!r.ok) throw new Error(d.error || String(r.status));
@@ -321,6 +325,8 @@ export const api = {
   coach: (days: number, pid?: string | null) => get<Coach>(`/api/coach?days=${days}${pid ? '&pid=' + enc(pid) : ''}`),
   coachSession: (sid: string) => get<CoachSession>(`/api/coach/session/${enc(sid)}`),
   alerts: (pid?: string) => get<{ alerts: Alert[] }>(`/api/alerts${pid ? '?pid=' + enc(pid) : ''}`),
+  // the open alerts that ask for action, newest 30, and how many there are (phone)
+  urgentAlerts: (pid: string) => get<{ alerts: Alert[]; total: number }>(`/api/alerts?pid=${enc(pid)}&urgent=1`),
   dismiss: (ids: number[] | null, pid?: string) => post('/api/alerts/dismiss', { ids, pid: pid ?? null }),
   changes: (id: string) => get<Changes>(`/api/projects/${enc(id)}/changes`),
   health: (id: string) => get<Health>(`/api/projects/${enc(id)}/health`),
@@ -360,16 +366,26 @@ export class Live {
   private ws: WebSocket | null = null;
   private handlers: Handler[] = [];
   private pid: string | null = null;
+  private quiet = false;
   private retry = 500;
-  constructor() { this.connect(); }
+  constructor() {
+    this.connect();
+    // a phone suspends the page in the background and the socket usually dies with it: on the
+    // way back, reconnect at once instead of waiting out the backoff
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && this.ws && this.ws.readyState > 1) { this.retry = 500; clearTimeout(this.again); this.connect(); }
+    });
+  }
+  private again = 0;
   private connect() {
     const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
     this.ws = ws;
-    ws.onopen = () => { this.retry = 500; this.subscribe(this.pid); this.handlers.forEach(h => h({ type: 'connected' })); };
+    ws.onopen = () => { this.retry = 500; this.subscribe(this.pid, this.quiet); this.handlers.forEach(h => h({ type: 'connected' })); };
     ws.onmessage = e => { const m = JSON.parse(e.data); this.handlers.forEach(h => h(m)); };
-    ws.onclose = () => { this.handlers.forEach(h => h({ type: 'disconnected' })); setTimeout(() => this.connect(), this.retry = Math.min(this.retry * 2, 8000)); };
+    ws.onclose = () => { if (this.ws !== ws) return; this.handlers.forEach(h => h({ type: 'disconnected' })); this.again = window.setTimeout(() => this.connect(), this.retry = Math.min(this.retry * 2, 8000)); };
   }
-  subscribe(pid: string | null) { this.pid = pid; if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ type: 'subscribe', pid })); }
+  // quiet: a page without a map, which needs no map events (server/index.mjs QUIET_OK)
+  subscribe(pid: string | null, quiet = false) { this.pid = pid; this.quiet = quiet; if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ type: 'subscribe', pid, quiet })); }
   on(h: Handler) { this.handlers.push(h); return () => { this.handlers = this.handlers.filter(x => x !== h); }; }
 }
 export const live = new Live();
