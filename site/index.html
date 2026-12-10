@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Code Tycoon: manage, prompt and code your projects from anywhere</title>
-<meta name="description" content="Your Claude Code setup on a dedicated server. Hand agents tasks from any device, get reports back, and watch every session on a live map of your code.">
+<meta name="description" content="Reach every Claude Code and Codex session from your phone. Start free with a tunnel to your own PC, hand agents tasks, get reports back, and move to your own server anytime.">
 <link rel="canonical" href="https://codetycoon.dev/">
 <meta name="theme-color" content="#f4f5f6">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://codetycoon.dev/">
 <meta property="og:site_name" content="Code Tycoon">
 <meta property="og:title" content="Code Tycoon: manage, prompt and code your projects from anywhere">
-<meta property="og:description" content="Your skills and setup on a dedicated server. Run agents from anywhere, get reports back, answer only when they need you.">
+<meta property="og:description" content="Start free with a tunnel to your own PC. Run agents from anywhere, get reports back, answer only when they need you.">
 <meta property="og:image" content="https://codetycoon.dev/media/sessions.webp">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -39,7 +39,7 @@
       "@id": "https://codetycoon.dev/#app",
       "name": "Code Tycoon",
       "url": "https://codetycoon.dev/",
-      "description": "Your Claude Code setup on a dedicated server. Hand agents tasks from any device, get reports back, and watch every session on a live map of your code.",
+      "description": "Reach every Claude Code and Codex session from your phone. Start free with a tunnel to your own PC, hand agents tasks, get reports back, and move to your own server anytime.",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Windows, macOS, Linux, Web",
       "image": "https://codetycoon.dev/media/sessions.webp",
@@ -47,7 +47,7 @@
       "codeRepository": "https://github.com/silverbronze/code-tycoon",
       "publisher": {"@id": "https://codetycoon.dev/#org"},
       "offers": [
-        {"@type": "Offer", "name": "Self-hosted", "price": "0", "priceCurrency": "USD"},
+        {"@type": "Offer", "name": "Tunnel to your PC", "price": "0", "priceCurrency": "USD"},
         {"@type": "Offer", "name": "Solo", "price": "39", "priceCurrency": "USD", "priceSpecification": {"@type": "UnitPriceSpecification", "price": "39", "priceCurrency": "USD", "billingDuration": "P1M"}},
         {"@type": "Offer", "name": "Team", "price": "69", "priceCurrency": "USD", "priceSpecification": {"@type": "UnitPriceSpecification", "price": "69", "priceCurrency": "USD", "billingDuration": "P1M"}},
         {"@type": "Offer", "name": "Max", "price": "129", "priceCurrency": "USD", "priceSpecification": {"@type": "UnitPriceSpecification", "price": "129", "priceCurrency": "USD", "billingDuration": "P1M"}}
@@ -179,6 +179,38 @@ button{font:inherit;cursor:pointer;color:inherit}
 .quote__fix b{color:var(--text);font-weight:600}
 .fineprint{margin-top:20px;font-size:.8125rem;color:var(--muted);text-align:center}
 
+/* setups */
+.setups{display:grid;gap:16px;margin-top:48px}
+@media (min-width:760px){.setups{grid-template-columns:repeat(2,1fr)}}
+@media (min-width:1040px){.setups{grid-template-columns:repeat(3,1fr)}}
+.setup{display:flex;flex-direction:column;gap:14px;padding:24px;background:var(--card);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-card)}
+.setup h3{display:flex;align-items:center;gap:10px;font-family:var(--font-h);font-size:1.125rem;font-weight:600;letter-spacing:-.01em;line-height:1.3}
+.setup h3 svg{width:20px;height:20px;flex-shrink:0;color:var(--accent)}
+.setup p{font-size:.9375rem;line-height:1.55;color:var(--text-2)}
+.setup p b{display:block;font-family:var(--font-mono);font-size:.6875rem;font-weight:400;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:2px}
+.setup p + p{padding-top:14px;border-top:1px solid var(--border);color:var(--text)}
+.setup p + p b{color:var(--accent)}
+.setup--go{background:var(--bg);box-shadow:var(--shadow-lg);border-color:var(--border-raised);justify-content:center}
+.setup--go .start{align-self:flex-start;margin-top:4px}
+.setup--go small{font-size:.8125rem;color:var(--muted)}
+
+/* how it works */
+.steps{list-style:none;display:grid;gap:16px;margin-top:48px}
+@media (min-width:860px){.steps{grid-template-columns:repeat(3,1fr)}}
+.step{display:flex;flex-direction:column;gap:6px;padding:24px;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--card)}
+.step__n{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:var(--ink);color:#fff;font-family:var(--font-mono);font-size:.875rem;margin-bottom:8px}
+.step b{font-family:var(--font-h);font-size:1.125rem;font-weight:600}
+.step p{font-size:.9375rem;line-height:1.55;color:var(--text-2)}
+.upgrade{display:grid;gap:8px 24px;align-items:center;margin-top:16px;padding:20px 24px;border:1px dashed var(--border-raised);border-radius:var(--r-lg)}
+@media (min-width:760px){.upgrade{grid-template-columns:1fr auto}}
+.upgrade b{font-weight:600}
+.upgrade p{font-size:.9375rem;color:var(--text-2);margin-top:2px}
+.ctas--center{justify-content:center}
+.cta-note{margin-top:14px;font-size:.875rem;color:var(--text-2)}
+#how .cta-note,.closing .cta-note{text-align:center}
+.cta-row{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-top:40px}
+.cta-row .cta-note{margin-top:0}
+
 /* flow diagram */
 .flow{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:48px}
 @media (min-width:860px){.flow{flex-direction:row;justify-content:center;gap:12px}}
@@ -278,13 +310,13 @@ button{font:inherit;cursor:pointer;color:inherit}
 @keyframes marquee{to{transform:translateX(-50%)}}
 .logos li{flex:none}
 .logos a{display:flex;align-items:center;justify-content:center;height:96px;padding:0 36px;text-decoration:none;color:var(--text);white-space:nowrap}
-.logos img{max-height:30px;width:auto;filter:grayscale(1);opacity:.72;transition:opacity .2s ease,filter .2s ease}
+.logos img{height:30px;width:auto;max-width:200px;object-fit:contain;filter:grayscale(1);opacity:.72;transition:opacity .2s ease,filter .2s ease}
 @media (prefers-reduced-motion:reduce){.logos{animation:none;width:auto;flex-wrap:wrap;justify-content:center}.marquee{-webkit-mask-image:none;mask-image:none}}
 .logos a:hover img,.logos a:hover .logo-rag{filter:none;opacity:1}
 .logo-rag{display:inline-flex;align-items:center;gap:8px;font-family:var(--font-h);font-weight:600;font-size:1.0625rem;filter:grayscale(1);opacity:.8;transition:opacity .2s ease,filter .2s ease}
-.logo-rag img{max-height:28px;filter:none;opacity:1;flex:none}
+.logo-rag img{height:28px;filter:none;opacity:1;flex:none}
 .logo-rag span{line-height:1.15}
-.logos .logo-varando{max-height:22px}
+.logos .logo-varando{height:22px}
 @media (max-width:639px){.logos a{height:80px;padding:0 24px}}
 
 /* pricing */
@@ -309,6 +341,9 @@ button{font:inherit;cursor:pointer;color:inherit}
 .plan .btn-line:hover{background:var(--hover)}
 .plan .cmd{margin-top:16px}
 .plan .cmd__code{white-space:nowrap;overflow-wrap:normal;font-size:.8125rem}
+.plan__alt{margin-top:14px;font-size:.8125rem;line-height:1.5;color:var(--muted)}
+.plan__alt code{background:var(--hover);padding:1px 5px;border-radius:var(--r-sm);color:var(--text)}
+.badge.badge--line{background:none;color:var(--soft);border:1px solid var(--border-raised)}
 .badge{align-self:flex-start;font-family:var(--font-mono);font-size:.6875rem;letter-spacing:.08em;text-transform:uppercase;padding:3px 8px;border-radius:var(--r-full);background:var(--ink);color:#fff}
 .plans-note{margin-top:24px;text-align:center;font-size:.875rem;color:var(--text-2)}
 .anywhere{display:grid;gap:16px;align-items:center;margin-top:32px;padding:24px;border:1px solid var(--border-raised);border-radius:var(--r-lg);background:var(--card)}
@@ -371,7 +406,9 @@ button{font:inherit;cursor:pointer;color:inherit}
   <symbol id="i-cal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
-  <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></symbol>
+  <symbol id="i-plus"viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-github" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.4-1.1-1.1-1.4-1.1-1.4-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5A10 10 0 0 0 12 2z"/></symbol>
 </svg>
 
@@ -381,12 +418,9 @@ button{font:inherit;cursor:pointer;color:inherit}
   <div class="nav__in">
     <span class="nav__logo"><img src="logo.svg" alt="Code Tycoon" width="110" height="22"></span>
     <div class="nav__right">
-      <a class="nav__link" href="#views">Views</a>
-      <a class="nav__link" href="#tasks">Task manager</a>
+      <a class="nav__link" href="#how">How it works</a>
       <a class="nav__link" href="#get">Pricing</a>
-      <a class="nav__link" href="/blog/">Blog</a>
-      <a class="nav__link" href="https://github.com/silverbronze/code-tycoon" rel="noopener"><svg><use href="#i-github"/></svg>Open source</a>
-      <a class="btn-dark" href="#get">Get your server</a>
+      <a class="btn-dark" href="https://app.codetycoon.dev/_/welcome">Start free</a>
     </div>
   </div>
 </header>
@@ -397,15 +431,16 @@ button{font:inherit;cursor:pointer;color:inherit}
 <section class="hero">
   <div>
     <h1 class="hero__title">Manage, prompt and code your projects from anywhere, anytime.</h1>
-    <p class="hero__sub">No PC open needed.</p>
+    <p class="hero__sub">Start free with the PC you already work on. Move to your own server when you want agents working with the PC off.</p>
     <div class="ctas">
-      <a class="start" href="#get">Get your server<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a>
+      <a class="start" href="https://app.codetycoon.dev/_/welcome">Start free<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a>
       <button class="link" type="button" data-tour-open>Watch the 1:40 tour</button>
     </div>
     <div class="micro">
-      <span><svg><use href="#i-check"/></svg>Your skills and setup come with you</span>
-      <span><svg><use href="#i-check"/></svg>Claude Code and Codex, the models you like</span>
-      <span><svg><use href="#i-check"/></svg>From $39/month, or self-host free</span>
+      <span><svg><use href="#i-check"/></svg>Free, sign in with GitHub</span>
+      <span><svg><use href="#i-check"/></svg>No open ports, no VPN</span>
+      <span><svg><use href="#i-check"/></svg>Claude Code and Codex</span>
+      <span><svg><use href="#i-check"/></svg>Servers from $39/month when you want one</span>
     </div>
   </div>
   <div class="hero__art" id="tour">
@@ -422,18 +457,16 @@ button{font:inherit;cursor:pointer;color:inherit}
 <!-- STATS -->
 <section class="proof" aria-label="At a glance">
   <div class="stats">
-    <div class="stat"><b>1 server</b><span>dedicated to you, for all your projects</span></div>
+    <div class="stat"><b>$0 to start</b><span>tunnel to your own PC, free</span></div>
+    <div class="stat"><b>1 command</b><span>to connect your PC, no ports to open</span></div>
     <div class="stat"><b>Any device</b><span>phone, laptop or tablet, in the browser</span></div>
-    <div class="stat"><b>Your models</b><span>Opus, Sonnet, Haiku, and OpenAI's through Codex</span></div>
-    <div class="stat"><b>Open source</b><span>AGPL-3.0, self-host it free</span></div>
+    <div class="stat"><b>Open source</b><span>AGPL-3.0, read every line</span></div>
   </div>
 </section>
 
 <!-- BUILT WITH -->
 <section class="section built" aria-labelledby="built-h">
-  <p class="eyebrow eyebrow--center">Built with Code Tycoon</p>
-  <h2 class="h2 h2--center" id="built-h">Our own projects run on it every day</h2>
-  <p class="lead lead--center">Seventeen live products and stores, and Code Tycoon itself. 444 Claude Code sessions mapped, tracked and priced so far.</p>
+  <h2 class="h2 h2--center" id="built-h">Companies using Code Tycoon</h2>
   <div class="marquee"><ul class="logos">
     <li><a href="https://ragspaces.com" rel="noopener" title="Ragspaces: sync and share agent skills"><span class="logo-rag"><img src="logos/ragspaces.webp" alt="" width="28" height="28">Ragspaces</span></a></li>
     <li><a href="https://stablecommerce.ai" rel="noopener" title="StableCommerce: your own store from Etsy"><span class="logo-rag"><img src="logos/stablecommerce.ai.webp" alt="" width="28" height="28">Stable Commerce</span></a></li>
@@ -495,6 +528,63 @@ button{font:inherit;cursor:pointer;color:inherit}
   </div>
 </section>
 
+<!-- SETUPS (free connection) -->
+<section class="section" id="setups">
+  <p class="eyebrow eyebrow--center">Who it's for</p>
+  <h2 class="h2 h2--center">Code Tycoon works with the agent setup you already run</h2>
+  <p class="lead lead--center">Most people who code with agents have rigged their own way to check in from a phone. The free Code Tycoon connection links the PC you already work on to app.codetycoon.dev, so every project and every session is on one screen in any browser. Your PC only dials out: no open ports, no VPN.</p>
+  <div class="setups">
+    <div class="setup">
+      <h3><svg><use href="#i-term"/></svg>SSH, tmux and Tailscale</h3>
+      <p><b>Today</b>A terminal squeezed onto a phone screen, one tmux pane at a time, and no ping when a session stops to ask you something.</p>
+      <p><b>With Code Tycoon</b>Every session in every project as one list, the ones waiting on you first. Answer with a tap. Nothing to open on your router.</p>
+    </div>
+    <div class="setup">
+      <h3><svg><use href="#i-phone"/></svg>Claude Code Remote Control</h3>
+      <p><b>Today</b>You hand a session to the Claude app before you leave, and follow that one session.</p>
+      <p><b>With Code Tycoon</b>All your sessions at once, including the ones you didn't plan to check, with the cost of each and an alert when two of them edit the same file.</p>
+    </div>
+    <div class="setup">
+      <h3><svg><use href="#i-laptop"/></svg>Claude Code in VS Code or Cursor</h3>
+      <p><b>Today</b>The session lives in an editor window on your desk, and you see its answer when you sit back down.</p>
+      <p><b>With Code Tycoon</b>Extension sessions show up on their own. Read the last reply, send a follow-up or merge the work from your phone.</p>
+    </div>
+    <div class="setup">
+      <h3><svg><use href="#i-layers"/></svg>Claude Code and Codex side by side</h3>
+      <p><b>Today</b>Two tools, two apps and two ways to check in, with no way to compare what each one costs.</p>
+      <p><b>With Code Tycoon</b>Claude Code and Codex sessions in one list, priced side by side. Pick the agent for each project.</p>
+    </div>
+    <div class="setup">
+      <h3><svg><use href="#i-list"/></svg>Several projects at once</h3>
+      <p><b>Today</b>A terminal tab per project and a mental note of which one is waiting for you.</p>
+      <p><b>With Code Tycoon</b>One to-do list across all projects, and a task box that sends each request to the right project.</p>
+    </div>
+    <div class="setup setup--go">
+      <h3>Tunnel to your PC, free</h3>
+      <p>Sign in with GitHub, run one command on your PC, and open your projects from your phone.</p>
+      <a class="start" href="https://app.codetycoon.dev/_/welcome">Start free<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a>
+      <small>Free. No credit card. Your own Claude Code does the setup.</small>
+    </div>
+  </div>
+</section>
+
+<!-- HOW IT WORKS -->
+<section class="section" id="how">
+  <p class="eyebrow eyebrow--center">How it works</p>
+  <h2 class="h2 h2--center">Start free in three steps, upgrade when you need more</h2>
+  <ol class="steps">
+    <li class="step"><span class="step__n">1</span><b>Sign in with GitHub</b><p>At app.codetycoon.dev. You get a one-time setup code that works for 15 minutes.</p></li>
+    <li class="step"><span class="step__n">2</span><b>Run one command on your PC</b><p>It installs Code Tycoon and opens a tunnel from your PC to your account. Your PC only dials out, so nothing is opened on your router.</p></li>
+    <li class="step"><span class="step__n">3</span><b>Open it from your phone</b><p>Every project and session, your to-do list and the task box, in any browser.</p></li>
+  </ol>
+  <div class="upgrade">
+    <div><b>Want agents working with the PC off?</b><p>Move to a server of your own from $39 a month. Your skills, CLAUDE.md files and settings come with you.</p></div>
+    <a class="link" href="#get">See server plans</a>
+  </div>
+  <div class="ctas ctas--center"><a class="start" href="https://app.codetycoon.dev/_/welcome">Start free<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a></div>
+  <p class="cta-note">Free. No credit card. Your own Claude Code does the setup.</p>
+</section>
+
 <!-- CLOUD -->
 <section class="section" id="cloud">
   <p class="eyebrow">Your setup, in the cloud</p>
@@ -513,6 +603,8 @@ button{font:inherit;cursor:pointer;color:inherit}
     <li class="rule"><svg><use href="#i-check"/></svg><div><b>All the models you like</b><p>Claude Code with Opus, Sonnet or Haiku, and Codex with OpenAI's models. Pick per project or per task.</p></div></li>
     <li class="rule"><svg><use href="#i-check"/></svg><div><b>Run your agents from anywhere</b><p>Start, follow, stop and answer sessions from the browser on any device. Close the laptop and they keep going.</p></div></li>
   </ul>
+  <div class="cta-row"><a class="start" href="https://app.codetycoon.dev/_/welcome">Start free<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a><a class="link" href="#get">See server plans</a></div>
+  <p class="cta-note">Start on your own PC for free, then move your setup to a server when you're ready.</p>
 </section>
 
 <!-- TASK MANAGER -->
@@ -528,6 +620,7 @@ button{font:inherit;cursor:pointer;color:inherit}
         <li class="rule"><svg><use href="#i-check"/></svg><div><b>"Needs you" is your to-do list</b><p>Decisions, a secret to put somewhere, a manual step, or a command it was not allowed to run. Answer it and the same session picks up where it stopped.</p></div></li>
         <li class="rule"><svg><use href="#i-check"/></svg><div><b>A report for every finished task</b><p>What changed, what was checked, and anything left for you, in a few lines.</p></div></li>
       </ul>
+      <div class="cta-row"><a class="start" href="https://app.codetycoon.dev/_/welcome">Start free<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a><span class="cta-note">The task manager is in the free plan.</span></div>
     </div>
     <div class="window">
       <div class="window__bar"><span class="wdot"></span><span class="wdot"></span><span class="wdot"></span><span class="window__title">Tasks · all projects</span></div>
@@ -726,32 +819,35 @@ button{font:inherit;cursor:pointer;color:inherit}
       </div>
     </div>
   </div>
+  <div class="cta-row"><a class="start" href="https://app.codetycoon.dev/_/welcome">Start free<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a><span class="cta-note">Every view is in the free plan.</span></div>
 </section>
 
 <!-- PRICING -->
 <section class="section" id="get">
   <p class="eyebrow eyebrow--center">Pricing</p>
-  <h2 class="h2 h2--center">Free on your machine. A server of your own from $39.</h2>
-  <p class="lead lead--center">Every plan has every view, the task manager and alerts. The hosted plans add a dedicated server with your setup on it, reachable from anywhere.</p>
+  <h2 class="h2 h2--center">Start free on your own PC. Get a server when you want it always on.</h2>
+  <p class="lead lead--center">Every plan has every view, the task manager and alerts. Start with a tunnel to the PC you already work on. When you want agents working with the PC off, move to a server of your own, and your setup comes with you.</p>
   <div class="plans">
-    <div class="plan" id="local">
-      <div class="plan__name">Self-hosted</div>
+    <div class="plan plan--featured" id="free">
+      <span class="badge">Start here</span>
+      <div class="plan__name">Tunnel to your PC</div>
       <div class="plan__price"><b>$0</b><span>forever</span></div>
-      <p class="plan__who">Run it on your own machine or server.</p>
-      <span class="plan__spec">your hardware</span>
+      <p class="plan__who">Reach the PC you already work on from your phone or any browser.</p>
+      <span class="plan__spec">your PC · while it's on</span>
       <ul>
         <li><svg><use href="#i-check"/></svg>Every view, alerts and the task manager</li>
-        <li><svg><use href="#i-check"/></svg>Everything stays local, no account</li>
+        <li><svg><use href="#i-check"/></svg>Your PC dials out: no open ports, no VPN</li>
+        <li><svg><use href="#i-check"/></svg>Claude Code and Codex sessions in one list</li>
         <li><svg><use href="#i-check"/></svg>Open source, AGPL-3.0</li>
       </ul>
-      <div class="cmd"><code class="cmd__code">npx code-tycoon</code><button class="copy" type="button" data-copy="npx code-tycoon" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div>
-      <div class="plan__cta"><a class="btn-line" href="https://github.com/silverbronze/code-tycoon" rel="noopener"><svg width="18" height="18"><use href="#i-github"/></svg>Get it on GitHub</a></div>
+      <div class="plan__cta"><a class="start" href="https://app.codetycoon.dev/_/welcome">Start free<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a></div>
+      <p class="plan__alt" id="local">Rather keep everything offline? <code>npx code-tycoon</code> runs it on your PC only, with no account. <a href="https://github.com/silverbronze/code-tycoon" rel="noopener">Source on GitHub</a>.</p>
     </div>
-    <div class="plan plan--featured">
-      <span class="badge">Most people</span>
+    <div class="plan">
+      <span class="badge badge--line">Always on</span>
       <div class="plan__name">Solo</div>
       <div class="plan__price"><b>$39</b><span>/ month</span></div>
-      <p class="plan__who">Your own server for all your projects.</p>
+      <p class="plan__who">Your own server for all your projects, working with your PC off.</p>
       <span class="plan__spec">4 vCPU · 8 GB RAM · 80 GB disk</span>
       <ul>
         <li><svg><use href="#i-check"/></svg>Dedicated server, always on</li>
@@ -759,7 +855,7 @@ button{font:inherit;cursor:pointer;color:inherit}
         <li><svg><use href="#i-check"/></svg>Run and answer agents from any device</li>
         <li><svg><use href="#i-check"/></svg>Claude Code and Codex, the models you like</li>
       </ul>
-      <div class="plan__cta"><a class="start" href="mailto:hello@codetycoon.dev?subject=Code%20Tycoon%20Solo">Get Solo<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a></div>
+      <div class="plan__cta"><a class="btn-line" href="mailto:hello@codetycoon.dev?subject=Code%20Tycoon%20Solo">Get Solo</a></div>
     </div>
     <div class="plan">
       <div class="plan__name">Team</div>
@@ -786,21 +882,25 @@ button{font:inherit;cursor:pointer;color:inherit}
       <div class="plan__cta"><a class="btn-line" href="mailto:hello@codetycoon.dev?subject=Code%20Tycoon%20Max">Get Max</a></div>
     </div>
   </div>
-  <div class="anywhere" id="anywhere">
-    <div>
-      <span class="badge">Free</span>
-      <h3 style="margin-top:10px">Your own PC, from anywhere</h3>
-      <p>Sign in with GitHub at app.codetycoon.dev and connect the computer you already work on. Then open your city, your tasks and "Needs you" from your phone or any browser. Your PC only dials out: no open ports, no VPN. Invite-only while the first people try it.</p>
-    </div>
-    <a class="btn-line" href="https://app.codetycoon.dev/_/welcome">Connect your PC</a>
-  </div>
-  <p class="plans-note">Hosted plans are billed monthly, cancel anytime. Model usage runs on your own Claude or ChatGPT subscription or API key.</p>
+  <p class="plans-note" id="anywhere">Server plans are billed monthly, cancel anytime. Model usage runs on your own Claude or ChatGPT subscription or API key.</p>
 </section>
 
 <!-- FAQ -->
 <section class="section">
   <h2 class="h2 h2--center">Questions people ask first</h2>
   <div class="faq">
+    <details>
+      <summary>Is it safe to connect my PC through the free tunnel?<svg><use href="#i-plus"/></svg></summary>
+      <div class="a"><p>Your PC keeps one outbound connection to app.codetycoon.dev, and nothing on your PC listens on the network. Requests from your signed-in browser come down that connection and are answered by Code Tycoon on your PC; nothing is stored on the relay. The setup code works once, for 15 minutes, and the relay sends your PC nothing until you confirm "Is this your PC?" in your browser.</p><p>You can disconnect anytime from your account page or with <code>code-tycoon tunnel off</code>. The install script is about 80 lines, and you can <a href="https://codetycoon.dev/setup.txt">read what it does</a> first.</p></div>
+    </details>
+    <details>
+      <summary>Does my PC have to stay on with the free tunnel?<svg><use href="#i-plus"/></svg></summary>
+      <div class="a"><p>Yes. The tunnel reaches the PC you already work on, so sessions run while it's on and awake. If you want agents working with the PC off, a server plan runs the same setup on a machine that stays on.</p></div>
+    </details>
+    <details>
+      <summary>Can I move from the free tunnel to a server later?<svg><use href="#i-plus"/></svg></summary>
+      <div class="a"><p>Yes. Code Tycoon takes a snapshot of your skills, CLAUDE.md files, MCP servers and settings on your PC and restores it on the server, so your agents work there the way they do at home.</p></div>
+    </details>
     <details>
       <summary>Will my own skills and setup really work there?<svg><use href="#i-plus"/></svg></summary>
       <div class="a"><p>Yes. Your server runs the same Claude Code and Codex you run at home, with your skills, CLAUDE.md files, MCP servers, hooks and permission rules. Sessions behave the way they do on your laptop.</p></div>
@@ -826,8 +926,8 @@ button{font:inherit;cursor:pointer;color:inherit}
       <div class="a"><p>Yes. Every task runs as a real session that shows up on the city and the domain map, in the task log and on the dashboard. You can open it, follow it, or stop it.</p></div>
     </details>
     <details>
-      <summary>Can I host it myself instead?<svg><use href="#i-plus"/></svg></summary>
-      <div class="a"><p>Yes. Code Tycoon is open source under AGPL-3.0. Run <code>npx code-tycoon</code> on your machine or your own server; the source and setup notes are on <a href="https://github.com/silverbronze/code-tycoon" rel="noopener">GitHub</a>. Live updates add a hook to <code>~/.claude/settings.json</code> after backing it up, and <code>npx code-tycoon hooks uninstall</code> removes it.</p></div>
+      <summary>Can I use it with no account at all?<svg><use href="#i-plus"/></svg></summary>
+      <div class="a"><p>Yes. Code Tycoon is open source under AGPL-3.0. Run <code>npx code-tycoon</code> on your machine or your own server and use it there, with no account and nothing leaving your machine; the source and setup notes are on <a href="https://github.com/silverbronze/code-tycoon" rel="noopener">GitHub</a>. Live updates add a hook to <code>~/.claude/settings.json</code> after backing it up, and <code>npx code-tycoon hooks uninstall</code> removes it.</p></div>
     </details>
     <details>
       <summary>Is it made by Anthropic?<svg><use href="#i-plus"/></svg></summary>
@@ -839,9 +939,10 @@ button{font:inherit;cursor:pointer;color:inherit}
 <!-- CLOSING -->
 <section class="section closing">
   <img class="closing__mark" src="mark.svg" alt="" width="64" height="105">
-  <h2 class="h2 h2--center">Close the laptop. Your agents keep working.</h2>
-  <p class="lead lead--center">Your setup, your models, your own server. Reports when they finish, a question only when they need you.</p>
-  <div class="ctas"><a class="start" href="#get">Get your server<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a><a class="link" href="#local">Or host it yourself, free</a></div>
+  <h2 class="h2 h2--center">Every project and every agent, from your phone</h2>
+  <p class="lead lead--center">Start free with a tunnel to your own PC. Reports when agents finish, a question only when they need you. Move to a server when you want them working with the PC off.</p>
+  <div class="ctas"><a class="start" href="https://app.codetycoon.dev/_/welcome">Start free<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a><a class="link" href="#get">See server plans</a></div>
+  <p class="cta-note">Free. No credit card. Your own Claude Code does the setup.</p>
 </section>
 
 </main>
