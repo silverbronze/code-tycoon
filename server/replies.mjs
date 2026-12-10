@@ -254,12 +254,12 @@ const keep = (sid, f) => kvSet('reply-follow:' + sid, { prompt: f.prompt, at: f.
 // one more turn of the same session, in the background. `shown` is what the card shows as the
 // prompt (the user's words), `prompt` what the session gets.
 function runFollow(sid, s, cwd, shown, prompt) {
-  const at = Date.now(), p = permOf(sid);
+  const at = Date.now();
   const f = { prompt: shown, at, state: 'running' };
   follows.set(sid, f);
   keep(sid, f);
   changed();
-  runAgent({ want: isModelFor(s.model) ? s.model : null, tools: 'task', perm: p.full ? 'full' : 'ask', allow: p.allow, resume: sid, persist: true,
+  runAgent({ want: isModelFor(s.model) ? s.model : null, tools: 'task', resume: sid, persist: true,
     budgetUsd: FOLLOW_USD, cwd, prompt, timeoutMs: FOLLOW_MS })
     .then(({ text, denials }) => {
       // every command it was not allowed to run becomes a question on the card
