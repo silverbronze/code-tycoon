@@ -292,7 +292,9 @@ export type ReplyMerge =
 export type Reply = {
   sid: string; pid: string; project: string; title: string | null; prompt: string; at: number;
   text: string | null; cwd: string | null; branch: string | null; merge: ReplyMerge; merging: boolean;
-  follow: { state: 'running' | 'done' | 'failed'; prompt: string; at: number; error: string | null } | null; canFollow: boolean;
+  follow: { state: 'running' | 'done' | 'failed'; prompt: string; at: number; error: string | null;
+    // commands the follow-up was not allowed to run, waiting for Allow / Deny
+    asks: { id: string; tool: string; cmd: string | null; detail: string | null; why: string }[] } | null; canFollow: boolean;
 };
 
 export const api = {
@@ -317,7 +319,7 @@ export const api = {
   syncNow: async (pid: string, how: 'now' | 'rebase') => { const r = await post(`/api/projects/${enc(pid)}/sync/${how}`, {}), d = await r.json(); if (!r.ok) throw new Error(d.error || String(r.status)); return d; },
   board: () => get<Board>('/api/board'),
   replies: () => get<{ replies: Reply[] }>('/api/replies'),
-  replyAction: async (sid: string, action: 'ok' | 'merge' | 'follow', b: Record<string, unknown> = {}) => {
+  replyAction: async (sid: string, action: 'ok' | 'merge' | 'follow' | 'allow', b: Record<string, unknown> = {}) => {
     const r = await post(`/api/replies/${enc(sid)}/${action}`, b), d = await r.json();
     if (!r.ok) throw new Error(d.error || String(r.status));
     return d as { ok: boolean; done?: string };
