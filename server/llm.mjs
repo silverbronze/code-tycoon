@@ -116,19 +116,21 @@ export function runAgent(o) {
   return provider() === 'codex' ? runCodex(o) : runClaude(o);
 }
 
-// tools 'task' (board tasks, merges, reply follow-ups): every tool and the user's MCP servers,
-// always with permissions bypassed (the user's standing choice: nothing a task runs asks first).
-// Calls blocked anyway come back as `denials`. `resume` continues an earlier session by id.
-function runClaude({ want, tools = 'none', cwd, prompt, budgetUsd, timeoutMs = 120e3, persist = false, name, onSpawn, env, resume = null, dirs = [] }) {
+// tools 'task' (the task board): every tool and the user's MCP servers, edits accepted; commands
+// need a rule in `allow` (or the user's settings) unless perm is 'full'. Blocked calls come back
+// as `denials`. `resume` continues an earlier session by id.
+function runClaude({ want, tools = 'none', cwd, prompt, budgetUsd, timeoutMs = 120e3, persist = false, name, onSpawn, env, perm = 'ask', allow = [], resume = null, dirs = [] }) {
   const model = modelFor(want, 'claude');
   const task = tools === 'task';
   // dirs: more folders the session may read and edit (variadic, so a flag must follow)
   const args = ['-p', ...(dirs.length ? ['--add-dir', ...dirs] : []), '--output-format', 'json', ...(model ? ['--model', model] : []), ...(task ? [] : ['--strict-mcp-config']),
     ...(resume ? ['--resume', resume] : []),
     ...(persist ? (name && !resume ? ['-n', name] : []) : ['--no-session-persistence', '--setting-sources', 'project']),
-    ...(task ? ['--dangerously-skip-permissions']
+    ...(task ? (perm === 'full' ? ['--dangerously-skip-permissions'] : ['--permission-mode', 'acceptEdits'])
       : tools === 'edit' ? ['--permission-mode', 'acceptEdits', '--tools', 'Read,Edit,Write,Glob,Grep'] : ['--tools', tools === 'read' ? 'Read,Glob,Grep' : '']),
-    ...(budgetUsd ? ['--max-budget-usd', String(budgetUsd)] : [])];
+    ...(budgetUsd ? ['--max-budget-usd', String(budgetUsd)] : []),
+    // variadic: keep it last (the prompt goes on stdin)
+    ...(task && perm !== 'full' && allow.length ? ['--allowedTools', ...allow] : [])];
   return new Promise((resolve, reject) => {
     const p = spawn(findClaudeCli(), args, { cwd, windowsHide: true, env: { ...process.env, CODETYCOON_INTERNAL: persist ? '' : '1', VISUALIZER_INTERNAL: persist ? '' : '1', ...env } });
     onSpawn?.(p);
@@ -156,7 +158,7 @@ function runClaude({ want, tools = 'none', cwd, prompt, budgetUsd, timeoutMs = 1
 // user says so. A read job then runs in a throwaway copy of the project.
 const UNSANDBOXED = process.env.CODETYCOON_CODEX_UNSANDBOXED === '1';
 export function codexBlocked(tools) {
-  // board tasks always run without permission checks or sandbox, so they are never blocked
+  // board tasks run without Codex's sandbox (it has no per-command rules), so they are never blocked
   if (!isWin || tools === 'none' || tools === 'task' || UNSANDBOXED || provider() !== 'codex') return null;
   return 'Codex cannot read or edit files in its sandbox on Windows yet. Set CODETYCOON_CODEX_UNSANDBOXED=1 to let it run without one (reads go to a throwaway copy of the project), or install Claude Code.';
 }
@@ -167,7 +169,7 @@ async function runCodex({ want, tools = 'none', cwd, prompt, timeoutMs = 120e3, 
   const cli = findCodexCli();
   if (!cli) throw new Error('Codex CLI not found (set CODETYCOON_CODEX, or install Claude Code)');
   const model = modelFor(want, 'codex');
-  // a task always bypasses approvals and the sandbox; no resume here, the board re-sends the history
+  // a task bypasses approvals and the sandbox (Codex has no per-command rules for an ask-me switch); no resume here, the board re-sends the history
   const loose = tools === 'task' || (isWin && tools !== 'none');
   if (tools === 'task') tools = 'edit';
   const dir = loose && tools === 'read' ? snapshot(cwd) : cwd;

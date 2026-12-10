@@ -25,6 +25,7 @@ import { modelFor } from './llm.mjs';
 import { onDomain, domainView, domainModel, build as buildDomain, stop as stopDomain, brief, dropBrief, settleInterrupted, watchCommits, checkCommits, setAuto } from './domain.mjs';
 import { autostartSupported, autostartInstalled, setAutostart } from './autostart.mjs';
 import { onReplies, listReplies, okAll as okAllReplies, repliesAction } from './replies.mjs';
+import { onPerms, listPerms, onPermissionRequest, answerPerm, dropFor, dropRequest } from './perms.mjs';
 import { onBoard, listBoard, create as createTask, boardAction, taskOutput, getShip, putShip, detectShip } from './board.mjs';
 import { shotFile, headSha, SELF_ROOT } from './ship.mjs';
 import { voiceStatus, voiceCommand } from './voice.mjs';
@@ -93,7 +94,7 @@ const clients = new Set();
 // Pages without a map (the overview, both phone views) subscribe `quiet`: they get what changes
 // a list (sessions, alerts, the board, git sync) but not the stream of map events (one message
 // per tool call in every project), which on a phone through the relay was most of the traffic.
-const QUIET_OK = new Set(['session', 'alert', 'alert-resolved', 'alerts-dismissed', 'board', 'board-removed', 'ship', 'indexed', 'sync', 'replies']);
+const QUIET_OK = new Set(['session', 'alert', 'alert-resolved', 'alerts-dismissed', 'board', 'board-removed', 'ship', 'indexed', 'sync', 'replies', 'perms']);
 function broadcast(msg, pid) {
   const s = JSON.stringify(msg);
   for (const c of clients) if (c.readyState === 1 && (!pid || !c.pid || c.pid === pid) && (!c.quiet || QUIET_OK.has(msg.type))) c.send(s);
@@ -129,6 +130,7 @@ settleInterrupted();
 onDomain(msg => broadcast(msg, msg.pid));
 onBoard(msg => broadcast(msg)); // the task board is on every page
 onReplies(msg => broadcast(msg)); // and the last replies of your own sessions
+onPerms(msg => broadcast(msg)); // and Claude's permission requests waiting for an answer
 // git sync (server/gitsync.mjs): status to every page; commits pulled in rebuild the city
 onSync(msg => {
   if (msg.type === 'pulled') { scheduleRebuild(msg.pid); checkCommits(msg.pid); }
@@ -360,9 +362,25 @@ const server = http.createServer(async (req, res) => {
       // x-visualizer-token: hooks installed before the rename
       if ((req.headers['x-codetycoon-token'] || req.headers['x-visualizer-token']) !== TOKEN) { res.writeHead(403).end(); return; }
       const body = await readBody(req);
+      let h; try { h = JSON.parse(body); } catch { h = null; }
+      // a permission request (perms.mjs) is held open until the user answers in Code Tycoon:
+      // the answer is the hook's decision; no answer (timeout, moved on) = no decision
+      if (h?.hook_event_name === 'PermissionRequest' && !(h.cwd && OWN_DIR_RE.test(h.cwd) && /[\\/]summarizer/i.test(h.cwd))) {
+        onHook(h);
+        let done = false;
+        const r = onPermissionRequest(h, out => {
+          if (done) return; done = true;
+          if (!out) return res.writeHead(204).end();
+          res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(out));
+        });
+        res.on('close', () => { done = true; dropRequest(r); });
+        return;
+      }
       res.writeHead(204).end();
-      let h; try { h = JSON.parse(body); } catch { return; }
+      if (!h) return;
       if (h.cwd && OWN_DIR_RE.test(h.cwd) && /[\\/]summarizer/i.test(h.cwd)) return;
+      // the session went on (answered in the terminal, turn over): its held requests are moot
+      if (/^(PostToolUse|PostToolUseFailure|Stop|SessionEnd|UserPromptSubmit)$/.test(h.hook_event_name)) dropFor(h.session_id, h.hook_event_name.startsWith('Post') ? h : null);
       const items = onHook(h);
       const pid = sessions.get(h.session_id)?.pid;
       // a prompt on a big context whose cache has expired: say so while it is being written again
@@ -472,6 +490,14 @@ const server = http.createServer(async (req, res) => {
       // the task board (server/board.mjs): GET the tasks, POST a new one, POST /<id>/<action>
       if (parts[1] === 'version') return send(res, 200, VERSION, req);
       // the last reply of each of your sessions' finished turns: GET the list, POST .../<sid>/ok|merge|follow, POST /ok-all
+      // Claude's permission requests waiting for an answer (perms.mjs): GET the list, POST /<id> {answer}
+      if (parts[1] === 'perms') {
+        if (req.method !== 'POST') return send(res, 200, listPerms(), req);
+        if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
+        const b = JSON.parse(await readBody(req) || '{}');
+        const r = answerPerm(parts[2] || '', b.answer);
+        return send(res, r.error ? 409 : 200, r, req);
+      }
       if (parts[1] === 'replies') {
         if (req.method !== 'POST') return send(res, 200, listReplies(), req);
         if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);

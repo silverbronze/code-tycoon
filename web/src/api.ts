@@ -295,6 +295,16 @@ export type Reply = {
   follow: { state: 'running' | 'done' | 'failed'; prompt: string; at: number; error: string | null;
     // commands the follow-up was not allowed to run, waiting for Allow / Deny
     asks: { id: string; tool: string; cmd: string | null; detail: string | null; why: string }[] } | null; canFollow: boolean;
+  // follow-ups of this session: bypass permissions, or ask (blocked commands come back as Allow / Deny)
+  perm: 'ask' | 'full';
+};
+
+// A permission request Claude is waiting on right now (server/perms.mjs): from a board task,
+// a reply follow-up, or one of your own sessions; it waits until `until`, then falls back
+export type PermRequest = {
+  id: string; sid: string | null; pid: string | null; project: string | null; title: string | null;
+  owner: { kind: 'task'; id: string } | { kind: 'reply'; sid: string } | { kind: 'session'; sid: string | null };
+  tool: string; cmd: string | null; detail: string | null; why: string; at: number; until: number;
 };
 
 export const api = {
@@ -319,7 +329,13 @@ export const api = {
   syncNow: async (pid: string, how: 'now' | 'rebase') => { const r = await post(`/api/projects/${enc(pid)}/sync/${how}`, {}), d = await r.json(); if (!r.ok) throw new Error(d.error || String(r.status)); return d; },
   board: () => get<Board>('/api/board'),
   replies: () => get<{ replies: Reply[] }>('/api/replies'),
-  replyAction: async (sid: string, action: 'ok' | 'merge' | 'follow' | 'allow', b: Record<string, unknown> = {}) => {
+  perms: () => get<{ perms: PermRequest[] }>('/api/perms'),
+  answerPerm: async (id: string, answer: string) => {
+    const r = await post(`/api/perms/${enc(id)}`, { answer }), d = await r.json();
+    if (!r.ok) throw new Error(d.error || String(r.status));
+    return d as { ok: boolean };
+  },
+  replyAction: async (sid: string, action: 'ok' | 'merge' | 'follow' | 'allow' | 'perm', b: Record<string, unknown> = {}) => {
     const r = await post(`/api/replies/${enc(sid)}/${action}`, b), d = await r.json();
     if (!r.ok) throw new Error(d.error || String(r.status));
     return d as { ok: boolean; done?: string };

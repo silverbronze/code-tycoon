@@ -5,6 +5,7 @@
 import { h } from './util';
 import './voice.css';
 import { SETTINGS_EVENT } from './settings';
+import { permDefault } from './permswitch';
 
 type Lang = 'auto' | 'en' | 'ru' | 'he';
 type UiAction = { do: 'overview' } | { do: 'open' | 'follow'; pid: string; sid: string | null; layer: string | null } | { do: 'layer'; layer: string };
@@ -127,8 +128,8 @@ export class Voice {
   private query() {
     const m = /^#\/p\/([^/]+)/.exec(location.hash);
     const v = this.view();
-    // tasks start with the task form's defaults (all commands, start right away, no pauses) and its model
-    const q = new URLSearchParams({ lang: this.lang.value, mode: 'full', auto: '1', pause: '0' });
+    // tasks start with the task form's defaults (its permissions switch, start right away, no pauses) and its model
+    const q = new URLSearchParams({ lang: this.lang.value, mode: permDefault(), auto: '1', pause: '0' });
     const model = lsGet('vz-board-model');
     if (model) q.set('model', model);
     if (m) { q.set('pid', decodeURIComponent(m[1])); if (typeof v?.layer === 'string') q.set('layer', v.layer); }

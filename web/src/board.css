@@ -140,3 +140,5 @@
 
 /* touch screens: 44px targets, as in styles.css */
 @media (pointer: coarse) { .bd-sel { height: 44px; } }
+.bd-answer { flex-wrap: wrap; }
+.bd-answer > .bd-ans { flex: 1 1 260px; min-width: 0; }

@@ -14,8 +14,11 @@ const SETTINGS = path.join(CLAUDE_DIR, 'settings.json');
 const HOOK = path.join(DATA_DIR, 'hook.mjs');
 const TOKEN_FILE = path.join(DATA_DIR, 'token');
 const URL = `http://127.0.0.1:${PORT}/hook`;
-const EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop', 'SubagentStop', 'SessionEnd'];
-const TOOL_EVENTS = new Set(['PreToolUse', 'PostToolUse']);
+const EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest', 'Notification', 'Stop', 'SubagentStop', 'SessionEnd'];
+const TOOL_EVENTS = new Set(['PreToolUse', 'PostToolUse', 'PermissionRequest']);
+// PermissionRequest is held open until the user answers in Code Tycoon (perms.mjs: at most
+// 9 min for a board run, 45 s for your own session), so its timeout is long
+const TIMEOUT = { PermissionRequest: 600 };
 
 // ours under either name (Visualizer before the rename), so a reinstall replaces old entries
 export const isOurs = h => (typeof h?.command === 'string' && OWN_DIR_RE.test(h.command) && h.command.includes('hook.mjs'))
@@ -46,8 +49,8 @@ export function setHooks(mode) {
   for (const ev of EVENTS) {
     const groups = (settings.hooks[ev] || []).map(g => ({ ...g, hooks: (g.hooks || []).filter(h => !isOurs(h)) })).filter(g => g.hooks.length);
     if (mode === 'install') {
-      const entry = useCommand ? { type: 'command', command: `node "${HOOK}"`, timeout: 5 }
-        : { type: 'http', url: URL, timeout: 2, headers: { 'x-codetycoon-token': token } };
+      const entry = useCommand ? { type: 'command', command: `node "${HOOK}"`, timeout: TIMEOUT[ev] || 5 }
+        : { type: 'http', url: URL, timeout: TIMEOUT[ev] || 2, headers: { 'x-codetycoon-token': token } };
       groups.push(TOOL_EVENTS.has(ev) ? { matcher: '*', hooks: [entry] } : { hooks: [entry] });
     }
     if (groups.length) settings.hooks[ev] = groups; else delete settings.hooks[ev];

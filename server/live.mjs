@@ -196,6 +196,15 @@ export function onHook(h) {
       } else if (type === 'idle_prompt') setState(s, 'waiting', { needs: null });
       return [];
     }
+    // Claude asks before running a tool: perms.mjs holds the request for an answer in Code Tycoon
+    case 'PermissionRequest': {
+      const cmd = typeof h.tool_input?.command === 'string' ? h.tool_input.command : '';
+      const msg = `Claude asks to use ${h.tool_name || 'a tool'}${cmd ? ': ' + cmd.slice(0, 120) : ''}`;
+      const was = s.state;
+      setState(s, 'needs-you', { needs: { type: 'permission_prompt', msg } });
+      if (was !== 'needs-you') raise({ kind: 'needs-you', pid, sessions: [sid], text: msg });
+      return [];
+    }
     case 'Stop': setState(s, 'waiting', { action: null }); return [];
     case 'SubagentStop': if (agentId) delete s.agents[agentId]; emit({ type: 'session', session: publicSession(s) }); return [];
     case 'SessionEnd':
