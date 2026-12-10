@@ -235,22 +235,32 @@ export const devWatch = () => process.execArgv.some(a => a.startsWith('--watch')
 // A detached helper waits for this process to exit, then starts it again with the same command
 // line, folder and environment (so CODETYCOON_PORT, _DB and the rest carry over), hidden,
 // writing to server.log like the login launcher does.
+// A server started by CodeTycoon.vbs runs under `cmd /c ... >> server.log`, and cmd's
+// redirect locks that file against other writers (EBUSY) until the server exits: opening it
+// here threw, so every @restart failed and the server kept running old code for days. The
+// helper writes to server-restart.log while it waits, and the server it starts gets
+// server.log again (free by then), or that same fallback.
+const openLog = files => { for (const f of files) { try { return fs.openSync(f, 'a'); } catch {} } return 'ignore'; };
 export function restartSelf() {
   const launch = [process.execPath, [...process.execArgv, ...process.argv.slice(1)]];
-  const log = path.join(DATA_DIR, 'server.log');
+  const logs = [path.join(DATA_DIR, 'server.log'), path.join(DATA_DIR, 'server-restart.log')];
   const helper = `
 const { spawn } = require('node:child_process'); const fs = require('node:fs');
-const [pid, cmd, args, cwd, log] = [Number(process.argv[1]), process.argv[2], JSON.parse(process.argv[3]), process.argv[4], process.argv[5]];
+const [pid, cmd, args, cwd, logs] = [Number(process.argv[1]), process.argv[2], JSON.parse(process.argv[3]), process.argv[4], JSON.parse(process.argv[5])];
 const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const openLog = files => { for (const f of files) { try { return fs.openSync(f, 'a'); } catch {} } return 'ignore'; };
 const t0 = Date.now();
 (function wait() {
   if (alive() && Date.now() - t0 < 30000) return setTimeout(wait, 200);
-  const fd = fs.openSync(log, 'a');
-  spawn(cmd, args, { cwd, detached: true, windowsHide: true, stdio: ['ignore', fd, fd] }).unref();
-  setTimeout(() => process.exit(0), 500);
+  // the old server's cmd wrapper may still hold server.log for a moment after it exits
+  setTimeout(() => {
+    const fd = openLog(logs);
+    spawn(cmd, args, { cwd, detached: true, windowsHide: true, stdio: ['ignore', fd, fd] }).unref();
+    setTimeout(() => process.exit(0), 500);
+  }, 300);
 })();`;
-  const fd = fs.openSync(log, 'a');
-  spawn(process.execPath, ['-e', helper, String(process.pid), launch[0], JSON.stringify(launch[1]), process.cwd(), log],
+  const fd = openLog(logs.slice(1).concat(logs[0]));
+  spawn(process.execPath, ['-e', helper, String(process.pid), launch[0], JSON.stringify(launch[1]), process.cwd(), JSON.stringify(logs)],
     { cwd: process.cwd(), detached: true, windowsHide: true, stdio: ['ignore', fd, fd] }).unref();
   console.log('[ship] restarting the server on the new code');
   setTimeout(() => process.exit(0), 800);

@@ -202,14 +202,19 @@ export function mergeIntoBase(w, message) {
     // the file changed since we read it (a session is writing it right now): try later
     if (!readSame(c.abs, c.ours)) return { ok: false, why: 'uncommitted changes in the main folder touch the same files', files: dirty.slice(0, 20) };
   }
-  if (carry.length) tryGit(w.top, ['checkout', 'HEAD', '--', ...carry.map(c => c.f)]);
-  const putBack = () => { for (const c of carry) fs.writeFileSync(c.abs, c.ours); };
+  const tracked = carry.filter(c => !c.untracked);
+  if (tracked.length) tryGit(w.top, ['checkout', 'HEAD', '--', ...tracked.map(c => c.f)]);
+  for (const c of carry) if (c.untracked) fs.rmSync(c.abs, { force: true });
+  const putBack = () => { for (const c of carry) { fs.mkdirSync(path.dirname(c.abs), { recursive: true }); fs.writeFileSync(c.abs, c.ours); } };
   const m = tryGit(w.top, ['merge', '--no-ff', '--no-edit', '-m', message, w.branch]);
   if (m.ok) {
     for (const c of carry) {
       // the merge wrote what we predicted: lay the user's edits back over it
-      const now = fs.readFileSync(c.abs);
-      const merged = now.equals(c.theirs) ? c.merged : merge3(c.ours, c.base, now);
+      let now = null;
+      try { now = fs.readFileSync(c.abs); } catch {}
+      const merged = now && now.equals(c.theirs) ? c.merged
+        : c.untracked ? (now && now.toString('latin1').replace(/\r\n/g, '\n') === c.ours.toString('latin1').replace(/\r\n/g, '\n') ? c.ours : null)
+        : now && merge3(c.ours, c.base, now);
       if (merged) fs.writeFileSync(c.abs, merged);
       else fs.writeFileSync(c.abs + '.uncommitted', c.ours); // never lose them
     }
@@ -224,18 +229,29 @@ export function mergeIntoBase(w, message) {
   return { ok: false, why, files };
 }
 
-// Which uncommitted files can ride across the merge: only plain unstaged edits (" M") of
-// text files, whose 3-way merge with the branch's version is clean. null: at least one
-// can't, so the merge has to wait.
-// -> [{ f, abs, ours, base, theirs, merged }] | null
+// Which uncommitted files can ride across the merge: plain unstaged edits (" M") of text
+// files whose 3-way merge with the branch's version is clean, and untracked files ("??")
+// the merge would write with the very same content (a "commit everything" task copied the
+// main folder's uncommitted work into its branch: without this it waited on itself forever).
+// null: at least one can't, so the merge has to wait.
+// -> [{ f, abs, ours, base, theirs, merged, untracked? }] | null
 function carryPlan(w, entries) {
-  if (entries.some(e => e.xy !== ' M')) return null;
+  if (entries.some(e => e.xy !== ' M' && e.xy !== '??')) return null;
   const tree = tryGit(w.top, ['merge-tree', '--write-tree', '--no-messages', w.base, w.branch]);
   if (!tree.ok) return null;
   const oid = tree.out.split('\n')[0].trim();
+  const eol = b => b.toString('latin1').replace(/\r\n/g, '\n');
   const out = [];
-  for (const { f } of entries) {
+  for (const { f, xy } of entries) {
     const abs = path.join(w.top, f);
+    if (xy === '??') {
+      // moved aside for the merge, which then writes the same file; the user's bytes go back
+      let ours, theirs;
+      try { ours = fs.readFileSync(abs); theirs = blob(w.top, `${oid}:${f}`); } catch { return null; }
+      if (eol(ours) !== eol(theirs)) return null;
+      out.push({ f, abs, ours, theirs, merged: ours, untracked: true });
+      continue;
+    }
     let ours, base, theirs;
     try {
       ours = fs.readFileSync(abs);
