@@ -82,3 +82,6 @@
 .phone-board .bd-row .bd-sel { flex: 1 1 100%; max-width: none; }
 .phone-board .bd-row .chip.go { flex: 1 1 100%; justify-content: center; font-size: 15px; }
 .ph-foot { margin: 32px 0 0; font-size: 13px; color: var(--dim); text-align: center; }
+.ph-addrow { display: flex; gap: 8px; align-items: center; flex: 1 1 100%; }
+.ph-addrow .chip.go { flex: 1 1 auto; }
+.ph-addrow .perm-sw { height: 44px; font-size: 14px; }

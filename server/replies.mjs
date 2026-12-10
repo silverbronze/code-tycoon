@@ -159,6 +159,7 @@ export function listReplies() {
       merge: planView(plan), merging: busy.has(s.id),
       follow: f ? { state: f.state, prompt: f.prompt, at: f.at, error: f.error || null,
         asks: (f.asks || []).filter(a => a.answer == null).map(a => ({ id: a.id, tool: a.tool, cmd: a.cmd, detail: a.detail, why: a.why })) } : null,
+      perm: permMode(permOf(s.id)),
       canFollow: !codex && provider() === 'claude' && !!tail?.cwd && fs.existsSync(tail.cwd) });
   }
   return { replies: out };
@@ -239,8 +240,11 @@ export function merge(sid) {
 }
 
 // ------------------------------------------------------------------ follow-ups
-// What this session's follow-ups may run without asking: { allow: [rules], full }
-const permOf = sid => ({ allow: [], full: false, ...(kvGet('reply-perm:' + sid) || {}) });
+// What this session's follow-ups may run without asking: { allow: [rules], full, mode }. mode is
+// the switch on the card: 'full' (bypass permissions, the default) or 'ask'; full = the user
+// answered "Allow all" to a blocked command.
+const permOf = sid => ({ allow: [], full: false, mode: 'full', ...(kvGet('reply-perm:' + sid) || {}) });
+const permMode = p => p.full || p.mode !== 'ask' ? 'full' : 'ask';
 // After a restart: a follow-up whose blocked commands still wait for an answer
 function restore(sid) {
   const fu = kvGet('reply-follow:' + sid);
@@ -254,16 +258,17 @@ const keep = (sid, f) => kvSet('reply-follow:' + sid, { prompt: f.prompt, at: f.
 // one more turn of the same session, in the background. `shown` is what the card shows as the
 // prompt (the user's words), `prompt` what the session gets.
 function runFollow(sid, s, cwd, shown, prompt) {
-  const at = Date.now();
+  const at = Date.now(), p = permOf(sid);
   const f = { prompt: shown, at, state: 'running' };
   follows.set(sid, f);
   keep(sid, f);
   changed();
-  runAgent({ want: isModelFor(s.model) ? s.model : null, tools: 'task', resume: sid, persist: true,
+  runAgent({ want: isModelFor(s.model) ? s.model : null, tools: 'task', perm: permMode(p), allow: p.allow, resume: sid, persist: true,
     budgetUsd: FOLLOW_USD, cwd, prompt, timeoutMs: FOLLOW_MS })
     .then(({ text, denials }) => {
       // every command it was not allowed to run becomes a question on the card
-      const asks = denialAsks(denials, 0).map(a => ({ ...a, options: ['Allow', 'Allow all commands for this session', 'Deny'] }));
+      const said = new Set(f.liveDenied || []); // denied live (perms.mjs): answered already
+      const asks = denialAsks(denials, 0).filter(a => !a.rules.some(r => said.has(r))).map(a => ({ ...a, options: ['Allow', 'Allow all commands for this session', 'Deny'] }));
       const n = (denials || []).length;
       Object.assign(f, { state: 'done', reply: String(text || '').trim().slice(0, 20000) || null, asks,
         error: n && !asks.length ? `${n} command${n === 1 ? ' was' : 's were'} blocked (not allowed without asking). Open the session to run ${n === 1 ? 'it' : 'them'}.` : null });
@@ -325,10 +330,37 @@ export function allow(sid, b) {
   return { ok: true, done: `Allowed: the session goes on` };
 }
 
+// the card's switch: bypass permissions or ask, for this session's later follow-ups
+function setPerm(sid, mode) {
+  if (!sessionRow(sid)) return { error: 'unknown session' };
+  const p = permOf(sid);
+  p.mode = mode === 'ask' ? 'ask' : 'full';
+  if (p.mode === 'ask') p.full = false; // "Allow all" given earlier ends when the user asks to be asked
+  kvSet('reply-perm:' + sid, p);
+  changed();
+  return { ok: true };
+}
+
+// Live permission requests (perms.mjs): a follow-up running now for this session, and what a
+// live answer lets its later follow-ups do
+export function followRunning(sid) {
+  if (follows.get(sid)?.state !== 'running') return null;
+  const s = sessionRow(sid);
+  return { sid, pid: s?.pid || null, title: follows.get(sid).prompt.replace(/\s+/g, ' ').slice(0, 140), mode: permMode(permOf(sid)) };
+}
+export function grantFollow(sid, answer, rules = []) {
+  const p = permOf(sid);
+  if (/^allow all/i.test(answer)) p.full = true;
+  else if (/^allow/i.test(answer)) p.allow = [...new Set([...p.allow, ...rules])];
+  else { const f = follows.get(sid); if (f) f.liveDenied = [...(f.liveDenied || []), ...rules]; }
+  kvSet('reply-perm:' + sid, p);
+}
+
 export function repliesAction(sid, action, b = {}) {
   if (action === 'ok') return ok(sid);
   if (action === 'merge') return merge(sid);
   if (action === 'follow') return followUp(sid, b.note);
   if (action === 'allow') return allow(sid, b);
+  if (action === 'perm') return setPerm(sid, b.mode);
   return { error: 'unknown action' };
 }

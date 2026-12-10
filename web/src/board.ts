@@ -2,9 +2,10 @@
 // project and runs it in a real Claude Code session there. What the session cannot do
 // alone (questions, secrets, manual steps, commands it was not allowed to run) shows up
 // in "Your to-do"; answering the last one sends the answers back and the session carries on.
-import { api, live, type Reply, type Board, type BoardTask, type BoardAsk, type BoardStep, type ShipInfo, type ShipRecipe, type ShipStep } from './api';
+import { api, live, type PermRequest, type Reply, type Board, type BoardTask, type BoardAsk, type BoardStep, type ShipInfo, type ShipRecipe, type ShipStep } from './api';
 import { h, morph, heldBy, ago, dur, money, autoGrow, every, keepPlace, refit } from './util';
 import { notify } from './notify';
+import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
 import './board.css';
 
 const STATE: Record<BoardTask['state'], string> = { routing: 'Finding project', unrouted: 'Pick project', targets: 'Pick projects', ready: 'Ready', queued: 'Queued', running: 'Running',
@@ -31,6 +32,8 @@ export class BoardPanel {
   private fitText: () => void;
   private pick: HTMLSelectElement;
   private model: HTMLSelectElement;
+  // the new-task box's permissions switch (kept per browser)
+  private perm: PermMode = permDefault();
   private addBtn: HTMLButtonElement;
   private addErr: HTMLElement;
   private todoEl: HTMLElement;
@@ -41,6 +44,9 @@ export class BoardPanel {
   private loadedAt = 0;
   // the last reply of each finished turn of your own sessions (server/replies.mjs)
   private repliesList: Reply[] = [];
+  // Claude's permission requests waiting for an answer right now (server/perms.mjs)
+  private permsList: PermRequest[] = [];
+  private permsSoon = 0;
   private repliesSoon = 0;
   private flash: { text: string; until: number } | null = null;
 
@@ -59,6 +65,7 @@ export class BoardPanel {
     this.listEl = h('div', { class: 'bd-list' });
     const compose = h('div', { class: 'bd-compose' }, this.text,
       h('div', { class: 'bd-row' }, this.pick, opts.phone ? null : this.model,
+        permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, scope: 'for the tasks you add here' }),
         opts.phone ? null : h('span', { class: 'bd-hint' }, 'Ctrl+Enter'), this.addBtn),
       this.addErr);
     this.el = opts.phone
@@ -68,10 +75,13 @@ export class BoardPanel {
     // live board messages keep it current; the full reload (~70 KB) only catches what they missed
     this.stopTick = every(5 * 60e3, () => this.load());
     const stopReplies = every(60e3, () => this.loadReplies());
+    // the time left on a waiting request ticks down; a request answered elsewhere drops off
+    const stopPerms = every(10e3, () => { if (this.permsList.length) this.render(); });
     const stopBoard = this.stopTick;
-    this.stopTick = () => { stopBoard(); stopReplies(); };
+    this.stopTick = () => { stopBoard(); stopReplies(); stopPerms(); };
     this.off = live.on(m => {
       if (m.type === 'connected' && Date.now() - this.loadedAt > 3000) this.load(); // not twice on the first connect
+      if (m.type === 'perms' && !this.permsSoon) this.permsSoon = window.setTimeout(() => { this.permsSoon = 0; this.loadPerms(); }, 100);
       if (m.type === 'replies' && !this.repliesSoon) this.repliesSoon = window.setTimeout(() => { this.repliesSoon = 0; this.loadReplies(); }, 300);
       if (m.type === 'board' && this.data) {
         const t = m.task as BoardTask, i = this.data.tasks.findIndex(x => x.id === t.id);
@@ -88,7 +98,19 @@ export class BoardPanel {
   private async load() {
     this.loadedAt = Date.now();
     this.loadReplies();
+    this.loadPerms();
     try { this.data = await api.board(); } catch { return; }
+    this.render();
+  }
+  private async loadPerms() {
+    const had = new Set(this.permsList.map(p => p.id));
+    try { this.permsList = (await api.perms()).perms; } catch { return; }
+    const fresh = this.permsList.filter(p => !had.has(p.id));
+    if (fresh.length && notify.on && !(document.visibilityState === 'visible' && document.hasFocus())) {
+      const p = fresh[0];
+      const n = new Notification('Claude asks for permission', { body: (p.project ? p.project + ': ' : '') + (p.cmd || p.tool), tag: 'perm-' + p.id, requireInteraction: true });
+      n.onclick = () => { window.focus(); n.close(); };
+    }
     this.render();
   }
   private async loadReplies() {
@@ -124,7 +146,7 @@ export class BoardPanel {
     if (!text) { this.text.focus(); return; }
     this.addBtn.disabled = true; this.addErr.textContent = '';
     try {
-      await api.addTask({ text, pid: this.pick.value || null, mode: 'full', autoRun: true, pause: false, model: this.model.value || null });
+      await api.addTask({ text, pid: this.pick.value || null, mode: this.perm, autoRun: true, pause: false, model: this.model.value || null });
       this.text.value = ''; this.fitText(); this.pick.value = '';
     } catch (e) { this.addErr.textContent = (e as Error).message; }
     this.addBtn.disabled = false;
@@ -220,6 +242,8 @@ export class BoardPanel {
     for (const [pid, ts] of waiting) items.unshift(this.recipeItem(pid, ts));
     // the last reply of each prompt you asked in a session of your own, newest first
     const reps = this.repliesList.map(r => this.replyItem(r));
+    // requests Claude is waiting on right now come first: the session is paused until answered
+    items.unshift(...this.permsList.filter(p => p.until > Date.now()).map(p => this.permItem(p)));
     const fl = this.flash && this.flash.until > Date.now() ? h('div', { class: 'bd-flash', 'data-key': 'flash' }, this.flash.text) : null;
     if (!items.length && !finished.length && !reps.length) return fl ? [fl] : [];
     const n = items.length + reps.length;
@@ -269,10 +293,39 @@ export class BoardPanel {
           r.merging || this.busy.has(key + ':merge') ? 'Merging…' : m.kind === 'main' ? 'Commit' : 'Merge') : null,
         h('button', { class: 'chip ghost', title: 'Open the project and follow this session', onclick: open }, 'Open session')),
       r.canFollow && !running ? h('div', { class: 'bd-answer' }, note,
+        permSwitch(r.perm === 'ask' ? 'ask' : 'full', m => this.replyAct(r, 'perm', { mode: m }), { disabled: busy, scope: 'for follow-ups of this session' }),
         h('button', { class: 'chip', disabled: busy, title: 'One more turn of the same session, run in the background in its folder (Ctrl+Enter)', onclick: send }, 'Send follow-up')) : null,
       this.err(key));
   }
-  private async replyAct(r: Reply, action: 'ok' | 'merge' | 'follow' | 'allow', b: Record<string, unknown> = {}) {
+  // a live permission request: Claude waits on it right now (server/perms.mjs)
+  private permItem(p: PermRequest) {
+    const key = 'perm:' + p.id, busy = this.busy.has(key);
+    const left = Math.max(0, Math.round((p.until - Date.now()) / 1000));
+    const leftTxt = left >= 90 ? Math.round(left / 60) + ' min' : left + ' s';
+    const whose = p.owner.kind === 'task' ? 'Task' : p.owner.kind === 'reply' ? 'Follow-up' : 'Session';
+    const allAs = p.owner.kind === 'task' ? 'Allow all for this task' : 'Allow all for this session';
+    const fallback = p.owner.kind === 'session' ? 'then the session asks in its own window' : 'then it is blocked and comes back here as a question';
+    const act = async (answer: string) => {
+      if (this.busy.has(key)) return;
+      this.busy.add(key); this.errors.delete(key); this.render();
+      try { await api.answerPerm(p.id, answer); this.permsList = this.permsList.filter(x => x.id !== p.id); }
+      catch (e) { this.errors.set(key, (e as Error).message); this.loadPerms(); }
+      this.busy.delete(key); this.render();
+    };
+    return h('div', { class: 'bd-item perm-live', 'data-key': key },
+      h('div', { class: 'bd-ihead' }, h('span', { class: 'bd-tag alarm' }, 'Allow?'), p.project ? h('span', { class: 'bd-proj' }, p.project) : null,
+        p.title ? h('span', { class: 'bd-task', title: p.title }, whose + ': ' + short(p.title, 120)) : null,
+        h('span', { class: 'bd-part', title: 'Claude waits for your answer until then' }, 'waits ' + leftTxt)),
+      h('div', { class: 'bd-q' }, p.cmd ? 'Claude wants to run this command:' : `Claude wants to use ${p.tool}:`, p.why ? h('span', { class: 'bd-why' }, ' ', p.why) : null),
+      p.cmd ? h('pre', { class: 'bd-cmd' }, p.cmd) : p.detail ? h('pre', { class: 'bd-cmd' }, p.detail) : null,
+      h('div', { class: 'bd-opts' },
+        h('button', { class: 'chip go', disabled: busy, title: 'Let it run this once; the session carries on at once', onclick: () => act('Allow') }, 'Allow'),
+        h('button', { class: 'chip', disabled: busy, title: p.owner.kind === 'session' ? 'Allow every request of this session from Code Tycoon, without asking again' : 'Switch it to Bypass permissions: no more questions', onclick: () => act(allAs) }, allAs),
+        h('button', { class: 'chip', disabled: busy, title: 'Claude is told you said no and does without it', onclick: () => act('Deny') }, 'Deny'),
+        h('span', { class: 'bd-why' }, `No answer in ${leftTxt}: ${fallback}.`)),
+      this.err(key));
+  }
+  private async replyAct(r: Reply, action: 'ok' | 'merge' | 'follow' | 'allow' | 'perm', b: Record<string, unknown> = {}) {
     const key = 'reply:' + r.sid;
     if (this.busy.has(key)) return;
     this.busy.add(key); if (action === 'merge') this.busy.add(key + ':merge');
@@ -675,6 +728,7 @@ export class BoardPanel {
         r.summary || r.error ? h('div', { class: 'bd-sum' }, r.summary || r.error) : null))) : null,
       answered.length ? h('div', { class: 'bd-qa' }, ...answered.map(a => h('div', {}, h('span', { class: 'bd-why' }, a.cmd ? `Command ${a.cmd}` : a.question), ' → ', h('b', {}, a.answer), a.auto ? h('span', { class: 'bd-why' }, ` (your answer in ${a.auto})`) : null))) : null,
       h('div', { class: 'bd-opts' },
+        permSwitch(t.mode, m => this.act(t, 'mode', { mode: m }), { disabled: busy, scope: t.state === 'running' ? 'for this task, from its next run' : 'for this task and its follow-ups' }),
         h('label', { class: 'bd-auto', title: 'Stop after each step of the plan for you to check it' },
           h('input', { type: 'checkbox', checked: t.pause, disabled: busy, onchange: (e: Event) => this.act(t, 'pause', { pause: (e.target as HTMLInputElement).checked }) }), 'Pause after each step'),
         canFollow ? [note, h('button', { class: 'chip', disabled: busy, onclick: () => this.act(t, 'again', { note: note.value }, t.id) }, t.state === 'done' ? 'Send follow-up' : 'Continue')] : null,

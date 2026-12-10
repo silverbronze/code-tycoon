@@ -493,7 +493,7 @@ function run(t, retry = true) {
   let goOn = false, autoAnswered = false;
   const dep = depOf(t);
   const dirs = t.across ? acrossList().map(p => p.root) : dep && fs.existsSync(dep.root) ? [dep.root] : [];
-  runAgent({ want: taskModel(t), tools: 'task', resume, persist: true, dirs, name: 'Task: ' + t.text.replace(/\s+/g, ' ').slice(0, 50),
+  runAgent({ want: taskModel(t), tools: 'task', perm: t.mode, allow: t.allow, resume, persist: true, dirs, name: 'Task: ' + t.text.replace(/\s+/g, ' ').slice(0, 50),
     budgetUsd: RUN_USD, cwd: t.wt ? t.wt.cwd : t.root, prompt, timeoutMs: RUN_MS, onSpawn: p => procs.set(t.id, p) })
     .then(({ text, cost, sid, denials }) => {
       const { j, prose } = report(text);
@@ -524,7 +524,10 @@ function run(t, retry = true) {
       const asks = (Array.isArray(j?.asks) ? j.asks : []).filter(a => a && a.question).slice(0, 8).map(a => ({
         id: newId(), run: rec.n, step: stepOf(a), kind: ASK_KINDS.has(a.kind) ? a.kind : 'info', question: String(a.question).slice(0, 600), why: String(a.why || '').slice(0, 400),
         options: (Array.isArray(a.options) ? a.options : []).map(o => String(o).slice(0, 80)).filter(Boolean).slice(0, 5), answer: null }));
-      asks.push(...denialAsks(denials, rec.n).map(a => ({ ...a, step: mine })));
+      // a command the user denied live (perms.mjs) is answered already: not a question again
+      const said = new Set(t.liveDenied || []);
+      t.liveDenied = [];
+      asks.push(...denialAsks(denials, rec.n).filter(a => !a.rules.some(r => said.has(r))).map(a => ({ ...a, step: mine })));
       autoAnswered = shareAsks(t, asks);
       t.asks.push(...asks);
       const summary = String(j?.summary || prose.slice(-700) || '').slice(0, 1200);
@@ -685,7 +688,7 @@ Resolve every conflict so the result keeps both sides' intent: your task's chang
 End with this JSON report as the very last thing: {"status": "done" | "failed", "summary": "what you kept from each side, 2 sentences at most"}`;
   const resume = provider() === 'claude' && t.provider === 'claude' && t.sid ? t.sid : null;
   try {
-    const { text, cost, sid } = await runAgent({ want: taskModel(t), tools: 'task', resume, persist: true, name: 'Merge: ' + taskTitle(t).slice(0, 50),
+    const { text, cost, sid } = await runAgent({ want: taskModel(t), tools: 'task', perm: t.mode, allow: t.allow, resume, persist: true, name: 'Merge: ' + taskTitle(t).slice(0, 50),
       budgetUsd: RUN_USD, cwd: w.cwd, prompt, timeoutMs: 30 * 60e3, onSpawn: p => procs.set(t.id, p) });
     t.cost += cost || 0; t.sid = sid || t.sid;
     const { j } = report(text);
@@ -938,8 +941,8 @@ export function create({ text, pid, mode, autoRun, pause, model }) {
   text = String(text || '').trim();
   if (!text) return { error: 'write a task first' };
   if (text.length > 8000) return { error: 'task is too long (8000 characters at most)' };
-  // tasks always bypass permissions (`mode` is kept for old clients and ignored)
-  const t = { ...blank(), text, mode: 'full', autoRun: !!autoRun, pause: !!pause, model: isModelFor(model) ? model : null };
+  // tasks bypass permissions unless the user picks "ask me"
+  const t = { ...blank(), text, mode: mode === 'ask' ? 'ask' : 'full', autoRun: !!autoRun, pause: !!pause, model: isModelFor(model) ? model : null };
   tasks.set(t.id, t);
   const p = pid && pid !== '*' && profiles().find(x => x.id === pid);
   if (pid && pid !== '*' && !p) { tasks.delete(t.id); return { error: 'unknown project' }; }
@@ -1094,9 +1097,29 @@ export function stop(id) {
 export function setMode(id, mode) {
   const t = get(id);
   if (!t) return { error: 'unknown task' };
-  t.mode = 'full'; // tasks always bypass permissions; "ask me" is gone
+  t.mode = mode === 'ask' ? 'ask' : 'full';
   save(t);
   return { task: view(t) };
+}
+
+// Live permission requests (perms.mjs): the running task a request comes from, matched on
+// its session id or on the folder its run works in (the task's worktree, the across folder)
+// (not norm(): it folds a worktree into its project, which would match every task of the project)
+const plain = p => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+const under = (cwd, dir) => { const c = plain(cwd), d = plain(dir); return !!d && (c === d || c.startsWith(d + '/')); };
+export function runningTaskFor({ sid, cwd }) {
+  const live = [...tasks.values()].filter(t => procs.has(t.id));
+  const t = live.find(x => sid && x.sid === sid) || live.find(x => under(cwd, x.wt ? x.wt.cwd : x.root));
+  return t ? { id: t.id, pid: t.pid, project: t.project, title: t.text.replace(/\s+/g, ' ').slice(0, 140), mode: t.mode } : null;
+}
+// an answer given live: "Allow" keeps the rules for the task's later runs, "Allow all" bypasses
+export function grantLive(id, answer, rules = []) {
+  const t = get(id);
+  if (!t) return;
+  if (/^allow all/i.test(answer)) t.mode = 'full';
+  else if (/^allow/i.test(answer)) t.allow = [...new Set([...t.allow, ...rules])];
+  else t.liveDenied = [...new Set([...(t.liveDenied || []), ...rules])];
+  save(t);
 }
 
 export function close(id) {
@@ -1189,8 +1212,8 @@ for (const r of db.prepare('SELECT v FROM board ORDER BY created').all()) {
 // the answers to send by run number)
 for (const t of tasks.values()) {
   t.steps ||= []; t.pause ??= false;
-  // tasks always bypass permissions (2026-12-10): any task saved as "ask me" switches
-  if (t.mode !== 'full' || !t.fullDefault) { t.mode = 'full'; t.fullDefault = true; save(t, false); }
+  // "allow all" became the default (2026-11-16): tasks saved before then switch once
+  if (!t.fullDefault) { t.mode = 'full'; t.fullDefault = true; save(t, false); }
   for (const a of t.asks) if (a.sent == null) a.sent = a.answer != null && a.run < t.runs.length - 1;
 }
 for (const t of tasks.values()) {

@@ -11,6 +11,7 @@ import { h, morph, heldBy, ago, dur, tail, money, every } from './util';
 import { BoardPanel } from './board';
 import { Pulse } from './pulse';
 import { settingsButton } from './settings';
+import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
 
 // phones in portrait, and phones on their side (short and touch-only); tablets keep the maps
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
@@ -103,6 +104,7 @@ export class PhoneProject {
   root: HTMLDivElement;
   private body: HTMLDivElement;
   private text!: HTMLTextAreaElement;
+  private perm: PermMode = permDefault();
   private addBtn!: HTMLButtonElement;
   private addMsg!: HTMLDivElement;
   private off: (() => void) | null = null;
@@ -152,14 +154,15 @@ export class PhoneProject {
     this.text = h('textarea', { class: 'ph-text', rows: 2, placeholder: 'A task for this project', enterkeyhint: 'send' }) as HTMLTextAreaElement;
     this.addBtn = h('button', { class: 'chip go', onclick: () => this.add() }, 'Add task') as HTMLButtonElement;
     this.addMsg = h('div', { class: 'ph-msg' }) as HTMLDivElement;
-    return h('section', { class: 'ph-add' }, this.text, this.addBtn, this.addMsg);
+    const sw = permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, scope: 'for the tasks you add here' });
+    return h('section', { class: 'ph-add' }, this.text, h('div', { class: 'ph-addrow' }, sw, this.addBtn), this.addMsg);
   }
 
   private async add() {
     const text = this.text.value.trim(); if (!text) { this.text.focus(); return; }
     this.addBtn.disabled = true; this.addBtn.textContent = 'Adding…'; this.addMsg.textContent = '';
     try {
-      const r = await api.addTask({ text, pid: this.pid, mode: 'full', autoRun: true, pause: false, model: null });
+      const r = await api.addTask({ text, pid: this.pid, mode: this.perm, autoRun: true, pause: false, model: null });
       this.text.value = ''; this.text.blur(); this.addMsg.textContent = 'Added. It runs on its own; questions land in your to-do.';
       // show it at once; the board's live messages keep it current from here
       if (this.tasks && r.task && !this.tasks.some(t => t.id === r.task.id)) { this.tasks.unshift(r.task); this.draw(); }

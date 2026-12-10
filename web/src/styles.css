@@ -682,3 +682,15 @@ div.pp-grp > .pp-row { padding-left: 24px; }
 .sa-code code { font-family: var(--mono); font-size: 14px; padding: 2px 8px; border: 1px solid var(--text); border-radius: 6px; }
 .sa-log { margin: 8px 0 0; max-height: 220px; overflow: auto; font-family: var(--mono); font-size: 12px; line-height: 1.5; color: var(--muted); white-space: pre-wrap; }
 @media (max-width: 720px) { .sa-row { grid-template-columns: 1fr; } }
+
+/* permissions switch on every prompt box (permswitch.ts): on = bypass permissions, off = ask me */
+.perm-sw { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px 0 6px; border-radius: 15px; border: 1px solid var(--line-2); background: var(--bg); color: var(--text); font: 600 12.5px var(--ui); white-space: nowrap; cursor: pointer; flex: none; }
+.perm-sw:hover:not(:disabled) { border-color: var(--text); }
+.perm-sw:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.perm-sw:disabled { opacity: 0.5; cursor: default; }
+.perm-knob { position: relative; width: 30px; height: 18px; border-radius: 9px; background: #d4d4d4; transition: background 0.15s; flex: none; }
+.perm-knob::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); transition: transform 0.15s; }
+.perm-sw.on .perm-knob { background: var(--red); }
+.perm-sw.on .perm-knob::after { transform: translateX(12px); }
+.perm-sw.lock { cursor: default; font-weight: 500; color: var(--muted); padding: 0 11px; }
+@media (prefers-reduced-motion: reduce) { .perm-knob, .perm-knob::after { transition: none; } }

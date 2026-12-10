@@ -1401,7 +1401,8 @@ export class DomainMap {
         : `${b.result?.entities.length || 0} entities · ${b.result?.files.length || 0} files · ${b.result?.steps.length || 0} steps · ${ago(b.ended || b.started)}`)));
     return [
       h('p', { class: 'dm-help' }, 'Describe the next task. You get the slice of the project it touches: the entities and files, what already exists, what is missing, the rules to keep, the old code in the way, and a prompt to hand to Claude Code.'),
-      ta, h('div', { class: 'dm-actions' }, go),
+      // a brief only reads the code (Read, Glob, Grep), so its switch is fixed: nothing to allow
+      ta, h('div', { class: 'dm-actions' }, h('span', { class: 'perm-sw lock', title: 'A brief only reads the code (Read, Glob, Grep): it runs no commands and changes nothing, so there are no permissions to ask for or bypass. Hand its prompt to a task to do the work; tasks have the permissions switch.' }, 'Read-only: nothing to allow'), go),
       list.length ? h('div', { class: 'dm-sect' }, h('h3', {}, 'Briefs'), ...list) : null,
     ];
   }
