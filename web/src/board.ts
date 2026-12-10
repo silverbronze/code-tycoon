@@ -3,7 +3,7 @@
 // alone (questions, secrets, manual steps, commands it was not allowed to run) shows up
 // in "Your to-do"; answering the last one sends the answers back and the session carries on.
 import { api, live, type Reply, type Board, type BoardTask, type BoardAsk, type BoardStep, type ShipInfo, type ShipRecipe, type ShipStep } from './api';
-import { h, morph, heldBy, ago, dur, money, autoGrow, every } from './util';
+import { h, morph, heldBy, ago, dur, money, autoGrow, every, keepPlace, refit } from './util';
 import { notify } from './notify';
 import './board.css';
 
@@ -161,10 +161,14 @@ export class BoardPanel {
       this.model.value = models.some(m => m.id === keep) ? keep : '';
     }
     this.nameDefault();
-    // morph(): unchanged items stay put, with their typed text, open menus and hover (util.ts)
-    morph(this.todoEl, ...this.todo(d));
-    morph(this.listEl, ...this.list(d));
-    this.restoreFocus(focus);
+    // morph(): unchanged items stay put, with their typed text, open menus and hover (util.ts);
+    // keepPlace(): what is on screen (the box being typed in) stays where it was
+    keepPlace(this.el, () => {
+      morph(this.todoEl, ...this.todo(d));
+      morph(this.listEl, ...this.list(d));
+      refit(this.el);
+      this.restoreFocus(focus);
+    });
   }
 
   // The empty model choice names the model the task will run on: the picked project's latest

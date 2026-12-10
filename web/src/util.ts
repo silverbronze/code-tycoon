@@ -116,21 +116,78 @@ export function heldBy(root: Element, redo: () => void) {
 
 // A textarea that grows with its text up to its CSS max-height, then scrolls.
 // Returns a fit() to call after setting .value from code.
+// Measuring collapses the box to height:auto for a moment; near the bottom of a scrolled page
+// that shortened the page, the browser clamped the scroll position, and the screen jumped on
+// every key typed. The scroll positions of its ancestors are put back after measuring.
+const FITS = new WeakMap<HTMLTextAreaElement, () => void>();
 export function autoGrow(ta: HTMLTextAreaElement) {
   const fit = () => {
     if (!ta.isConnected) return;
     const cs = getComputedStyle(ta);
     const max = parseFloat(cs.maxHeight) || Infinity;
     const edge = cs.boxSizing === 'border-box' ? parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth) : -(parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom));
+    const saved: [Element, number][] = [];
+    for (let p = ta.parentElement; p; p = p.parentElement) if (p.scrollTop) saved.push([p, p.scrollTop]);
     ta.style.height = 'auto';
     const want = ta.scrollHeight + edge;
     ta.style.height = Math.min(want, max) + 'px';
     ta.style.overflowY = want > max ? 'auto' : 'hidden';
+    for (const [p, top] of saved) if (p.scrollTop !== top) p.scrollTop = top;
   };
+  FITS.set(ta, fit);
   ta.addEventListener('input', fit);
   ta.addEventListener('focus', fit);
   requestAnimationFrame(fit);
   return fit;
+}
+// Fit every autoGrow() box under root now: a box a re-render just put on the page is one row
+// high until its first frame, and that frame's growth pushed everything below it down.
+export function refit(root: Element) {
+  for (const ta of root.querySelectorAll('textarea')) FITS.get(ta)?.();
+}
+
+// The element that scrolls el: el itself, an ancestor, or the page.
+export function scrollerOf(el: Element): Element {
+  for (let p: Element | null = el; p; p = p.parentElement) {
+    const o = getComputedStyle(p).overflowY;
+    if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+  }
+  return document.scrollingElement || document.documentElement;
+}
+
+// keepPlace(root, redraw): run a redraw of root and keep what the user is looking at where it
+// was on screen. A refresh that grows or shrinks something above (a new to-do item, a reply,
+// a longer line) moved the box being typed in, and the browser's own scroll anchoring lost its
+// anchor whenever that item was replaced. The anchor is the focused box if it is on screen,
+// else the first items on screen; an item a redraw replaced is found again by its data-key
+// (or data-k), and when one is gone (a to-do item just OK'd) the next one holds the place.
+export function keepPlace<T>(root: Element, redraw: () => T): T {
+  const sc = scrollerOf(root);
+  const page = sc === document.scrollingElement || sc === document.documentElement;
+  const vr = page ? { top: 0, bottom: innerHeight } : sc.getBoundingClientRect();
+  const marks: { find: () => Element | null; top: number }[] = [];
+  const mark = (el: Element, attr: string | null) => {
+    const r = el.getBoundingClientRect();
+    if (r.bottom <= vr.top || r.top >= vr.bottom || (!r.width && !r.height)) return false;
+    const v = attr ? el.getAttribute(attr) : null;
+    const sel = v != null ? `[${attr}="${CSS.escape(v)}"]` : null;
+    marks.push({ find: () => el.isConnected ? el : sel ? root.querySelector(sel) : null, top: r.top });
+    return true;
+  };
+  const a = document.activeElement;
+  if (a && a !== document.body && root.contains(a)) mark(a, a.hasAttribute('data-k') ? 'data-k' : null);
+  for (const el of root.querySelectorAll('[data-key]')) {
+    if (el.getBoundingClientRect().top >= vr.bottom) break;
+    if (mark(el, 'data-key') && marks.length >= 6) break;
+  }
+  const out = redraw();
+  for (const m of marks) {
+    const el = m.find(); if (!el) continue;
+    const d = el.getBoundingClientRect().top - m.top;
+    if (Math.abs(d) >= 1) sc.scrollTop += d;
+    break;
+  }
+  return out;
 }
 
 // append children, skipping null/false (native append rejects them)
