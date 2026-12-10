@@ -20,6 +20,12 @@
 .bd-todo-h b { font-size: 15px; }
 .bd-todo-h span { font: 600 12px/1 var(--ui); color: #fff; background: var(--red); border-radius: 999px; padding: 4px 8px; }
 .bd-todo-h em { font-style: normal; color: var(--muted); font-size: 12.5px; }
+.bd-todo-h .chip { margin-left: auto; align-self: center; }
+/* a session's last reply (replies.mjs): your turn, not an alarm */
+.bd-item.reply { border-left-color: var(--text); }
+.bd-item.reply.running { border-left-color: var(--line-2); }
+.bd-item.reply .bd-reply { max-height: 260px; }
+.bd-flash { border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 12px; margin-bottom: 8px; font-size: 13px; }
 .bd-item { border: 1px solid var(--line-2); border-left: 3px solid var(--red); border-radius: 12px; padding: 10px 14px; margin-bottom: 8px; background: var(--panel-solid); }
 .bd-ihead { display: flex; align-items: center; gap: 10px; font-size: 12px; min-width: 0; }
 .bd-tag { font: 600 12px/1 var(--ui); letter-spacing: 0.06em; text-transform: uppercase; padding: 4px 7px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line-2); white-space: nowrap; }

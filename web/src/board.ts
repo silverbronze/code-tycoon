@@ -2,7 +2,7 @@
 // project and runs it in a real Claude Code session there. What the session cannot do
 // alone (questions, secrets, manual steps, commands it was not allowed to run) shows up
 // in "Your to-do"; answering the last one sends the answers back and the session carries on.
-import { api, live, type Board, type BoardTask, type BoardAsk, type BoardStep, type ShipInfo, type ShipRecipe, type ShipStep } from './api';
+import { api, live, type Reply, type Board, type BoardTask, type BoardAsk, type BoardStep, type ShipInfo, type ShipRecipe, type ShipStep } from './api';
 import { h, morph, heldBy, ago, dur, money, autoGrow, every } from './util';
 import { notify } from './notify';
 import './board.css';
@@ -39,6 +39,10 @@ export class BoardPanel {
   private stopTick = () => {}; // every(): rests while the page is hidden
 
   private loadedAt = 0;
+  // the last reply of each finished turn of your own sessions (server/replies.mjs)
+  private repliesList: Reply[] = [];
+  private repliesSoon = 0;
+  private flash: { text: string; until: number } | null = null;
 
   // phone: the to-do first, then a short task box without the model picker (the project's
   // model is the default), then the task list; the desktop keeps the box on top
@@ -63,8 +67,12 @@ export class BoardPanel {
     this.load();
     // live board messages keep it current; the full reload (~70 KB) only catches what they missed
     this.stopTick = every(5 * 60e3, () => this.load());
+    const stopReplies = every(60e3, () => this.loadReplies());
+    const stopBoard = this.stopTick;
+    this.stopTick = () => { stopBoard(); stopReplies(); };
     this.off = live.on(m => {
       if (m.type === 'connected' && Date.now() - this.loadedAt > 3000) this.load(); // not twice on the first connect
+      if (m.type === 'replies' && !this.repliesSoon) this.repliesSoon = window.setTimeout(() => { this.repliesSoon = 0; this.loadReplies(); }, 300);
       if (m.type === 'board' && this.data) {
         const t = m.task as BoardTask, i = this.data.tasks.findIndex(x => x.id === t.id);
         const was = i >= 0 ? this.data.tasks[i] : null;
@@ -79,7 +87,12 @@ export class BoardPanel {
 
   private async load() {
     this.loadedAt = Date.now();
+    this.loadReplies();
     try { this.data = await api.board(); } catch { return; }
+    this.render();
+  }
+  private async loadReplies() {
+    try { this.repliesList = (await api.replies()).replies; } catch { return; }
     this.render();
   }
 
@@ -201,10 +214,69 @@ export class BoardPanel {
     const waiting = new Map<string, BoardTask[]>();
     for (const t of sorted) if (t.pid && t.state === 'done' && t.ship?.state === 'unconfirmed') waiting.set(t.pid, [...(waiting.get(t.pid) || []), t]);
     for (const [pid, ts] of waiting) items.unshift(this.recipeItem(pid, ts));
-    if (!items.length && !finished.length) return [];
-    return [h('div', { class: 'bd-todo-h' }, h('b', {}, 'Your to-do'), items.length ? h('span', {}, items.length) : null,
-      h('em', {}, items.length ? 'What the sessions can’t do without you. Answering a task’s last question sends the answers back and the session carries on.' : 'Finished tasks, in one line each.')),
-      ...items, ...finished.reverse()];
+    // the last reply of each prompt you asked in a session of your own, newest first
+    const reps = this.repliesList.map(r => this.replyItem(r));
+    const fl = this.flash && this.flash.until > Date.now() ? h('div', { class: 'bd-flash', 'data-key': 'flash' }, this.flash.text) : null;
+    if (!items.length && !finished.length && !reps.length) return fl ? [fl] : [];
+    const n = items.length + reps.length;
+    return [h('div', { class: 'bd-todo-h' }, h('b', {}, 'Your to-do'), n ? h('span', {}, n) : null,
+      h('em', {}, items.length ? 'What the sessions can’t do without you. Answering a task’s last question sends the answers back and the session carries on.'
+        : reps.length ? 'What your sessions said when they finished. OK, merge their work, or send a follow-up to the same session.' : 'Finished tasks, in one line each.'),
+      reps.length > 1 ? h('button', { class: 'chip ghost', 'data-key': 'okall', title: 'Mark every reply as seen', onclick: () => this.replyOkAll() }, 'OK all') : null),
+      fl, ...items, ...reps, ...finished.reverse()];
+  }
+
+  // A finished turn of one of your own sessions: what you asked, its last message, and
+  // OK (seen) / Merge (commit, and merge a worktree's branch) / a follow-up to the same session.
+  private replyItem(r: Reply) {
+    const key = 'reply:' + r.sid, busy = this.busy.has(key) || r.merging;
+    const running = r.follow?.state === 'running';
+    const m = r.merge;
+    const n = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`;
+    const mergeLine = m.kind === 'worktree' ? `On its own branch ${m.branch}: ${m.dirty ? n(m.dirty, 'uncommitted file') : 'nothing uncommitted'}, ${n(m.ahead, 'commit')} not in ${m.base}`
+      : m.kind === 'main' ? (m.count ? `${n(m.count, 'file')} this session changed ${m.count === 1 ? 'is' : 'are'} not committed on ${m.branch}` : `Nothing of this session’s is left uncommitted on ${m.branch}`)
+      : m.why;
+    const mergeTip = m.kind === 'worktree' ? `Commit everything in the worktree, then merge ${m.branch} into ${m.base} in the main folder`
+      : m.kind === 'main' ? `Commit only the files this session wrote, on ${m.branch}:\n${m.files.join('\n')}` : '';
+    const note = h('textarea', { class: 'bd-ans', rows: 1, 'data-k': key, 'aria-label': 'Follow-up', placeholder: 'A follow-up for the same session',
+      onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } },
+      oninput: () => this.drafts.set(key, note.value) });
+    note.value = this.drafts.get(key) || ''; autoGrow(note);
+    const send = () => { if (note.value.trim()) this.replyAct(r, 'follow', { note: note.value }); else note.focus(); };
+    const open = () => { location.hash = '#/p/' + encodeURIComponent(r.pid) + '/s/' + encodeURIComponent(r.sid); };
+    return h('div', { class: 'bd-item reply' + (running ? ' running' : ''), 'data-key': key },
+      h('div', { class: 'bd-ihead' }, h('span', { class: 'bd-tag' }, running ? 'Working' : 'Reply'), h('span', { class: 'bd-proj' }, r.project),
+        h('span', { class: 'bd-task', title: r.prompt }, short(r.prompt, 140)), h('span', { class: 'bd-part', title: new Date(r.at).toLocaleString() }, ago(r.at))),
+      running ? h('div', { class: 'bd-why' }, `Following up in the same session for ${dur(Date.now() - r.follow!.at)}…`) : null,
+      r.text ? h('div', { class: 'bd-reply' }, ...mdBlocks(r.text)) : null,
+      r.follow?.error ? h('div', { class: 'bd-err' }, r.follow.error) : null,
+      !running ? h('div', { class: 'bd-why', title: mergeTip }, mergeLine) : null,
+      h('div', { class: 'bd-opts' },
+        h('button', { class: 'chip go', disabled: busy || running, title: 'Seen: take it off the to-do', onclick: () => this.replyAct(r, 'ok') }, 'OK'),
+        m.can ? h('button', { class: 'chip', disabled: busy || running, title: mergeTip, onclick: () => this.replyAct(r, 'merge') },
+          r.merging || this.busy.has(key + ':merge') ? 'Merging…' : m.kind === 'main' ? 'Commit' : 'Merge') : null,
+        h('button', { class: 'chip ghost', title: 'Open the project and follow this session', onclick: open }, 'Open session')),
+      r.canFollow && !running ? h('div', { class: 'bd-answer' }, note,
+        h('button', { class: 'chip', disabled: busy, title: 'One more turn of the same session, run in the background in its folder (Ctrl+Enter)', onclick: send }, 'Send follow-up')) : null,
+      this.err(key));
+  }
+  private async replyAct(r: Reply, action: 'ok' | 'merge' | 'follow', b: Record<string, unknown> = {}) {
+    const key = 'reply:' + r.sid;
+    if (this.busy.has(key)) return;
+    this.busy.add(key); if (action === 'merge') this.busy.add(key + ':merge');
+    this.errors.delete(key); this.render();
+    try {
+      const res = await api.replyAction(r.sid, action, b);
+      if (action === 'follow') this.drafts.delete(key);
+      if (action === 'ok') this.repliesList = this.repliesList.filter(x => x.sid !== r.sid);
+      if (res.done) { this.flash = { text: `${r.project}: ${res.done}`, until: Date.now() + 12e3 }; setTimeout(() => this.render(), 12.5e3); }
+    } catch (e) { this.errors.set(key, (e as Error).message); }
+    this.busy.delete(key); this.busy.delete(key + ':merge');
+    await this.loadReplies();
+  }
+  private async replyOkAll() {
+    try { await api.repliesOkAll(); this.repliesList = this.repliesList.filter(x => x.follow?.state === 'running'); } catch {}
+    this.render();
   }
 
   // a finished task: one line on what was done, the full reply one click away

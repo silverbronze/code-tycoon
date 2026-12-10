@@ -284,6 +284,17 @@ async function get<T>(url: string): Promise<T> {
   if (!r.ok) throw Object.assign(new Error(`${r.status} ${url}`), { status: r.status, body: await r.json().catch(() => null) });
   return r.json();
 }
+// The last reply of a finished turn in one of your own sessions (server/replies.mjs)
+export type ReplyMerge =
+  | { kind: 'worktree'; branch: string; base: string; dirty: number; ahead: number; can: boolean }
+  | { kind: 'main'; branch: string; files: string[]; count: number; can: boolean }
+  | { kind: 'none'; why: string; can: false };
+export type Reply = {
+  sid: string; pid: string; project: string; title: string | null; prompt: string; at: number;
+  text: string | null; cwd: string | null; branch: string | null; merge: ReplyMerge; merging: boolean;
+  follow: { state: 'running' | 'done' | 'failed'; prompt: string; at: number; error: string | null } | null; canFollow: boolean;
+};
+
 export const api = {
   projects: (all = false, lite = false) => get<{ projects: Project[]; sessions: OpenSession[]; summarizer: { enabled: boolean; running: boolean; total: number; done: number } }>(`/api/projects${all ? '?all=1' : lite ? '?lite=1' : ''}`),
   // one project's card (phone project page)
@@ -305,6 +316,13 @@ export const api = {
   setSync: async (pid: string, b: { pull?: boolean; push?: boolean }) => { const r = await post(`/api/projects/${enc(pid)}/sync`, b), d = await r.json(); if (!r.ok) throw new Error(d.error || String(r.status)); return d as SyncStatus; },
   syncNow: async (pid: string, how: 'now' | 'rebase') => { const r = await post(`/api/projects/${enc(pid)}/sync/${how}`, {}), d = await r.json(); if (!r.ok) throw new Error(d.error || String(r.status)); return d; },
   board: () => get<Board>('/api/board'),
+  replies: () => get<{ replies: Reply[] }>('/api/replies'),
+  replyAction: async (sid: string, action: 'ok' | 'merge' | 'follow', b: Record<string, unknown> = {}) => {
+    const r = await post(`/api/replies/${enc(sid)}/${action}`, b), d = await r.json();
+    if (!r.ok) throw new Error(d.error || String(r.status));
+    return d as { ok: boolean; done?: string };
+  },
+  repliesOkAll: async () => { const r = await post('/api/replies/ok-all', {}); if (!r.ok) throw new Error(String(r.status)); },
   // one project's tasks as one-liners (phone): no runs, steps, questions or picker lists
   boardLite: (pid: string) => get<Board>(`/api/board?pid=${enc(pid)}&lite=1`),
   addTask: async (b: { text: string; pid?: string | null; mode: 'ask' | 'full'; autoRun: boolean; pause?: boolean; model?: string | null }) => {
