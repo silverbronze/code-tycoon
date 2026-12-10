@@ -196,13 +196,22 @@ export async function verifyLive(v, { sha, since, restarted } = {}) {
   }
 }
 
+// does commit `later` include commit `sha` (sha is an ancestor of it)?
+function contains(later, sha) {
+  if (!later || !/^[0-9a-f]{4,40}$/i.test(later) || !/^[0-9a-f]{4,40}$/i.test(sha)) return false;
+  try { execFileSync('git', ['-C', SELF_ROOT, 'merge-base', '--is-ancestor', sha, later], { stdio: 'ignore', windowsHide: true }); return true; }
+  catch { return false; }
+}
+
 // Code Tycoon itself: the running server is the new commit (when it was restarted) and the
 // built UI is newer than the merge (when it was rebuilt)
 async function verifySelf({ sha, since, restarted }) {
   try {
     const r = await fetch(`http://127.0.0.1:${PORT}/api/version`, { signal: AbortSignal.timeout(10e3) });
     const j = await r.json();
-    if (restarted && sha && j.sha !== sha) return { ok: false, status: r.status, why: `the server runs ${j.sha || 'an unknown commit'}, not ${sha}` };
+    // other tasks may merge after this one before the restart: a later commit that contains
+    // this one is live too (the check used to demand the exact sha and failed those ships)
+    if (restarted && sha && j.sha !== sha && !contains(j.sha, sha)) return { ok: false, status: r.status, why: `the server runs ${j.sha || 'an unknown commit'}, not ${sha}` };
     const built = fs.statSync(path.join(SELF_ROOT, 'dist', 'index.html')).mtimeMs;
     if (since && built < since - 1000 && !restarted) return { ok: true, status: r.status, why: 'no UI or server change to ship; the app answers' };
     const page = await fetch(`http://127.0.0.1:${PORT}/`, { signal: AbortSignal.timeout(10e3) });
