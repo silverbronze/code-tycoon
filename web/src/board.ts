@@ -235,6 +235,7 @@ export class BoardPanel {
   private replyItem(r: Reply) {
     const key = 'reply:' + r.sid, busy = this.busy.has(key) || r.merging;
     const running = r.follow?.state === 'running';
+    const asks = running ? [] : r.follow?.asks || [];
     const m = r.merge;
     const n = (k: number, w: string) => `${k} ${w}${k === 1 ? '' : 's'}`;
     const mergeLine = m.kind === 'worktree' ? `On its own branch ${m.branch}: ${m.dirty ? n(m.dirty, 'uncommitted file') : 'nothing uncommitted'}, ${n(m.ahead, 'commit')} not in ${m.base}`
@@ -249,11 +250,18 @@ export class BoardPanel {
     const send = () => { if (note.value.trim()) this.replyAct(r, 'follow', { note: note.value }); else note.focus(); };
     const open = () => { location.hash = '#/p/' + encodeURIComponent(r.pid) + '/s/' + encodeURIComponent(r.sid); };
     return h('div', { class: 'bd-item reply' + (running ? ' running' : ''), 'data-key': key },
-      h('div', { class: 'bd-ihead' }, h('span', { class: 'bd-tag' }, running ? 'Working' : 'Reply'), h('span', { class: 'bd-proj' }, r.project),
+      h('div', { class: 'bd-ihead' }, h('span', { class: 'bd-tag' + (asks.length ? ' alarm' : '') }, running ? 'Working' : asks.length ? 'Allow?' : 'Reply'), h('span', { class: 'bd-proj' }, r.project),
         h('span', { class: 'bd-task', title: r.prompt }, short(r.prompt, 140)), h('span', { class: 'bd-part', title: new Date(r.at).toLocaleString() }, ago(r.at))),
       running ? h('div', { class: 'bd-why' }, `Following up in the same session for ${dur(Date.now() - r.follow!.at)}…`) : null,
       r.text ? h('div', { class: 'bd-reply' }, ...mdBlocks(r.text)) : null,
       r.follow?.error ? h('div', { class: 'bd-err' }, r.follow.error) : null,
+      ...asks.map(a => h('div', { class: 'bd-perm', 'data-key': key + ':' + a.id },
+        h('div', { class: 'bd-q' }, a.cmd ? 'Blocked: allow this command?' : `Blocked: allow ${a.tool}?`, a.why ? h('span', { class: 'bd-why' }, ' ', a.why) : null),
+        a.cmd ? h('pre', { class: 'bd-cmd' }, a.cmd) : a.detail ? h('pre', { class: 'bd-cmd' }, a.detail) : null,
+        h('div', { class: 'bd-opts' },
+          h('button', { class: 'chip go', disabled: busy, title: asks.length > 1 ? 'The session goes on once every blocked command is answered' : 'Resume the session with this command allowed', onclick: () => this.replyAct(r, 'allow', { ask: a.id, answer: 'Allow' }) }, 'Allow'),
+          h('button', { class: 'chip', disabled: busy, title: 'Follow-ups of this session may run any command, without asking again', onclick: () => this.replyAct(r, 'allow', { ask: a.id, answer: 'Allow all commands for this session' }) }, 'Allow all for this session'),
+          h('button', { class: 'chip', disabled: busy, onclick: () => this.replyAct(r, 'allow', { ask: a.id, answer: 'Deny' }) }, 'Deny')))),
       !running ? h('div', { class: 'bd-why', title: mergeTip }, mergeLine) : null,
       h('div', { class: 'bd-opts' },
         h('button', { class: 'chip go', disabled: busy || running, title: 'Seen: take it off the to-do', onclick: () => this.replyAct(r, 'ok') }, 'OK'),
@@ -264,7 +272,7 @@ export class BoardPanel {
         h('button', { class: 'chip', disabled: busy, title: 'One more turn of the same session, run in the background in its folder (Ctrl+Enter)', onclick: send }, 'Send follow-up')) : null,
       this.err(key));
   }
-  private async replyAct(r: Reply, action: 'ok' | 'merge' | 'follow', b: Record<string, unknown> = {}) {
+  private async replyAct(r: Reply, action: 'ok' | 'merge' | 'follow' | 'allow', b: Record<string, unknown> = {}) {
     const key = 'reply:' + r.sid;
     if (this.busy.has(key)) return;
     this.busy.add(key); if (action === 'merge') this.busy.add(key + ':merge');

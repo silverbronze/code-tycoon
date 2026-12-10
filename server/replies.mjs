@@ -10,6 +10,10 @@
 //     (other sessions edit the same folder), on the branch the folder is on.
 //   - a follow-up: one more turn of the same session (`claude -p --resume <sid>`), run in
 //     the background in the session's folder; when it ends, its reply is the new card.
+//     Nobody can answer a permission prompt there, so a command it was not allowed to run
+//     comes back on the card as Allow / Allow all / Deny (like a board task's). Once all are
+//     answered, the session is resumed with the allowed ones (kv `reply-perm:<sid>` keeps
+//     them for that session's later follow-ups) and told to run them now.
 // Board tasks have their own card (board.mjs) and are left out here.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,7 +22,7 @@ import { db, kvGet, kvSet } from './db.mjs';
 import { norm } from './paths.mjs';
 import { runAgent, provider, isModelFor } from './llm.mjs';
 import { repoOf, commitAll, ahead, mergeIntoBase, changedFiles } from './worktree.mjs';
-import { boardSids } from './board.mjs';
+import { boardSids, denialAsks } from './board.mjs';
 
 const WINDOW = 24 * 3600e3; // turns older than this drop off
 const TAIL = 2 * 1024 * 1024; // bytes read from the end of a transcript for the last reply
@@ -133,7 +137,7 @@ export function listReplies() {
   const out = [];
   for (const s of rows) {
     if (skip.has(s.id)) continue;
-    const f = follows.get(s.id);
+    const f = follows.get(s.id) || restore(s.id);
     const done = s.last_kind === 'assistant' && s.last_stop === 'end_turn';
     // a follow-up sent from here shows until OK, whatever the session did since
     const seen = kvGet('reply-ok:' + s.id) || 0;
@@ -153,7 +157,8 @@ export function listReplies() {
     out.push({ sid: s.id, pid: s.pid, project: s.project, title: s.title, prompt: String(prompt || '').slice(0, 1000), at: s.last_ts,
       text, cwd: tail?.cwd || null, branch: tail?.branch || null,
       merge: planView(plan), merging: busy.has(s.id),
-      follow: f ? { state: f.state, prompt: f.prompt, at: f.at, error: f.error || null } : null,
+      follow: f ? { state: f.state, prompt: f.prompt, at: f.at, error: f.error || null,
+        asks: (f.asks || []).filter(a => a.answer == null).map(a => ({ id: a.id, tool: a.tool, cmd: a.cmd, detail: a.detail, why: a.why })) } : null,
       canFollow: !codex && provider() === 'claude' && !!tail?.cwd && fs.existsSync(tail.cwd) });
   }
   return { replies: out };
@@ -167,19 +172,25 @@ function planView(p) {
 // ------------------------------------------------------------------ actions
 function sessionRow(sid) { return db.prepare('SELECT id, project_id pid, title, last_ts, model FROM sessions WHERE id=?').get(sid); }
 
+// seen: its unanswered commands go too (Deny), or they come back after a restart
+function drop(sid, f) {
+  follows.delete(sid);
+  if (f.asks?.length) keep(sid, { prompt: f.prompt, at: f.at });
+}
+
 export function ok(sid) {
   const s = sessionRow(sid);
   if (!s) return { error: 'unknown session' };
   kvSet('reply-ok:' + sid, s.last_ts || Date.now());
   const f = follows.get(sid);
-  if (f && f.state !== 'running') follows.delete(sid);
+  if (f && f.state !== 'running') drop(sid, f);
   changed();
   return { ok: true };
 }
 // "OK" on every card at once
 export function okAll() {
   for (const r of listReplies().replies) if (r.follow?.state !== 'running') kvSet('reply-ok:' + r.sid, Math.max(r.at, Date.now()));
-  for (const [sid, f] of follows) if (f.state !== 'running') follows.delete(sid);
+  for (const [sid, f] of follows) if (f.state !== 'running') drop(sid, f);
   changed();
   return { ok: true };
 }
@@ -227,7 +238,49 @@ export function merge(sid) {
   }
 }
 
-// one more turn of the same session, in the background
+// ------------------------------------------------------------------ follow-ups
+// What this session's follow-ups may run without asking: { allow: [rules], full }
+const permOf = sid => ({ allow: [], full: false, ...(kvGet('reply-perm:' + sid) || {}) });
+// After a restart: a follow-up whose blocked commands still wait for an answer
+function restore(sid) {
+  const fu = kvGet('reply-follow:' + sid);
+  if (!fu?.asks?.some(a => a.answer == null)) return null;
+  const f = { prompt: fu.prompt, at: fu.at, state: 'done', reply: null, error: null, asks: fu.asks };
+  follows.set(sid, f);
+  return f;
+}
+const keep = (sid, f) => kvSet('reply-follow:' + sid, { prompt: f.prompt, at: f.at, ...(f.asks?.length ? { asks: f.asks } : {}) });
+
+// one more turn of the same session, in the background. `shown` is what the card shows as the
+// prompt (the user's words), `prompt` what the session gets.
+function runFollow(sid, s, cwd, shown, prompt) {
+  const at = Date.now(), p = permOf(sid);
+  const f = { prompt: shown, at, state: 'running' };
+  follows.set(sid, f);
+  keep(sid, f);
+  changed();
+  runAgent({ want: isModelFor(s.model) ? s.model : null, tools: 'task', perm: p.full ? 'full' : 'ask', allow: p.allow, resume: sid, persist: true,
+    budgetUsd: FOLLOW_USD, cwd, prompt, timeoutMs: FOLLOW_MS })
+    .then(({ text, denials }) => {
+      // every command it was not allowed to run becomes a question on the card
+      const asks = denialAsks(denials, 0).map(a => ({ ...a, options: ['Allow', 'Allow all commands for this session', 'Deny'] }));
+      const n = (denials || []).length;
+      Object.assign(f, { state: 'done', reply: String(text || '').trim().slice(0, 20000) || null, asks,
+        error: n && !asks.length ? `${n} command${n === 1 ? ' was' : 's were'} blocked (not allowed without asking). Open the session to run ${n === 1 ? 'it' : 'them'}.` : null });
+      keep(sid, f);
+    })
+    .catch(e => Object.assign(f, { state: 'failed', error: e.message }))
+    // the transcript is indexed a moment later: the new reply shows once it is
+    .finally(() => { plans.delete(sid); changed(); setTimeout(changed, 3000); });
+  return { ok: true };
+}
+
+function followCwd(sid) {
+  const file = db.prepare('SELECT file FROM transcripts WHERE session_id=? AND agent_id IS NULL LIMIT 1').get(sid)?.file;
+  const cwd = file ? readTail(file)?.cwd : null;
+  return cwd && fs.existsSync(cwd) ? cwd : null;
+}
+
 export function followUp(sid, note) {
   const s = sessionRow(sid);
   if (!s) return { error: 'unknown session' };
@@ -235,29 +288,47 @@ export function followUp(sid, note) {
   if (!note) return { error: 'write the follow-up first' };
   if (follows.get(sid)?.state === 'running') return { error: 'busy' };
   if (provider() !== 'claude') return { error: 'follow-ups need Claude Code (Codex sessions can’t be resumed from here)' };
-  const file = db.prepare('SELECT file FROM transcripts WHERE session_id=? AND agent_id IS NULL LIMIT 1').get(sid)?.file;
-  const cwd = file ? readTail(file)?.cwd : null;
-  if (!cwd || !fs.existsSync(cwd)) return { error: 'The session’s folder is not on this machine' };
-  const at = Date.now();
-  follows.set(sid, { prompt: note, at, state: 'running' });
-  kvSet('reply-follow:' + sid, { prompt: note, at });
-  changed();
-  runAgent({ want: isModelFor(s.model) ? s.model : null, tools: 'task', perm: 'ask', resume: sid, persist: true, budgetUsd: FOLLOW_USD,
-    cwd, prompt: note, timeoutMs: FOLLOW_MS })
-    .then(({ text, denials }) => {
-      const n = (denials || []).length;
-      follows.set(sid, { prompt: note, at, state: 'done', reply: String(text || '').trim().slice(0, 20000) || null,
-        error: n ? `${n} command${n === 1 ? ' was' : 's were'} blocked (not allowed without asking). Open the session to run ${n === 1 ? 'it' : 'them'}.` : null });
-    })
-    .catch(e => follows.set(sid, { prompt: note, at, state: 'failed', error: e.message }))
-    // the transcript is indexed a moment later: the new reply shows once it is
-    .finally(() => { plans.delete(sid); changed(); setTimeout(changed, 3000); });
-  return { ok: true };
+  const cwd = followCwd(sid);
+  if (!cwd) return { error: 'The session’s folder is not on this machine' };
+  return runFollow(sid, s, cwd, note, note);
+}
+
+// An answer to a command a follow-up was not allowed to run: { ask, answer: Allow | Allow all… | Deny }.
+// When the last one is answered and any was allowed, the session goes on with them allowed.
+export function allow(sid, b) {
+  const s = sessionRow(sid);
+  if (!s) return { error: 'unknown session' };
+  const f = follows.get(sid) || restore(sid);
+  if (!f || f.state === 'running') return { error: f ? 'busy' : 'nothing to answer' };
+  const a = (f.asks || []).find(x => x.id === b.ask && x.answer == null);
+  if (!a) return { error: 'already answered' };
+  const ans = String(b.answer || '');
+  if (!/^(allow|deny)/i.test(ans)) return { error: 'answer Allow or Deny' };
+  a.answer = ans;
+  const p = permOf(sid);
+  if (/^allow all/i.test(ans)) p.full = true;
+  else if (/^allow/i.test(ans)) p.allow = [...new Set([...p.allow, ...(a.rules || [])])];
+  kvSet('reply-perm:' + sid, p);
+  keep(sid, f);
+  if (f.asks.some(x => x.answer == null)) { changed(); return { ok: true }; }
+  const what = x => x.cmd || x.tool;
+  const yes = f.asks.filter(x => /^allow/i.test(x.answer)), no = f.asks.filter(x => !/^allow/i.test(x.answer));
+  if (!yes.length) { changed(); return { ok: true, done: 'Denied: the session was not resumed' }; }
+  if (provider() !== 'claude') { changed(); return { error: 'follow-ups need Claude Code' }; }
+  const cwd = followCwd(sid);
+  if (!cwd) { changed(); return { error: 'The session’s folder is not on this machine' }; }
+  const prompt = `The user allowed ${p.full ? 'every command for this session' : 'these commands'}, which were blocked in your last turn:\n`
+    + yes.map(x => '- ' + what(x)).join('\n')
+    + (no.length ? `\nThe user denied these; do without them:\n${no.map(x => '- ' + what(x)).join('\n')}` : '')
+    + `\n\nRun them now and finish what was asked:\n${f.prompt}`;
+  runFollow(sid, s, cwd, f.prompt, prompt);
+  return { ok: true, done: `Allowed: the session goes on` };
 }
 
 export function repliesAction(sid, action, b = {}) {
   if (action === 'ok') return ok(sid);
   if (action === 'merge') return merge(sid);
   if (action === 'follow') return followUp(sid, b.note);
+  if (action === 'allow') return allow(sid, b);
   return { error: 'unknown action' };
 }

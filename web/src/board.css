@@ -42,6 +42,7 @@
 .bd-tbl th { font-weight: 600; }
 .bd-reply code { font: 12px var(--mono); background: rgba(0, 0, 0, 0.05); border-radius: 4px; padding: 1px 4px; }
 .bd-cmd { font: 12px/1.45 var(--mono); background: rgba(0, 0, 0, 0.04); border-radius: 8px; padding: 8px 10px; margin: 8px 0 0; white-space: pre-wrap; word-break: break-all; max-height: 160px; overflow: auto; }
+.bd-perm { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line-2); }
 .bd-opts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .bd-answer { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; }
 .bd-ans { flex: 1; min-width: 160px; min-height: 30px; max-height: min(45vh, 360px); overflow-y: auto; box-sizing: border-box; border: 1px solid var(--line); border-radius: 9px; padding: 6px 9px; font: 13px/1.4 var(--ui); resize: vertical; background: var(--bg); outline: 0; }

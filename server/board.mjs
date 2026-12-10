@@ -435,7 +435,7 @@ function lookAround(cmd) {
   return cmd.split(/&&|\|\||;|\||\(|\)/).map(s => s.trim()).filter(Boolean).every(s => LOOK.test(s));
 }
 
-function denialAsks(denials, run) {
+export function denialAsks(denials, run) {
   const out = [], seen = new Set();
   for (const d of denials || []) {
     const cmd = typeof d.tool_input?.command === 'string' ? d.tool_input.command : null;
