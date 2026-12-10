@@ -1,5 +1,5 @@
 import { api, live, type Project, type OpenSession, type Weekly, type Setup, type SyncStatus } from './api';
-import { h, put, morph, heldBy, ago, bytes, dur, tail, money, every } from './util';
+import { h, put, morph, heldBy, ago, bytes, dur, tail, money, every, keepPlace } from './util';
 import { Pulse } from './pulse';
 import { CoachPanel } from './coach';
 import { BoardPanel } from './board';
@@ -46,7 +46,6 @@ export class Overview {
     if (heldBy(this.root, () => this.render())) return; // a click in progress
     const ps = res.projects as (Project & { spark: number[] | null })[];
     const tracked = ps.filter(p => p.tracked), other = ps.filter(p => !p.tracked);
-    const scroll = this.root.scrollTop;
     const others = [
       h('div', { class: 'ov-h2row', 'data-key': 'showall' }, h('h2', { class: 'ov-h' }, 'Other projects with Claude Code history'),
         h('label', { class: 'showall' }, h('input', { type: 'checkbox', checked: this.showAll, onchange: (e: Event) => { this.showAll = (e.target as HTMLInputElement).checked; this.render(); } }), 'include temp & headless folders')),
@@ -65,18 +64,20 @@ export class Overview {
         this.slots.projects, this.setupAudit.el, this.slots.sessions, this.coach.el);
     }
     // morph(): unchanged cards and rows stay the same elements (util.ts), so a refresh
-    // doesn't reset hover, focus or an open menu
+    // doesn't reset hover, focus or an open menu. keepPlace(): what is on screen stays where it
+    // was (putting back the raw scrollTop undid the browser's own anchoring every 5 s, and the
+    // box being typed in jumped whenever something above it changed height)
     const s = this.slots;
-    morph(s.hero, h('div', { class: 'ov-hero', 'data-key': 'hero' },
-      h('div', { class: 'brand' }, h('div', {}, h('h1', {}, h('img', { src: '/logo-light.svg', alt: 'Code Tycoon' })), h('p', {}, 'Your projects as living cities. Every Claude Code session is a light moving through them.'))),
-      // the account and every switch live in Settings (settings.ts)
-      h('div', { class: 'ov-switches' }, settingsButton(true))));
-    morph(s.setup, this.setupBanner());
-    morph(s.projects, tracked.length ? [h('h2', { class: 'ov-h' }, 'Tracked'), h('div', { class: 'grid' }, ...tracked.map(p => this.card(p)))] : null, others);
-    morph(s.sessions, res.sessions.length ? this.openSessions(res.sessions) : null);
-    this.coach.el.style.display = tracked.length ? '' : 'none';
-    // only when it moved: writing scrollTop cancels a smooth scroll in progress (Page Down, Space)
-    if (this.root.scrollTop !== scroll) this.root.scrollTop = scroll;
+    keepPlace(this.root, () => {
+      morph(s.hero, h('div', { class: 'ov-hero', 'data-key': 'hero' },
+        h('div', { class: 'brand' }, h('div', {}, h('h1', {}, h('img', { src: '/logo-light.svg', alt: 'Code Tycoon' })), h('p', {}, 'Your projects as living cities. Every Claude Code session is a light moving through them.'))),
+        // the account and every switch live in Settings (settings.ts)
+        h('div', { class: 'ov-switches' }, settingsButton(true))));
+      morph(s.setup, this.setupBanner());
+      morph(s.projects, tracked.length ? [h('h2', { class: 'ov-h' }, 'Tracked'), h('div', { class: 'grid' }, ...tracked.map(p => this.card(p)))] : null, others);
+      morph(s.sessions, res.sessions.length ? this.openSessions(res.sessions) : null);
+      this.coach.el.style.display = tracked.length ? '' : 'none';
+    });
   }
   private slots: Record<'hero' | 'setup' | 'projects' | 'sessions', HTMLElement> | null = null;
 

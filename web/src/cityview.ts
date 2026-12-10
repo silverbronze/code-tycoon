@@ -102,7 +102,17 @@ export class CityView {
     this.load();
   }
 
-  focusWhenReady(sid: string) { if (this.tl) this.focusOn(sid); else this.pendingFollow = sid; }
+  focusWhenReady(sid: string) { if (this.tl) this.openSession(sid); else this.pendingFollow = sid; }
+
+  // Opened from elsewhere ("Open session" on a reply, a notification, a session row): the session
+  // itself, not the whole city. Its tasks fill the log and its latest task opens in the side panel.
+  private openSession(sid: string) {
+    if (!this.sIndex.has(sid)) return;
+    let last: TaskT | null = null;
+    for (const t of this.data.tasks) if (t.s === sid && (!last || t.ts > last.ts)) last = t;
+    this.focusOn(sid);
+    if (last) this.openTask(last);
+  }
 
   private async load() {
     this.root.appendChild(h('div', { class: 'loading' }, h('div', { class: 'spinner' }), 'Building the city…'));
@@ -179,7 +189,12 @@ export class CityView {
     // intro: drop in from above
     this.stage.viewSize = span * 0.9; this.stage.updateCamera();
     this.stage.flyTo(0, 0, span * 0.55, 1.8);
-    if (this.pendingFollow) { const sid = this.pendingFollow; this.pendingFollow = null; setTimeout(() => this.focusOn(sid), 1900); }
+    // following a session: its panel opens at once, the camera goes to it once the intro has landed
+    if (this.pendingFollow) {
+      const sid = this.pendingFollow; this.pendingFollow = null;
+      this.openSession(sid);
+      setTimeout(() => { if (!this.disposed && this.focusSession === sid) this.flyToSession(sid); }, 1900);
+    }
     // the domain map is the front page; a layer picked before is kept per browser
     let first: Layer = 'domain';
     try { const v = localStorage.getItem('vz-layer') as Layer; if (LAYERS.includes(v)) first = v; } catch {}
@@ -1681,12 +1696,15 @@ export class CityView {
     this.tl.focusSession = this.focusSession ? this.sIndex.get(this.focusSession) ?? null : null;
     this.tl.invalidate();
     if (this.focusSession) {
-      const p = this.actors.focusPos(this.focusSession);
-      if (p) this.stage.flyTo(p.x, p.z, Math.min(this.stage.viewSize, 60));
+      this.flyToSession(this.focusSession);
       const s = this.data.sessions[this.sIndex.get(this.focusSession)!];
       if (s && this.mode === 'replay') this.tl.zoomTo(s.first, s.last);
     }
     this.renderSessions(); this.renderLog(); this.tab('log');
+  }
+  private flyToSession(sid: string) {
+    const p = this.actors.focusPos(sid);
+    if (p) this.stage.flyTo(p.x, p.z, Math.min(this.stage.viewSize, 60));
   }
 
   // A place was dragged. The schematic lays itself out, so it stays as it is.
