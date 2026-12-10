@@ -9,6 +9,7 @@
 // in a worktree walks the project's own city.
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 
 const DIR = path.join('.claude', 'worktrees');
@@ -189,17 +190,83 @@ export function mergeIntoBase(w, message) {
   let st = '';
   try { st = execFileSync('git', ['-C', w.top, 'status', '--porcelain', '-z', '--untracked-files=all'], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }); } catch {}
   // "XY path" entries (not trimmed: X may be a space); a rename's old path is its own entry
-  const dirty = st.split('\0').filter(Boolean).map(s => /^.. /.test(s) ? s.slice(3) : s).filter(f => touched.has(f));
-  if (dirty.length) return { ok: false, why: 'uncommitted changes in the main folder touch the same files', files: dirty.slice(0, 20) };
+  const entries = st.split('\0').filter(Boolean).map(s => /^.. /.test(s) ? { xy: s.slice(0, 2), f: s.slice(3) } : { xy: '', f: s });
+  const dirtyE = entries.filter(e => touched.has(e.f));
+  const dirty = dirtyE.map(e => e.f);
+  // Shared notes files (pitfalls, history logs) are edited by every session, so a session
+  // with uncommitted notes blocked every task that wrote one for days. When those edits
+  // and the branch's change touch different lines, carry them across the merge instead.
+  const carry = dirty.length ? carryPlan(w, dirtyE) : [];
+  if (dirty.length && !carry) return { ok: false, why: 'uncommitted changes in the main folder touch the same files', files: dirty.slice(0, 20) };
+  for (const c of carry) {
+    // the file changed since we read it (a session is writing it right now): try later
+    if (!readSame(c.abs, c.ours)) return { ok: false, why: 'uncommitted changes in the main folder touch the same files', files: dirty.slice(0, 20) };
+  }
+  if (carry.length) tryGit(w.top, ['checkout', 'HEAD', '--', ...carry.map(c => c.f)]);
+  const putBack = () => { for (const c of carry) fs.writeFileSync(c.abs, c.ours); };
   const m = tryGit(w.top, ['merge', '--no-ff', '--no-edit', '-m', message, w.branch]);
-  if (m.ok) return { ok: true, sha: git(w.top, ['rev-parse', '--short', 'HEAD']) };
+  if (m.ok) {
+    for (const c of carry) {
+      // the merge wrote what we predicted: lay the user's edits back over it
+      const now = fs.readFileSync(c.abs);
+      const merged = now.equals(c.theirs) ? c.merged : merge3(c.ours, c.base, now);
+      if (merged) fs.writeFileSync(c.abs, merged);
+      else fs.writeFileSync(c.abs + '.uncommitted', c.ours); // never lose them
+    }
+    return { ok: true, sha: git(w.top, ['rev-parse', '--short', 'HEAD']), carried: carry.map(c => c.f) };
+  }
   // only a merge git started is undone; one it refused up front left nothing to undo
   if (fs.existsSync(mergeHead)) tryGit(w.top, ['merge', '--abort']);
+  putBack();
   const files = [...m.out.matchAll(/^\t(.+)$/gm)].map(x => x[1].trim());
   const why = /would be overwritten|untracked working tree files/.test(m.out)
     ? 'uncommitted changes in the main folder touch the same files' : m.out.split('\n').find(l => l.trim())?.slice(0, 200) || 'git merge failed';
   return { ok: false, why, files };
 }
+
+// Which uncommitted files can ride across the merge: only plain unstaged edits (" M") of
+// text files, whose 3-way merge with the branch's version is clean. null: at least one
+// can't, so the merge has to wait.
+// -> [{ f, abs, ours, base, theirs, merged }] | null
+function carryPlan(w, entries) {
+  if (entries.some(e => e.xy !== ' M')) return null;
+  const tree = tryGit(w.top, ['merge-tree', '--write-tree', '--no-messages', w.base, w.branch]);
+  if (!tree.ok) return null;
+  const oid = tree.out.split('\n')[0].trim();
+  const out = [];
+  for (const { f } of entries) {
+    const abs = path.join(w.top, f);
+    let ours, base, theirs;
+    try {
+      ours = fs.readFileSync(abs);
+      // as git would check them out (line endings, filters), so they compare with the working file
+      base = blob(w.top, `HEAD:${f}`);
+      theirs = blob(w.top, `${oid}:${f}`);
+    } catch { return null; }
+    if ([ours, base, theirs].some(b => b.includes(0))) return null; // binary
+    // an LF working file under autocrlf (never re-checked-out): merge in its own line endings
+    const lf = b => !b.includes('\r\n') ? b : Buffer.from(b.toString('latin1').replace(/\r\n/g, '\n'), 'latin1');
+    const own = !ours.includes('\r\n') && base.includes('\r\n');
+    const merged = own ? merge3(ours, lf(base), lf(theirs)) : merge3(ours, base, theirs);
+    if (!merged) return null;
+    out.push({ f, abs, ours, base, theirs, merged });
+  }
+  return out;
+}
+function blob(top, rev) {
+  return execFileSync('git', ['-C', top, 'cat-file', '--filters', rev], { windowsHide: true, maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+}
+// clean 3-way text merge (git merge-file), or null on a conflict
+function merge3(ours, base, theirs) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-carry-'));
+  try {
+    const p = ['ours', 'base', 'theirs'].map(n => path.join(dir, n));
+    fs.writeFileSync(p[0], ours); fs.writeFileSync(p[1], base); fs.writeFileSync(p[2], theirs);
+    try { return execFileSync('git', ['merge-file', '-p', ...p], { windowsHide: true, maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }); }
+    catch { return null; } // exit > 0: conflicts
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+function readSame(abs, buf) { try { return fs.readFileSync(abs).equals(buf); } catch { return false; } }
 
 // bring the base into the task branch inside the worktree, leaving conflicts to resolve
 export function mergeBaseIn(w) {
