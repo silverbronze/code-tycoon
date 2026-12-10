@@ -1,0 +1,263 @@
+// Replies: the last message of every prompt you asked in a Claude Code session, in your to-do.
+//
+// When a turn of a session in a tracked project ends, its final reply (the summary Claude
+// leaves) shows as one card until you deal with it:
+//   - OK: seen, nothing to do (the card comes back when the session finishes another turn)
+//   - Merge: commit what the session changed and bring it into the main folder's branch.
+//     A session in a git worktree (`claude --worktree`, .claude/worktrees/x, or any linked
+//     worktree): commit everything in it, then merge its branch into the branch the main
+//     folder is on. A session in the main folder: commit only the files that session wrote
+//     (other sessions edit the same folder), on the branch the folder is on.
+//   - a follow-up: one more turn of the same session (`claude -p --resume <sid>`), run in
+//     the background in the session's folder; when it ends, its reply is the new card.
+// Board tasks have their own card (board.mjs) and are left out here.
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { db, kvGet, kvSet } from './db.mjs';
+import { norm } from './paths.mjs';
+import { runAgent, provider, isModelFor } from './llm.mjs';
+import { repoOf, commitAll, ahead, mergeIntoBase, changedFiles } from './worktree.mjs';
+import { boardSids } from './board.mjs';
+
+const WINDOW = 24 * 3600e3; // turns older than this drop off
+const TAIL = 2 * 1024 * 1024; // bytes read from the end of a transcript for the last reply
+const FOLLOW_USD = process.env.CODETYCOON_TASK_USD || '10';
+const FOLLOW_MS = Number(process.env.CODETYCOON_TASK_MINUTES || 60) * 60e3;
+
+const listeners = [];
+export function onReplies(fn) { listeners.push(fn); }
+const changed = () => { for (const l of listeners) l({ type: 'replies' }); };
+
+// the first time: the last two hours' turns, not a day of backlog at once
+let since = kvGet('replies-since');
+if (!since) { since = Date.now() - 2 * 3600e3; kvSet('replies-since', since); }
+
+function git(cwd, args) {
+  return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+}
+function tryGit(cwd, args) {
+  try { return { ok: true, out: git(cwd, args).trim() }; }
+  catch (e) { return { ok: false, out: (String(e.stdout || '') + '\n' + String(e.stderr || '')).trim() }; }
+}
+
+// ------------------------------------------------------------------ the last reply
+// From the end of the transcript: the last assistant message with text (its blocks come one
+// per line, sharing message.id), and the folder and branch the session was last in (the
+// sessions table keeps the cwd with worktrees folded out). Cached per file size.
+const tails = new Map(); // file -> { size, v }
+function readTail(file) {
+  let st; try { st = fs.statSync(file); } catch { return null; }
+  const hit = tails.get(file);
+  if (hit && hit.size === st.size) return hit.v;
+  const start = Math.max(0, st.size - TAIL), len = st.size - start;
+  const buf = Buffer.alloc(len);
+  const fd = fs.openSync(file, 'r');
+  try { fs.readSync(fd, buf, 0, len, start); } finally { fs.closeSync(fd); }
+  const lines = buf.toString('utf8').split('\n');
+  if (start > 0) lines.shift(); // cut mid-line
+  let parts = [], msg = null, cwd = null, branch = null;
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    let o; try { o = JSON.parse(line); } catch { continue; }
+    if (o.isSidechain) continue;
+    if (o.cwd) cwd = o.cwd;
+    if (o.gitBranch) branch = o.gitBranch;
+    if (o.type === 'user' && !(Array.isArray(o.message?.content) && o.message.content.every(b => b?.type === 'tool_result'))) { parts = []; msg = null; continue; }
+    const c = o.message?.content;
+    if (o.type !== 'assistant' || !Array.isArray(c)) continue;
+    const texts = c.filter(b => b.type === 'text' && b.text?.trim()).map(b => b.text.trim());
+    if (!texts.length) continue;
+    if (o.message.id !== msg) { parts = []; msg = o.message.id; }
+    parts.push(...texts);
+  }
+  const v = { text: parts.join('\n\n').slice(0, 20000) || null, cwd, branch };
+  tails.set(file, { size: st.size, v });
+  if (tails.size > 300) tails.delete(tails.keys().next().value);
+  return v;
+}
+
+// ------------------------------------------------------------------ what Merge would do
+// { kind: 'worktree', dir, top, branch, base, dirty, ahead } | { kind: 'main', top, branch, files } | { kind: 'none', why }
+function mainTop(top) {
+  const l = tryGit(top, ['worktree', 'list', '--porcelain']);
+  const m = l.ok && /^worktree (.+)$/m.exec(l.out);
+  return m ? path.resolve(m[1]) : path.resolve(top);
+}
+function statusFiles(top) {
+  let st = '';
+  try { st = execFileSync('git', ['-C', top, 'status', '--porcelain', '-z', '--untracked-files=all'], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return []; }
+  // "XY path" entries, not trimmed (X may be a space); a rename's old path is its own entry
+  return st.split('\0').filter(Boolean).map(s => /^.. /.test(s) ? s.slice(3) : s);
+}
+const lower = p => (norm(p) || '').toLowerCase();
+// the files this session wrote that are still uncommitted, as paths relative to the repo top
+function sessionFiles(sid, top) {
+  const wrote = new Set(db.prepare("SELECT DISTINCT path FROM events WHERE session_id=? AND kind='write' AND path IS NOT NULL").all(sid).map(r => lower(r.path)));
+  if (!wrote.size) return [];
+  return statusFiles(top).filter(f => wrote.has(lower(path.join(top, f))));
+}
+const plans = new Map(); // sid -> { at, key, v }
+function mergePlan(sid, cwd, key) {
+  const hit = plans.get(sid);
+  if (hit && hit.key === key && Date.now() - hit.at < 20e3) return hit.v;
+  let v;
+  if (!cwd || !fs.existsSync(cwd)) v = { kind: 'none', why: 'The session’s folder is not on this machine' };
+  else {
+    const r = repoOf(cwd);
+    if (!r) v = { kind: 'none', why: 'Not a git repository (or no commit yet)' };
+    else {
+      const main = mainTop(r.top);
+      if (main.toLowerCase() !== r.top.toLowerCase()) {
+        const base = repoOf(main)?.branch;
+        const w = { dir: r.top, top: main, branch: r.branch, base, links: [] };
+        v = base ? { kind: 'worktree', dir: r.top, top: main, branch: r.branch, base, dirty: statusFiles(r.top).length, ahead: ahead(w) }
+          : { kind: 'none', why: 'The main folder is not on a branch' };
+      } else v = { kind: 'main', top: r.top, branch: r.branch, files: sessionFiles(sid, r.top) };
+    }
+  }
+  plans.set(sid, { at: Date.now(), key, v });
+  return v;
+}
+
+// ------------------------------------------------------------------ list
+const follows = new Map(); // sid -> { prompt, at, state: 'running'|'done'|'failed', error, reply }
+const busy = new Set(); // sids being merged
+
+export function listReplies() {
+  const cut = Math.max(since, Date.now() - WINDOW);
+  const skip = boardSids();
+  const rows = db.prepare(`SELECT s.id, s.project_id pid, p.name project, s.title, s.last_ts, s.last_kind, s.last_stop, s.model, s.entrypoint
+    FROM sessions s JOIN projects p ON p.id = s.project_id
+    WHERE p.tracked = 1 AND s.last_ts > ? ORDER BY s.last_ts DESC LIMIT 60`).all(cut);
+  const out = [];
+  for (const s of rows) {
+    if (skip.has(s.id)) continue;
+    const f = follows.get(s.id);
+    const done = s.last_kind === 'assistant' && s.last_stop === 'end_turn';
+    // a follow-up sent from here shows until OK, whatever the session did since
+    const seen = kvGet('reply-ok:' + s.id) || 0;
+    if (!f && (!done || seen >= s.last_ts)) continue;
+    const task = db.prepare('SELECT id, prompt, ts FROM tasks WHERE session_id=? ORDER BY ts DESC LIMIT 1').get(s.id);
+    if (!task) continue; // a headless session (summarizer, scripts): no prompt of yours
+    const file = db.prepare('SELECT file FROM transcripts WHERE session_id=? AND agent_id IS NULL LIMIT 1').get(s.id)?.file;
+    const tail = file ? readTail(file) : null;
+    // the follow-up's own reply, until the transcript has it (or if the CLI forked the session)
+    const text = f?.reply && s.last_ts < f.at ? f.reply : tail?.text || f?.reply || null;
+    if (!text && f?.state !== 'running') continue;
+    // a follow-up sent from here is not a prompt the indexer counts (it is not typed by a human)
+    const fu = kvGet('reply-follow:' + s.id);
+    const prompt = fu && fu.at > task.ts ? fu.prompt : task.prompt;
+    const codex = /[\\/]\.codex[\\/]/.test(file || '');
+    const plan = mergePlan(s.id, tail?.cwd || null, s.last_ts);
+    out.push({ sid: s.id, pid: s.pid, project: s.project, title: s.title, prompt: String(prompt || '').slice(0, 1000), at: s.last_ts,
+      text, cwd: tail?.cwd || null, branch: tail?.branch || null,
+      merge: planView(plan), merging: busy.has(s.id),
+      follow: f ? { state: f.state, prompt: f.prompt, at: f.at, error: f.error || null } : null,
+      canFollow: !codex && provider() === 'claude' && !!tail?.cwd && fs.existsSync(tail.cwd) });
+  }
+  return { replies: out };
+}
+function planView(p) {
+  if (p.kind === 'worktree') return { kind: 'worktree', branch: p.branch, base: p.base, dirty: p.dirty, ahead: p.ahead, can: p.dirty > 0 || p.ahead > 0 };
+  if (p.kind === 'main') return { kind: 'main', branch: p.branch, files: p.files.slice(0, 30), count: p.files.length, can: p.files.length > 0 };
+  return { kind: 'none', why: p.why, can: false };
+}
+
+// ------------------------------------------------------------------ actions
+function sessionRow(sid) { return db.prepare('SELECT id, project_id pid, title, last_ts, model FROM sessions WHERE id=?').get(sid); }
+
+export function ok(sid) {
+  const s = sessionRow(sid);
+  if (!s) return { error: 'unknown session' };
+  kvSet('reply-ok:' + sid, s.last_ts || Date.now());
+  const f = follows.get(sid);
+  if (f && f.state !== 'running') follows.delete(sid);
+  changed();
+  return { ok: true };
+}
+// "OK" on every card at once
+export function okAll() {
+  for (const r of listReplies().replies) if (r.follow?.state !== 'running') kvSet('reply-ok:' + r.sid, Math.max(r.at, Date.now()));
+  for (const [sid, f] of follows) if (f.state !== 'running') follows.delete(sid);
+  changed();
+  return { ok: true };
+}
+
+const subject = (s, prompt) => (s.title || String(prompt || '').replace(/\s+/g, ' ') || 'Claude Code session').slice(0, 72);
+
+export function merge(sid) {
+  const s = sessionRow(sid);
+  if (!s) return { error: 'unknown session' };
+  if (busy.has(sid)) return { error: 'merging already' };
+  if (follows.get(sid)?.state === 'running') return { error: 'a follow-up is still running' };
+  const file = db.prepare('SELECT file FROM transcripts WHERE session_id=? AND agent_id IS NULL LIMIT 1').get(sid)?.file;
+  const tail = file ? readTail(file) : null;
+  plans.delete(sid);
+  const p = mergePlan(sid, tail?.cwd || null, s.last_ts);
+  plans.delete(sid);
+  const prompt = db.prepare('SELECT prompt FROM tasks WHERE session_id=? ORDER BY ts DESC LIMIT 1').get(sid)?.prompt;
+  const msg = `${subject(s, prompt)}\n\nFrom Claude Code session ${sid}, committed from Code Tycoon.`;
+  busy.add(sid); changed();
+  try {
+    if (p.kind === 'none') return { error: p.why };
+    if (p.kind === 'main') {
+      if (!p.files.length) return { error: 'Nothing of this session’s is left uncommitted' };
+      const add = tryGit(p.top, ['add', '--', ...p.files]);
+      if (!add.ok) return { error: 'git add failed: ' + add.out.slice(0, 300) };
+      // only these paths, whatever else is staged
+      const c = tryGit(p.top, ['commit', '--no-verify', '-m', msg, '--', ...p.files]);
+      if (!c.ok) return { error: 'commit failed: ' + c.out.slice(0, 300) };
+      const sha = tryGit(p.top, ['rev-parse', '--short', 'HEAD']).out;
+      kvSet('reply-ok:' + sid, s.last_ts);
+      return { ok: true, done: `Committed ${p.files.length} file${p.files.length === 1 ? '' : 's'} on ${p.branch} as ${sha}` };
+    }
+    const w = { dir: p.dir, top: p.top, branch: p.branch, base: p.base, links: [] };
+    const committed = commitAll(w, msg);
+    if (!ahead(w)) return committed ? { error: 'Committed, but the branch has nothing the main folder lacks' } : { error: 'Nothing to merge' };
+    const files = changedFiles(w).length;
+    const r = mergeIntoBase(w, `Merge ${p.branch}: ${subject(s, prompt)}`);
+    if (!r.ok) return { error: `Committed on ${p.branch}, but could not merge into ${p.base}: ${r.why}${r.files?.length ? ' (' + r.files.slice(0, 5).join(', ') + ')' : ''}` };
+    kvSet('reply-ok:' + sid, s.last_ts);
+    return { ok: true, done: `Merged ${p.branch} into ${p.base} as ${r.sha} (${files} file${files === 1 ? '' : 's'})` };
+  } catch (e) {
+    return { error: e.message };
+  } finally {
+    busy.delete(sid); changed();
+  }
+}
+
+// one more turn of the same session, in the background
+export function followUp(sid, note) {
+  const s = sessionRow(sid);
+  if (!s) return { error: 'unknown session' };
+  note = String(note || '').trim().slice(0, 8000);
+  if (!note) return { error: 'write the follow-up first' };
+  if (follows.get(sid)?.state === 'running') return { error: 'busy' };
+  if (provider() !== 'claude') return { error: 'follow-ups need Claude Code (Codex sessions can’t be resumed from here)' };
+  const file = db.prepare('SELECT file FROM transcripts WHERE session_id=? AND agent_id IS NULL LIMIT 1').get(sid)?.file;
+  const cwd = file ? readTail(file)?.cwd : null;
+  if (!cwd || !fs.existsSync(cwd)) return { error: 'The session’s folder is not on this machine' };
+  const at = Date.now();
+  follows.set(sid, { prompt: note, at, state: 'running' });
+  kvSet('reply-follow:' + sid, { prompt: note, at });
+  changed();
+  runAgent({ want: isModelFor(s.model) ? s.model : null, tools: 'task', perm: 'ask', resume: sid, persist: true, budgetUsd: FOLLOW_USD,
+    cwd, prompt: note, timeoutMs: FOLLOW_MS })
+    .then(({ text, denials }) => {
+      const n = (denials || []).length;
+      follows.set(sid, { prompt: note, at, state: 'done', reply: String(text || '').trim().slice(0, 20000) || null,
+        error: n ? `${n} command${n === 1 ? ' was' : 's were'} blocked (not allowed without asking). Open the session to run ${n === 1 ? 'it' : 'them'}.` : null });
+    })
+    .catch(e => follows.set(sid, { prompt: note, at, state: 'failed', error: e.message }))
+    // the transcript is indexed a moment later: the new reply shows once it is
+    .finally(() => { plans.delete(sid); changed(); setTimeout(changed, 3000); });
+  return { ok: true };
+}
+
+export function repliesAction(sid, action, b = {}) {
+  if (action === 'ok') return ok(sid);
+  if (action === 'merge') return merge(sid);
+  if (action === 'follow') return followUp(sid, b.note);
+  return { error: 'unknown action' };
+}

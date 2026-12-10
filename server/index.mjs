@@ -24,6 +24,7 @@ import { hooksInstalled, setHooks } from './hooks-install.mjs';
 import { modelFor } from './llm.mjs';
 import { onDomain, domainView, domainModel, build as buildDomain, stop as stopDomain, brief, dropBrief, settleInterrupted, watchCommits, checkCommits, setAuto } from './domain.mjs';
 import { autostartSupported, autostartInstalled, setAutostart } from './autostart.mjs';
+import { onReplies, listReplies, okAll as okAllReplies, repliesAction } from './replies.mjs';
 import { onBoard, listBoard, create as createTask, boardAction, taskOutput, getShip, putShip, detectShip } from './board.mjs';
 import { shotFile, headSha, SELF_ROOT } from './ship.mjs';
 import { voiceStatus, voiceCommand } from './voice.mjs';
@@ -92,7 +93,7 @@ const clients = new Set();
 // Pages without a map (the overview, both phone views) subscribe `quiet`: they get what changes
 // a list (sessions, alerts, the board, git sync) but not the stream of map events (one message
 // per tool call in every project), which on a phone through the relay was most of the traffic.
-const QUIET_OK = new Set(['session', 'alert', 'alert-resolved', 'alerts-dismissed', 'board', 'board-removed', 'ship', 'indexed', 'sync']);
+const QUIET_OK = new Set(['session', 'alert', 'alert-resolved', 'alerts-dismissed', 'board', 'board-removed', 'ship', 'indexed', 'sync', 'replies']);
 function broadcast(msg, pid) {
   const s = JSON.stringify(msg);
   for (const c of clients) if (c.readyState === 1 && (!pid || !c.pid || c.pid === pid) && (!c.quiet || QUIET_OK.has(msg.type))) c.send(s);
@@ -108,6 +109,8 @@ onLive(msg => {
     if (was === 'working' && s.state === 'waiting' && s.pid) setImmediate(() => {
       try { checkSession(s.id, s.pid, alertOnce, true); } catch (e) { console.warn('[analytics]', e.message); }
       try { checkCoach(s.id, s.pid, alertOnce); } catch (e) { console.warn('[coach]', e.message); }
+      // its last reply goes to the to-do (replies.mjs), once the indexer has read it
+      setTimeout(() => broadcast({ type: 'replies' }), 1500);
       // backstop for the commit watcher: a turn that ended may have committed
       checkCommits(s.pid);
       // and may have something to push, or be ready for what came in meanwhile
@@ -125,6 +128,7 @@ onOptimize(msg => broadcast(msg, msg.pid));
 settleInterrupted();
 onDomain(msg => broadcast(msg, msg.pid));
 onBoard(msg => broadcast(msg)); // the task board is on every page
+onReplies(msg => broadcast(msg)); // and the last replies of your own sessions
 // git sync (server/gitsync.mjs): status to every page; commits pulled in rebuild the city
 onSync(msg => {
   if (msg.type === 'pulled') { scheduleRebuild(msg.pid); checkCommits(msg.pid); }
@@ -467,6 +471,14 @@ const server = http.createServer(async (req, res) => {
       }
       // the task board (server/board.mjs): GET the tasks, POST a new one, POST /<id>/<action>
       if (parts[1] === 'version') return send(res, 200, VERSION, req);
+      // the last reply of each of your sessions' finished turns: GET the list, POST .../<sid>/ok|merge|follow, POST /ok-all
+      if (parts[1] === 'replies') {
+        if (req.method !== 'POST') return send(res, 200, listReplies(), req);
+        if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
+        const b = JSON.parse(await readBody(req) || '{}');
+        const r = parts[2] === 'ok-all' ? okAllReplies() : repliesAction(parts[2] || '', parts[3], b);
+        return send(res, r.error === 'busy' ? 409 : r.error ? 400 : 200, r, req);
+      }
       if (parts[1] === 'board') {
         // a project's ship recipe (ship.mjs): GET it, POST {recipe, confirmed, off}, POST .../detect
         if (parts[2] === 'ship' && parts[3]) {

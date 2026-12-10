@@ -73,6 +73,12 @@ function save(t, pub = true) {
 const liteView = t => ({ id: t.id, pid: t.pid, project: t.project, state: t.state, text: t.text.slice(0, 300), tldr: t.tldr || null,
   summary: t.summary ? t.summary.slice(0, 300) : null, error: t.error ? String(t.error).slice(0, 300) : null,
   created: t.created, updated: t.updated, open: openAsks(t).length, asks: [], runs: [], steps: [] });
+// the sessions the board ran: their finished turns are on the board already, not in replies.mjs
+export function boardSids() {
+  const s = new Set();
+  for (const t of tasks.values()) { if (t.sid) s.add(t.sid); for (const r of t.runs) if (r.sid) s.add(r.sid); }
+  return s;
+}
 export function listBoard({ pid = null, lite = false } = {}) {
   const list = [...tasks.values()].filter(t => !pid || t.pid === pid);
   if (lite) return { tasks: list.sort((a, b) => b.created - a.created).map(liteView), projects: [], ships: {} };
