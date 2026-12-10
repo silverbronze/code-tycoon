@@ -59,7 +59,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
-<link rel="preload" as="image" href="media/tour-poster.webp" fetchpriority="high">
+<link rel="preload" as="image" href="media/explainer-overview-poster.webp" fetchpriority="high">
 <style>
 :root{
   --canvas:#f4f5f6; --bg:#ffffff; --card:#fafafa; --hover:#f0f0f2;
@@ -301,6 +301,7 @@ button{font:inherit;cursor:pointer;color:inherit}
 .tour{position:relative;display:block;width:100%;border:0;background:#000;padding:0;aspect-ratio:16/9}
 .tour img{width:100%;height:100%;object-fit:cover}
 .tour__play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:inline-flex;align-items:center;gap:12px;padding:8px 22px 8px 8px;border-radius:var(--r-full);background:#fff;box-shadow:var(--shadow-md);font-weight:600;font-size:.9375rem;color:var(--text);white-space:nowrap}
+.explainer{max-width:880px;margin:40px auto 0}
 .tour__play i{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;background:var(--ink);color:#fff}
 
 /* built with */
@@ -434,7 +435,7 @@ button{font:inherit;cursor:pointer;color:inherit}
     <p class="hero__sub">Start free with the PC you already work on. Move to your own server when you want agents working with the PC off.</p>
     <div class="ctas">
       <a class="start" href="https://app.codetycoon.dev/_/welcome">Start free<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a>
-      <button class="link" type="button" data-tour-open>Watch the 1:40 tour</button>
+      <button class="link" type="button" data-tour-open>Watch the 1:42 tour</button>
     </div>
     <div class="micro">
       <span><svg><use href="#i-check"/></svg>Free, sign in with GitHub</span>
@@ -445,9 +446,9 @@ button{font:inherit;cursor:pointer;color:inherit}
   </div>
   <div class="hero__art" id="tour">
     <div class="window">
-      <div class="window__bar"><span class="wdot"></span><span class="wdot"></span><span class="wdot"></span><span class="window__title">code-tycoon tour · 1:40</span></div>
-      <button class="tour" type="button" data-tour aria-label="Play the 1 minute 40 second tour">
-        <img src="media/tour-poster.webp" width="1600" height="900" alt="" fetchpriority="high">
+      <div class="window__bar"><span class="wdot"></span><span class="wdot"></span><span class="wdot"></span><span class="window__title">code-tycoon tour · 1:42</span></div>
+      <button class="tour" type="button" data-tour data-video="media/explainer-overview.mp4" data-label="Code Tycoon in two minutes" aria-label="Play the 1 minute 42 second tour">
+        <img src="media/explainer-overview-poster.webp" width="1600" height="900" alt="" fetchpriority="high">
         <span class="tour__play"><i><svg width="18" height="18"><use href="#i-play"/></svg></i>Play the tour</span>
       </button>
     </div>
@@ -533,6 +534,15 @@ button{font:inherit;cursor:pointer;color:inherit}
   <p class="eyebrow eyebrow--center">Who it's for</p>
   <h2 class="h2 h2--center">Code Tycoon works with the agent setup you already run</h2>
   <p class="lead lead--center">Most people who code with agents have rigged their own way to check in from a phone. The free Code Tycoon connection links the PC you already work on to app.codetycoon.dev, so every project and every session is on one screen in any browser. Your PC only dials out: no open ports, no VPN.</p>
+  <div class="explainer">
+    <div class="window">
+      <div class="window__bar"><span class="wdot"></span><span class="wdot"></span><span class="wdot"></span><span class="window__title">tunnel to your PC · 0:50</span></div>
+      <button class="tour" type="button" data-video="media/explainer-tunnel.mp4" data-label="Tunnel to your PC" aria-label="Play the video: Tunnel to your PC (0:50)">
+        <img src="media/explainer-tunnel-poster.webp" width="1280" height="720" loading="lazy" alt="">
+        <span class="tour__play"><i><svg width="18" height="18"><use href="#i-play"/></svg></i>Watch · 0:50</span>
+      </button>
+    </div>
+  </div>
   <div class="setups">
     <div class="setup">
       <h3><svg><use href="#i-term"/></svg>SSH, tmux and Tailscale</h3>
@@ -650,6 +660,15 @@ button{font:inherit;cursor:pointer;color:inherit}
       </div>
     </div>
   </div>
+  <div class="explainer">
+    <div class="window">
+      <div class="window__bar"><span class="wdot"></span><span class="wdot"></span><span class="wdot"></span><span class="window__title">hand off tasks · 1:02</span></div>
+      <button class="tour" type="button" data-video="media/explainer-tasks.mp4" data-label="Hand off tasks, get reports back" aria-label="Play the video: Hand off tasks, get reports back (1:02)">
+        <img src="media/explainer-tasks-poster.webp" width="1280" height="720" loading="lazy" alt="">
+        <span class="tour__play"><i><svg width="18" height="18"><use href="#i-play"/></svg></i>Watch · 1:02</span>
+      </button>
+    </div>
+  </div>
 </section>
 
 <!-- WHO -->
@@ -692,6 +711,15 @@ button{font:inherit;cursor:pointer;color:inherit}
   <p class="eyebrow">Every view</p>
   <h2 class="h2">Every view, and what it's for</h2>
   <p class="lead">Code Tycoon reads your code, its git history and your session transcripts, and draws them in thirteen ways. Each one answers a question you'd otherwise ask a session, or work out by hand.</p>
+  <div class="explainer">
+    <div class="window">
+      <div class="window__bar"><span class="wdot"></span><span class="wdot"></span><span class="wdot"></span><span class="window__title">what your agents built · 1:07</span></div>
+      <button class="tour" type="button" data-video="media/explainer-maps.mp4" data-label="See what your agents built" aria-label="Play the video: See what your agents built (1:07)">
+        <img src="media/explainer-maps-poster.webp" width="1280" height="720" loading="lazy" alt="">
+        <span class="tour__play"><i><svg width="18" height="18"><use href="#i-play"/></svg></i>Watch · 1:07</span>
+      </button>
+    </div>
+  </div>
   <div class="gallery">
     <div class="views" role="tablist" aria-label="Views">
       <span class="vgroup">What the project is</span>
@@ -992,16 +1020,20 @@ button{font:inherit;cursor:pointer;color:inherit}
     });
   });
   // tour video, loaded only on click
-  var tour = document.querySelector('[data-tour]');
-  function play(){
-    if (tour.tagName === 'VIDEO') return;
+  function playVideo(btn){
+    if (!btn || btn.tagName === 'VIDEO') return btn;
     var v = document.createElement('video');
-    v.src = 'media/tour.mp4'; v.controls = true; v.autoplay = true; v.playsInline = true;
-    v.setAttribute('aria-label', 'Code Tycoon tour');
-    v.style.cssText = 'width:100%;aspect-ratio:16/9;background:#000';
-    tour.replaceWith(v); tour = v;
+    v.src = btn.getAttribute('data-video'); v.controls = true; v.autoplay = true; v.playsInline = true;
+    v.poster = btn.querySelector('img').getAttribute('src');
+    v.setAttribute('aria-label', btn.getAttribute('data-label') || 'Code Tycoon video');
+    v.style.cssText = 'display:block;width:100%;aspect-ratio:16/9;background:#000';
+    // one video plays at a time
+    v.addEventListener('play', function(){ document.querySelectorAll('video').forEach(function(o){ if (o !== v) o.pause(); }); });
+    btn.replaceWith(v);
+    return v;
   }
-  tour.addEventListener('click', play);
+  document.querySelectorAll('[data-video]').forEach(function(b){ b.addEventListener('click', function(){ playVideo(b); }); });
+  function play(){ playVideo(document.querySelector('#tour [data-video], #tour video')); }
   document.querySelector('[data-tour-open]').addEventListener('click', function(){
     document.getElementById('tour').scrollIntoView({behavior:'smooth', block:'center'}); play();
   });
