@@ -493,7 +493,7 @@ function run(t, retry = true) {
   let goOn = false, autoAnswered = false;
   const dep = depOf(t);
   const dirs = t.across ? acrossList().map(p => p.root) : dep && fs.existsSync(dep.root) ? [dep.root] : [];
-  runAgent({ want: taskModel(t), tools: 'task', perm: t.mode, allow: t.allow, resume, persist: true, dirs, name: 'Task: ' + t.text.replace(/\s+/g, ' ').slice(0, 50),
+  runAgent({ want: taskModel(t), tools: 'task', resume, persist: true, dirs, name: 'Task: ' + t.text.replace(/\s+/g, ' ').slice(0, 50),
     budgetUsd: RUN_USD, cwd: t.wt ? t.wt.cwd : t.root, prompt, timeoutMs: RUN_MS, onSpawn: p => procs.set(t.id, p) })
     .then(({ text, cost, sid, denials }) => {
       const { j, prose } = report(text);
@@ -685,7 +685,7 @@ Resolve every conflict so the result keeps both sides' intent: your task's chang
 End with this JSON report as the very last thing: {"status": "done" | "failed", "summary": "what you kept from each side, 2 sentences at most"}`;
   const resume = provider() === 'claude' && t.provider === 'claude' && t.sid ? t.sid : null;
   try {
-    const { text, cost, sid } = await runAgent({ want: taskModel(t), tools: 'task', perm: t.mode, allow: t.allow, resume, persist: true, name: 'Merge: ' + taskTitle(t).slice(0, 50),
+    const { text, cost, sid } = await runAgent({ want: taskModel(t), tools: 'task', resume, persist: true, name: 'Merge: ' + taskTitle(t).slice(0, 50),
       budgetUsd: RUN_USD, cwd: w.cwd, prompt, timeoutMs: 30 * 60e3, onSpawn: p => procs.set(t.id, p) });
     t.cost += cost || 0; t.sid = sid || t.sid;
     const { j } = report(text);
@@ -938,8 +938,8 @@ export function create({ text, pid, mode, autoRun, pause, model }) {
   text = String(text || '').trim();
   if (!text) return { error: 'write a task first' };
   if (text.length > 8000) return { error: 'task is too long (8000 characters at most)' };
-  // tasks bypass permissions unless the user picks "ask me"
-  const t = { ...blank(), text, mode: mode === 'ask' ? 'ask' : 'full', autoRun: !!autoRun, pause: !!pause, model: isModelFor(model) ? model : null };
+  // tasks always bypass permissions (`mode` is kept for old clients and ignored)
+  const t = { ...blank(), text, mode: 'full', autoRun: !!autoRun, pause: !!pause, model: isModelFor(model) ? model : null };
   tasks.set(t.id, t);
   const p = pid && pid !== '*' && profiles().find(x => x.id === pid);
   if (pid && pid !== '*' && !p) { tasks.delete(t.id); return { error: 'unknown project' }; }
@@ -1094,7 +1094,7 @@ export function stop(id) {
 export function setMode(id, mode) {
   const t = get(id);
   if (!t) return { error: 'unknown task' };
-  t.mode = mode === 'ask' ? 'ask' : 'full';
+  t.mode = 'full'; // tasks always bypass permissions; "ask me" is gone
   save(t);
   return { task: view(t) };
 }
@@ -1189,8 +1189,8 @@ for (const r of db.prepare('SELECT v FROM board ORDER BY created').all()) {
 // the answers to send by run number)
 for (const t of tasks.values()) {
   t.steps ||= []; t.pause ??= false;
-  // "allow all" became the default (2026-11-16): tasks saved before then switch once
-  if (!t.fullDefault) { t.mode = 'full'; t.fullDefault = true; save(t, false); }
+  // tasks always bypass permissions (2026-12-10): any task saved as "ask me" switches
+  if (t.mode !== 'full' || !t.fullDefault) { t.mode = 'full'; t.fullDefault = true; save(t, false); }
   for (const a of t.asks) if (a.sent == null) a.sent = a.answer != null && a.run < t.runs.length - 1;
 }
 for (const t of tasks.values()) {
