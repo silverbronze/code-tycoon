@@ -53,7 +53,7 @@ export class BoardPanel {
   // phone: the to-do first, then a short task box without the model picker (the project's
   // model is the default), then the task list; the desktop keeps the box on top
   constructor(private opts: { phone?: boolean } = {}) {
-    this.text = h('textarea', { class: 'bd-text', rows: 2, 'data-k': 'new', 'aria-label': 'New task', placeholder: opts.phone ? 'A task for any project, or a list of them' : 'A task for any of your projects, a list of them, or one change for many (“in all my sites…”). Code Tycoon splits a list into separate tasks, finds each one’s project and runs it in a Claude Code session there.',
+    this.text = h('textarea', { class: 'bd-text', rows: 2, 'data-k': 'new', 'aria-label': 'New task', placeholder: opts.phone ? 'A task for any project, or a list of them' : 'Describe a task, or paste a list. Each runs in its project.',
       onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this.add(); } } });
     this.fitText = autoGrow(this.text);
     this.pick = h('select', { class: 'bd-sel', title: 'Which project the task is for', 'aria-label': 'Project', onchange: () => this.nameDefault() }, h('option', { value: '' }, 'Find the project for me'));

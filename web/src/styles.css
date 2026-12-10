@@ -694,3 +694,6 @@ div.pp-grp > .pp-row { padding-left: 24px; }
 .perm-sw.on .perm-knob::after { transform: translateX(12px); }
 .perm-sw.lock { cursor: default; font-weight: 500; color: var(--muted); padding: 0 11px; }
 @media (prefers-reduced-motion: reduce) { .perm-knob, .perm-knob::after { transition: none; } }
+
+/* a prompt box clears its hint as soon as you click into it */
+textarea:focus::placeholder, input:focus::placeholder { color: transparent; }
