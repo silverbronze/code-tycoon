@@ -158,11 +158,33 @@ export function trackPlace(pid, sid, kind, pathKey, moduleKey, label) {
 function isOpen(sid) { const s = sessions.get(sid); return !s || (s.state !== 'ended' && Date.now() - s.lastSeen < OPEN_WINDOW); }
 
 // --- inputs -------------------------------------------------------------
+const GEMINI_EVENTS = new Set(['BeforeAgent', 'AfterAgent', 'BeforeTool', 'AfterTool', 'BeforeModel', 'AfterModel', 'BeforeToolSelection', 'PreCompress']);
+function onGeminiHook(s, h, pid) {
+  if (h.hook_event_name === 'Notification' && /permission/i.test(h.notification_type || '')) {
+    // details: { command } for a shell command, { fileName } for an edit, { serverName, toolName } for MCP
+    const d = h.details || {};
+    const msg = (d.command ? `Gemini asks to run: ${d.command}`
+      : d.fileName || d.filePath ? `Gemini asks to edit ${d.fileName || d.filePath}`
+      : d.serverName ? `Gemini asks to use ${d.toolName || 'a tool'} (${d.serverName})`
+      : String(h.message || 'Gemini asks to use a tool')).slice(0, 200);
+    const was = s.state;
+    setState(s, 'needs-you', { needs: { type: 'permission_prompt', msg }, needsAt: Date.now() });
+    if (was !== 'needs-you') raise({ kind: 'needs-you', pid, sessions: [s.id], text: msg });
+  } else if (h.hook_event_name === 'SessionEnd') {
+    db.prepare("UPDATE sessions SET last_stop='ended' WHERE id=?").run(s.id);
+    setState(s, 'ended', { action: null, needs: null });
+  }
+  return [];
+}
+
 // Hook payloads (see server/hook.mjs). Returns live items to animate.
 export function onHook(h) {
   const sid = h.session_id; if (!sid) return [];
   const pid = projectFor(h.transcript_path, h.cwd);
   const s = rec(sid, pid);
+  // Gemini CLI: only its approval prompt and session end are hooked (each hook starts a shell,
+  // so per-tool hooks would slow it down); everything else comes from its session file
+  if (GEMINI_EVENTS.has(h.hook_event_name) || /[\\/]\.gemini[\\/]tmp[\\/]/.test(h.transcript_path || '')) return onGeminiHook(s, h, pid);
   if (!s.hooks || Date.now() - (s.hookSaved || 0) > 10 * 60e3) {
     s.hookSaved = Date.now();
     db.prepare('UPDATE sessions SET hook_ts=? WHERE id=?').run(s.hookSaved, sid);
@@ -223,10 +245,11 @@ export function onTranscriptItems(pid, items) {
   for (const it of items) {
     if (now - it.ts > 10 * 60e3) continue; // backfill, not live
     const s = rec(it.sessionId, pid);
-    if (!s.hooks) {
-      // no hooks: approximate state from the transcript
-      if (it.kind === 'prompt') setState(s, 'working', { prompt: it.text.slice(0, 300) });
-      else setState(s, 'working', { action: { kind: it.kind, tool: it.tool, path: it.path || null, target: it.target || null, detail: it.detail || null, agentId: it.agentId } });
+    // no hooks: approximate state from the transcript. A tool call written before an approval
+    // prompt (Gemini's Notification hook) must not clear "needs you"; only later lines do.
+    if (!s.hooks && !(s.state === 'needs-you' && it.ts <= (s.needsAt || 0))) {
+      if (it.kind === 'prompt') setState(s, 'working', { prompt: it.text.slice(0, 300), needs: null });
+      else setState(s, 'working', { needs: null, action: { kind: it.kind, tool: it.tool, path: it.path || null, target: it.target || null, detail: it.detail || null, agentId: it.agentId } });
     }
     if (it.agentId) s.agents[it.agentId] = { id: it.agentId, ts: it.ts };
     if (it.tuid && hookTuids.has(it.tuid)) continue;
@@ -239,11 +262,14 @@ export function onTranscriptItems(pid, items) {
 // Called after a transcript batch: refresh titles / end-of-turn for hookless sessions.
 export function syncFromDb(sid) {
   const s = sessions.get(sid); if (!s) return;
-  const r = db.prepare('SELECT title, last_stop, last_kind FROM sessions WHERE id=?').get(sid);
+  const r = db.prepare('SELECT title, last_stop, last_kind, last_ts FROM sessions WHERE id=?').get(sid);
   if (!r) return;
   const titleChanged = r.title && r.title !== s.title;
   if (titleChanged) s.title = r.title;
-  if (!s.hooks && r.last_kind === 'assistant' && r.last_stop === 'end_turn' && s.state === 'working') setState(s, 'waiting', { action: null });
+  const ended = r.last_kind === 'assistant' && r.last_stop === 'end_turn';
+  // "needs you" from a Gemini approval prompt is over once the file moves on: the tool ran or the turn ended
+  if (!s.hooks && s.state === 'needs-you' && s.needsAt && r.last_ts > s.needsAt) setState(s, ended ? 'waiting' : 'working', { needs: null, needsAt: 0, action: null });
+  else if (!s.hooks && ended && s.state === 'working') setState(s, 'waiting', { action: null });
   else if (titleChanged) emit({ type: 'session', session: publicSession(s) });
 }
 

@@ -1,6 +1,6 @@
 // One way to run a model for Code Tycoon's own work (task titles, district names, recaps,
-// the domain map, briefs, Optimize): the user's Claude Code CLI, or the OpenAI Codex CLI
-// when Claude Code is missing or CODETYCOON_LLM=codex.
+// the domain map, briefs, Optimize): the user's Claude Code CLI, else the OpenAI Codex CLI,
+// else the Google Gemini CLI (CODETYCOON_LLM=claude|codex|gemini picks one).
 //
 // runAgent({ want, tools, cwd, prompt, budgetUsd, timeoutMs, persist, name, onSpawn })
 //   want:  'small' (titles, recaps), 'map' (the domain map), 'route' (the task board's router),
@@ -12,11 +12,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
-import { findClaudeCli, isWin, CLAUDE_DIR } from './paths.mjs';
+import { findClaudeCli, isWin, CLAUDE_DIR, DATA_DIR } from './paths.mjs';
+import { GEMINI_HOME } from './gemini.mjs';
 import { costOf } from './prices.mjs';
 
 const isClaudeModel = m => /claude|opus|sonnet|haiku|fable|mythos/i.test(m || '');
 const isCodexModel = m => /^(gpt-|o\d|codex)/i.test(m || '');
+const isGeminiModel = m => /^(gemini-|gemma-|auto$)/i.test(m || '');
+const isModelOf = prov => prov === 'codex' ? isCodexModel : prov === 'gemini' ? isGeminiModel : isClaudeModel;
 
 // ------------------------------------------------------------------ which CLI
 function which(name) {
@@ -45,12 +48,28 @@ export function findCodexCli() {
   return null;
 }
 
+// Gemini CLI is an npm package too (@google/gemini-cli, launcher bundle/gemini.js).
+export function findGeminiCli() {
+  const env = process.env.CODETYCOON_GEMINI;
+  const viaNode = p => /\.[cm]?js$/i.test(p) ? [process.execPath, p] : [p];
+  if (env) return viaNode(env);
+  const pkg = dir => path.join(dir, 'node_modules', '@google', 'gemini-cli', 'bundle', 'gemini.js');
+  const tries = process.env.APPDATA ? [pkg(path.join(process.env.APPDATA, 'npm'))] : [];
+  for (const p of which('gemini')) {
+    if (!isWin) return [p];
+    if (/\.exe$/i.test(p)) return [p];
+    tries.push(pkg(path.dirname(p)));
+  }
+  for (const t of tries) if (fs.existsSync(t)) return [process.execPath, t];
+  return null;
+}
+
 let chosen = null; // { at, v }
 export function provider() {
   const want = (process.env.CODETYCOON_LLM || 'auto').toLowerCase();
-  if (want === 'claude' || want === 'codex') return want;
+  if (want === 'claude' || want === 'codex' || want === 'gemini') return want;
   if (chosen && Date.now() - chosen.at < 60e3) return chosen.v;
-  const v = claudeFound() ? 'claude' : findCodexCli() ? 'codex' : 'claude';
+  const v = claudeFound() ? 'claude' : findCodexCli() ? 'codex' : findGeminiCli() ? 'gemini' : 'claude';
   chosen = { at: Date.now(), v };
   return v;
 }
@@ -62,6 +81,14 @@ const CODEX = {
   route: process.env.CODETYCOON_CODEX_ROUTE_MODEL || process.env.CODETYCOON_CODEX_MAP_MODEL || 'gpt-6.1-terra',
   def: process.env.CODETYCOON_CODEX_MODEL || 'gpt-6.1-sol',
 };
+// Flash for the small jobs, Pro where Claude uses Sonnet; tasks with no model run on
+// Gemini CLI's own default ("auto")
+const GEMINI = {
+  small: process.env.CODETYCOON_GEMINI_SMALL_MODEL || 'gemini-3.8-flash',
+  map: process.env.CODETYCOON_GEMINI_MAP_MODEL || 'gemini-3.1-pro-preview',
+  route: process.env.CODETYCOON_GEMINI_ROUTE_MODEL || process.env.CODETYCOON_GEMINI_MAP_MODEL || 'gemini-3.1-pro-preview',
+  def: process.env.CODETYCOON_GEMINI_MODEL || null,
+};
 // the board's router decides where work goes and how it splits: Haiku gave a different
 // answer on each try of the same text, so it runs on Sonnet
 const CLAUDE = { small: 'haiku', map: process.env.CODETYCOON_DOMAIN_MODEL || 'sonnet', route: process.env.CODETYCOON_ROUTE_MODEL || 'sonnet', def: null };
@@ -69,10 +96,9 @@ const CLAUDE = { small: 'haiku', map: process.env.CODETYCOON_DOMAIN_MODEL || 'so
 // The model for a job on this provider. A model id that belongs to the other provider
 // (the project's latest session ran on Codex, the CLI is Claude Code) falls back to the default.
 export function modelFor(want, prov = provider()) {
-  const t = prov === 'codex' ? CODEX : CLAUDE;
+  const t = prov === 'codex' ? CODEX : prov === 'gemini' ? GEMINI : CLAUDE;
   if (want === 'small' || want === 'map' || want === 'route') return t[want];
-  if (prov === 'codex') return isCodexModel(want) ? want : t.def;
-  return isClaudeModel(want) ? want : t.def;
+  return isModelOf(prov)(want) ? want : t.def;
 }
 // A name for the UI: "Sonnet", "gpt-6.1-terra"
 export function modelLabel(want) {
@@ -84,9 +110,10 @@ export function modelLabel(want) {
 // The models a task can run on with this provider: the current families plus any model a
 // session has used (`seen`, newest first). [{ id, label }]
 const CLAUDE_MODELS = ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
+const GEMINI_MODELS = ['gemini-3.1-pro-preview', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 export function modelChoices(seen = [], prov = provider()) {
-  const ok = prov === 'codex' ? isCodexModel : isClaudeModel;
-  const base = prov === 'codex' ? [CODEX.def, CODEX.map, CODEX.small] : CLAUDE_MODELS;
+  const ok = isModelOf(prov);
+  const base = prov === 'codex' ? [CODEX.def, CODEX.map, CODEX.small] : prov === 'gemini' ? GEMINI_MODELS : CLAUDE_MODELS;
   const ids = [...new Set([...base, ...seen.filter(ok)])];
   return ids.map(id => ({ id, label: prettyModel(id) }));
 }
@@ -100,20 +127,22 @@ export function prettyModel(m) {
 // user's Claude Code settings (null = Claude Code's own default, which we can't name).
 export function defaultModel(prov = provider()) {
   if (prov === 'codex') return CODEX.def;
+  if (prov === 'gemini') return GEMINI.def;
   try { return JSON.parse(fs.readFileSync(path.join(CLAUDE_DIR, 'settings.json'), 'utf8')).model || null; } catch { return null; }
 }
 // What a task with no model choice runs on in this project: [id or null, label]
 export function effectiveModel(projectModelId, prov = provider()) {
   const m = modelFor(projectModelId, prov) || defaultModel(prov);
-  return m ? { id: m, label: prettyModel(m) } : { id: null, label: 'Claude Code default' };
+  return m ? { id: m, label: prettyModel(m) } : { id: null, label: prov === 'gemini' ? 'Gemini CLI default' : 'Claude Code default' };
 }
-export function isModelFor(m, prov = provider()) { return typeof m === 'string' && m.length <= 80 && /^[\w.:\-\[\]]+$/.test(m) && (prov === 'codex' ? isCodexModel(m) : isClaudeModel(m)); }
+export function isModelFor(m, prov = provider()) { return typeof m === 'string' && m.length <= 80 && /^[\w.:\-\[\]]+$/.test(m) && isModelOf(prov)(m); }
 
 // ------------------------------------------------------------------ run
 const firstJson = text => { const m = String(text || '').match(/\{[\s\S]*\}/); try { return m ? JSON.parse(m[0]) : {}; } catch { return {}; } };
 
 export function runAgent(o) {
-  return provider() === 'codex' ? runCodex(o) : runClaude(o);
+  const p = provider();
+  return p === 'codex' ? runCodex(o) : p === 'gemini' ? runGemini(o) : runClaude(o);
 }
 
 // tools 'task' (the task board): every tool and the user's MCP servers, edits accepted; commands
@@ -210,6 +239,66 @@ async function runCodex({ want, tools = 'none', cwd, prompt, timeoutMs = 120e3, 
   } finally {
     if (dir !== cwd) fs.rm(dir, { recursive: true, force: true }, () => {});
   }
+}
+
+// Gemini CLI has no flag that keeps a session off disk, so a hidden job (persist false) runs in
+// a home of its own (GEMINI_CLI_HOME = ~/.codetycoon/gemini-home): nothing lands in ~/.gemini
+// where the indexer would draw it, and the user's settings, MCP servers and hooks are not
+// loaded. Only the sign-in comes along: the auth type and the OAuth files, copied each run.
+const GEMINI_JOB_HOME = path.join(DATA_DIR, 'gemini-home');
+function geminiJobHome() {
+  const dir = path.join(GEMINI_JOB_HOME, '.gemini');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const f of ['oauth_creds.json', 'google_accounts.json', '.env']) {
+    const src = path.join(GEMINI_HOME, f), dst = path.join(dir, f);
+    try { if (!fs.existsSync(dst) || fs.statSync(src).mtimeMs > fs.statSync(dst).mtimeMs) fs.copyFileSync(src, dst); } catch {}
+  }
+  let auth = null;
+  try { auth = JSON.parse(fs.readFileSync(path.join(GEMINI_HOME, 'settings.json'), 'utf8')).security?.auth || null; } catch {}
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(auth ? { security: { auth } } : {}, null, 2));
+  return GEMINI_JOB_HOME;
+}
+
+// tools: 'none' and 'read' run in plan mode (read-only tools), 'edit' auto-accepts edits, a task
+// runs in yolo mode when perm is 'full' and accepts edits otherwise.
+function runGemini({ want, tools = 'none', cwd, prompt, timeoutMs = 120e3, persist = false, onSpawn, env, perm = 'ask', resume = null, dirs = [] }) {
+  const cli = findGeminiCli();
+  if (!cli) return Promise.reject(new Error('Gemini CLI not found (set CODETYCOON_GEMINI, or install Claude Code)'));
+  const model = modelFor(want, 'gemini');
+  const mode = tools === 'task' ? (perm === 'full' ? 'yolo' : 'auto_edit') : tools === 'edit' ? 'auto_edit' : 'plan';
+  const args = [...cli.slice(1), '-o', 'json', '--skip-trust', '--approval-mode', mode, ...(model ? ['-m', model] : []),
+    ...(resume ? ['--resume', resume] : []), ...(dirs.length ? ['--include-directories', dirs.join(',')] : [])];
+  const home = persist ? null : geminiJobHome();
+  return new Promise((resolve, reject) => {
+    const p = spawn(cli[0], args, { cwd, windowsHide: true,
+      env: { ...process.env, ...(home ? { GEMINI_CLI_HOME: home } : {}), CODETYCOON_INTERNAL: persist ? '' : '1', VISUALIZER_INTERNAL: persist ? '' : '1', ...env } });
+    onSpawn?.(p);
+    let out = '', err = '';
+    const timer = setTimeout(() => { p.kill(); reject(new Error('timed out')); }, timeoutMs);
+    p.stdout.on('data', d => out += d);
+    p.stderr.on('data', d => { err += d; if (err.length > 20e3) err = err.slice(-10e3); });
+    p.on('error', e => { clearTimeout(timer); reject(e.code !== 'ENOENT' ? e : !fs.existsSync(cwd) ? new Error('folder not found: ' + cwd) : e); });
+    p.on('close', code => {
+      clearTimeout(timer);
+      // a hidden job's session file is never read again
+      if (home) fs.rm(path.join(home, '.gemini', 'tmp'), { recursive: true, force: true }, () => {});
+      if (p.stopped) return reject(new Error('stopped'));
+      // stdout is one JSON object, sometimes after a warning line
+      let j = null;
+      try { j = JSON.parse(out.slice(Math.max(0, out.indexOf('{')))); } catch {}
+      if (!j) return reject(new Error(`gemini exited ${code}: ${(err || out).split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 300)}`));
+      if (j.error) return reject(new Error(String(j.error.message || j.error).slice(0, 300)));
+      let cost = 0;
+      for (const [m, st] of Object.entries(j.stats?.models || {})) {
+        const t = st.tokens || {}, cached = t.cached || 0;
+        cost += costOf(m, { input_tokens: Math.max(0, (t.prompt ?? t.input ?? 0) - cached), output_tokens: (t.candidates || 0) + (t.thoughts || 0),
+          cache_read_input_tokens: cached }, { perRequest: false });
+      }
+      const text = String(j.response || '');
+      resolve({ res: firstJson(text), text, cost, sid: j.session_id || null, model: model || Object.keys(j.stats?.models || {})[0] || null });
+    });
+    p.stdin.end(prompt);
+  });
 }
 
 // ------------------------------------------------------------------ throwaway copy

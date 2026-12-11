@@ -190,7 +190,7 @@ export function domainView(pid, city) {
     job: jobs.get(pid) || null,
     briefs: briefsOf(pid),
     drift: driftOf(pid, city),
-    llm: modelLabel('map'), cli: provider() === 'codex' ? 'Codex' : 'Claude Code',
+    llm: modelLabel('map'), cli: { codex: 'Codex', gemini: 'Gemini CLI' }[provider()] || 'Claude Code',
   };
 }
 

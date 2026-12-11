@@ -80,7 +80,7 @@ export class SetupAuditPanel {
         h('button', { class: 'chip mini', disabled: this.running, onclick: () => { this.running = true; this.render(); this.load(true); } },
           this.running ? 'Checking… (about 30 s)' : 'Check again')),
       this.error ? h('p', { class: 'sa-err' }, 'The audit failed: ', this.error) : null,
-      !d ? h('p', { class: 'sa-sub' }, this.running ? 'Looking through your Claude Code and Codex setup and every project folder…' : '') : this.body(d));
+      !d ? h('p', { class: 'sa-sub' }, this.running ? 'Looking through your Claude Code, Codex and Gemini setup and every project folder…' : '') : this.body(d));
   }
 
   private body(d: SetupAudit) {

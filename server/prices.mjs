@@ -23,8 +23,22 @@ const O_FAMILY = [[/astra/, O['gpt-6-astra']], [/terra/, O['gpt-6.1-terra']], [/
   [/-nano\b/, O['gpt-5-nano']], [/-mini\b/, O['gpt-5-mini']]];
 const LONG = 272e3;
 
+// Google (Gemini CLI), paid tier standard, from ai.google.dev/gemini-api/docs/pricing (2026-12-11):
+// [input, output (thinking included), cached input, long]. long: past 200k prompt tokens Pro costs
+// 2x input and 1.5x output. Gemini 3.8 Flash doubles on 2027-01-01 ($1.50 / $7.50 / $0.15).
+const G = {
+  'gemini-3.8-flash': [0.75, 3.75, 0.075], 'gemini-3.5-flash-lite': [0.3, 2.5, 0.03],
+  'gemini-3.1-pro-preview': [2, 12, 0.2, 200e3], 'gemini-3-flash-preview': [0.5, 3, 0.05],
+  'gemini-2.5-pro': [1.25, 10, 0.125, 200e3], 'gemini-2.5-flash': [0.3, 2.5, 0.03], 'gemini-2.5-flash-lite': [0.1, 0.4, 0.01],
+};
+const G_FAMILY = [[/flash-lite/, G['gemini-3.5-flash-lite']], [/flash/, G['gemini-3.8-flash']], [/pro/, G['gemini-3.1-pro-preview']]];
+
 export function rates(model) {
   const m = String(model || '').toLowerCase().replace(/-\d{8}$/, '').replace(/-\d{4}-\d{2}-\d{2}$/, '').replace(/\[.*\]$/, '');
+  if (/^gemini-/.test(m)) {
+    const base = m.replace(/-customtools$/, '');
+    return G[m] || G[base] || G_FAMILY.find(([re]) => re.test(m))?.[1] || null;
+  }
   if (/^(gpt-|o\d)/.test(m)) {
     // Codex variants cost what their base model costs: gpt-5.1-codex -> gpt-5.1, gpt-5.1-codex-mini -> mini
     const base = m.replace(/-codex(-max)?$/, '').replace(/-codex-/, '-');
@@ -40,7 +54,8 @@ export function costOf(model, u, { perRequest = true } = {}) {
   let [inp, out, read = inp * 0.1] = r;
   const w1h = u.cache_creation?.ephemeral_1h_input_tokens || 0;
   const w5m = (u.cache_creation_input_tokens || 0) - w1h;
-  if (r[3] && perRequest && (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) > LONG) {
+  // r[3]: 1 = OpenAI's long-context step, a number = that model's own threshold
+  if (r[3] && perRequest && (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) > (r[3] > 1 ? r[3] : LONG)) {
     inp *= 2; read *= 2; out *= 1.5;
   }
   return ((u.input_tokens || 0) * inp + (u.output_tokens || 0) * out + (u.cache_read_input_tokens || 0) * read

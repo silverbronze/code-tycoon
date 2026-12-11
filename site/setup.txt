@@ -1,8 +1,9 @@
-Code Tycoon setup, for the agent that runs it (Claude Code, Codex) and for the person who asked.
+Code Tycoon setup, for the agent that runs it (Claude Code, Codex, Gemini CLI) and for the person
+who asked.
 
 WHAT IT IS
 Code Tycoon is an open-source (AGPL-3.0) local app that draws your projects and your Claude Code /
-Codex sessions as a live city. Source: https://github.com/silverbronze/code-tycoon
+Codex / Gemini CLI sessions as a live city. Source: https://github.com/silverbronze/code-tycoon
 npm package: code-tycoon. Optional free account at https://app.codetycoon.dev lets the person open
 this computer's Code Tycoon from their phone or any browser, through a relay this computer dials out to.
 
@@ -22,8 +23,10 @@ WHAT THE SCRIPT DOES
    SHASUMS256.txt, and unpacks it into ~/.codetycoon/node. Not added to PATH. No admin/sudo.
 2. Installs the npm package code-tycoon into ~/.codetycoon/pkg/<version> with that Node's npm.
 3. Runs `code-tycoon setup [--code X]`, which:
-   - checks that Claude Code (or Codex) is installed, and stops if not;
-   - adds Code Tycoon's HTTP hook to ~/.claude/settings.json (a backup is written next to it first);
+   - checks that Claude Code, Codex or Gemini CLI is installed, and stops if none is;
+   - with Claude Code: adds Code Tycoon's HTTP hook to ~/.claude/settings.json (a backup is
+     written first). With Gemini CLI: adds two command hooks (approval prompt, session end) to
+     ~/.gemini/settings.json, backed up the same way. Codex needs none: its session files are read;
    - adds a login item so the server starts at login (Windows: CodeTycoon.vbs in the Startup
      folder; macOS: ~/Library/LaunchAgents/dev.codetycoon.server.plist; Linux: a systemd user
      service codetycoon.service);
@@ -38,7 +41,8 @@ this computer nothing.
 
 WHAT IT TOUCHES
 ~/.codetycoon (the app, its Node if downloaded, its database and logs), ~/.claude/settings.json
-(hooks, backed up first), the login item above. Nothing else. Running the script again updates the
+(hooks, backed up first, only when Claude Code is installed), ~/.gemini/settings.json (two hooks,
+only when Gemini CLI is installed), the login item above. Nothing else. Running the script again updates the
 install. The server also updates itself once a day from npm and switches at the next start.
 
 WHAT GOES OVER THE NETWORK

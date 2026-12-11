@@ -9,10 +9,11 @@ import { COMMON_RULES, COPIED, MAX_COPY } from './adapters/common.mjs';
 import { scanProjects } from './projects.mjs';
 import claude from './adapters/claude.mjs';
 import codex from './adapters/codex.mjs';
+import gemini from './adapters/gemini.mjs';
 import system from './adapters/system.mjs';
 import codetycoon from './adapters/codetycoon.mjs';
 
-export const ADAPTERS = [claude, codex, codetycoon, system];
+export const ADAPTERS = [claude, codex, gemini, codetycoon, system];
 
 export function machine() {
   return { home: os.homedir(), platform: process.platform, vars: process.env, user: os.userInfo().username };

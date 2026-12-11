@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { CLAUDE_DIR, DATA_DIR, PORT, OWN_DIR_RE } from './paths.mjs';
+import { CLAUDE_DIR, DATA_DIR, PORT, OWN_DIR_RE, findClaudeCli } from './paths.mjs';
+import { GEMINI_HOME } from './gemini.mjs';
 
 const SETTINGS = path.join(CLAUDE_DIR, 'settings.json');
 const HOOK = path.join(DATA_DIR, 'hook.mjs');
@@ -36,6 +37,7 @@ export function hooksInstalled() {
 
 export function setHooks(mode) {
   if (mode !== 'install' && mode !== 'uninstall') throw new Error('usage: hooks-install.mjs install|uninstall');
+  if (mode === 'uninstall' && !fs.existsSync(SETTINGS)) return 'no Claude Code settings';
   const { raw, settings } = readSettings();
   const backup = path.join(DATA_DIR, `settings.backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
   fs.writeFileSync(backup, raw);
@@ -66,6 +68,56 @@ export function setHooks(mode) {
   return `${mode}ed Code Tycoon hooks (${useCommand ? 'command' : 'http'}) in ${SETTINGS}\nbackup: ${backup}${mode === 'install' ? '\ncleanupPeriodDays: ' + settings.cleanupPeriodDays : ''}`;
 }
 
+// Gemini CLI (~/.gemini/settings.json): command hooks only, each one a new shell (PowerShell on
+// Windows, about half a second), and tool hooks block the tool. So only what its session file
+// cannot tell is hooked: the approval prompt (Notification) and the session's end.
+const GEMINI_SETTINGS = path.join(GEMINI_HOME, 'settings.json');
+const GEMINI_EVENTS = ['Notification', 'SessionEnd'];
+const geminiCommand = () => process.platform === 'win32' ? `& "${process.execPath}" "${HOOK}"` : `"${process.execPath}" "${HOOK}"`;
+export function geminiHooksInstalled() {
+  try {
+    const s = JSON.parse(fs.readFileSync(GEMINI_SETTINGS, 'utf8'));
+    return GEMINI_EVENTS.every(ev => (s.hooks?.[ev] || []).some(g => (g.hooks || []).some(isOurs)));
+  } catch { return false; }
+}
+export function setGeminiHooks(mode) {
+  if (mode !== 'install' && mode !== 'uninstall') throw new Error('usage: install|uninstall');
+  const raw = fs.existsSync(GEMINI_SETTINGS) ? fs.readFileSync(GEMINI_SETTINGS, 'utf8') : null;
+  if (raw == null && mode === 'uninstall') return 'no Gemini CLI settings';
+  const settings = raw ? JSON.parse(raw) : {};
+  let backup = null;
+  if (raw != null) { backup = path.join(DATA_DIR, `gemini-settings.backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`); fs.writeFileSync(backup, raw); }
+  if (mode === 'install') {
+    let token = ''; try { token = fs.readFileSync(TOKEN_FILE, 'utf8').trim(); } catch {}
+    if (!token) fs.writeFileSync(TOKEN_FILE, crypto.randomBytes(24).toString('hex'));
+    fs.copyFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'hook.mjs'), HOOK);
+  }
+  settings.hooks ||= {};
+  for (const ev of GEMINI_EVENTS) {
+    const groups = (settings.hooks[ev] || []).map(g => ({ ...g, hooks: (g.hooks || []).filter(h => !isOurs(h)) })).filter(g => g.hooks.length);
+    if (mode === 'install') groups.push({ hooks: [{ name: 'code-tycoon', type: 'command', command: geminiCommand(), timeout: 5000 }] });
+    if (groups.length) settings.hooks[ev] = groups; else delete settings.hooks[ev];
+  }
+  if (!Object.keys(settings.hooks).length) delete settings.hooks;
+  fs.mkdirSync(GEMINI_HOME, { recursive: true });
+  fs.writeFileSync(GEMINI_SETTINGS, JSON.stringify(settings, null, 2) + '\n');
+  return `${mode}ed Code Tycoon hooks in ${GEMINI_SETTINGS}${backup ? '\nbackup: ' + backup : ''}`;
+}
+
+// The hooks this machine's agents take: Claude Code's when it is here, Gemini CLI's when it is.
+// Codex is read from its files alone (its hooks are still an experimental feature flag).
+const claudeHere = () => fs.existsSync(path.join(CLAUDE_DIR, 'projects')) || fs.existsSync(SETTINGS) || findClaudeCli() !== 'claude';
+const geminiHere = () => fs.existsSync(GEMINI_HOME);
+export function allHooksInstalled() {
+  return (!claudeHere() || hooksInstalled()) && (!geminiHere() || geminiHooksInstalled());
+}
+export function setAllHooks(mode) {
+  const out = [];
+  if (claudeHere()) out.push(setHooks(mode));
+  if (geminiHere()) out.push(setGeminiHooks(mode));
+  return out.join('\n') || 'no agent here takes hooks';
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try { console.log(setHooks(process.argv[2])); } catch (e) { console.log(e.message); process.exit(1); }
+  try { console.log(process.argv[3] === 'gemini' ? setGeminiHooks(process.argv[2]) : setHooks(process.argv[2])); } catch (e) { console.log(e.message); process.exit(1); }
 }

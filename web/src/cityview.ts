@@ -1200,6 +1200,7 @@ export class CityView {
       h('div', { class: 'row' },
         L ? h('span', { class: 'state ' + state }, stateLabel(state)) : null,
         meta?.entry === 'codex' ? h('span', { class: 'via', title: 'An OpenAI Codex CLI session' }, 'Codex') : null,
+        meta?.entry === 'gemini' ? h('span', { class: 'via', title: 'A Google Gemini CLI session' }, 'Gemini') : null,
         meta?.entry?.includes('@') ? h('span', { class: 'via', title: 'Running on ' + meta.entry.split('@').pop() + ', sent here by its uplink' }, meta.entry.split('@').pop()) : null,
         h('span', { class: 'since' }, L ? dur(Date.now() - L.since) : 'last action ' + dur(this.t - s.lastTs) + ' before'),
         L && L.agents.length ? h('span', { class: 'agents' }, `+${L.agents.length} subagent${L.agents.length > 1 ? 's' : ''}`) : null,

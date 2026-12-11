@@ -71,7 +71,13 @@ function commandItems(id, command, cwd, parsed) {
   const items = toolItems({ name: 'Bash', input: { command: cmd }, id }, cwd).map(it => ({ ...it, tool: 'shell' }));
   // Codex classifies simple commands itself; a read or search names its file
   for (const p of Array.isArray(parsed) ? parsed : []) {
-    if (p?.type === 'read' && (p.path || p.name)) items.push({ tool: 'shell', tuid: id, kind: 'read', path: toPath(p.path || p.name, cwd) });
+    if (p?.type === 'read' && (p.path || p.name)) {
+      const path = toPath(p.path || p.name, cwd);
+      items.push({ tool: 'shell', tuid: id, kind: 'read', path });
+      // Codex has no skill tool: it uses a skill by reading its SKILL.md
+      const skill = /\/skills\/([^/]+)\/SKILL\.md$/i.exec(path || '')?.[1];
+      if (skill) items.push({ tool: 'skill', tuid: id, kind: 'skill', target: skill, detail: null });
+    }
     else if (p?.type === 'search' || p?.type === 'list_files') items.push({ tool: 'shell', tuid: id, kind: 'search', path: toPath(p.path, cwd) || cwd, detail: p.query || null });
   }
   return items;

@@ -7,6 +7,7 @@ import { WebSocketServer } from 'ws';
 import { db } from './db.mjs';
 import { PORT, TRANSCRIPT_DIRS, transcriptSlug, rel } from './paths.mjs';
 import { CODEX_DIR, isCodexFile, codexCwd, codexSlug } from './codex.mjs';
+import { GEMINI_DIR, isGeminiFile, geminiCwd, geminiSlug } from './gemini.mjs';
 import crypto from 'node:crypto';
 import { discover, indexFile, indexProject, listProjects, setTracked, trackedSet, refreshProjectAgg, backfillUsage, backfillResults, backfillCoach, repriceUsage } from './indexer.mjs';
 import { buildCity, invalidateScan, KIND_INDEX, KINDS } from './citymap.mjs';
@@ -20,7 +21,7 @@ import { systemLoad, processBreakdown } from './system.mjs';
 import { scanIdle, idleSummary, stopIdle, sessionOfPid } from './idle.mjs';
 import { coach, sessionCoach, onPrompt, checkCoach, resetCoach } from './coach.mjs';
 import { onOptimize, getJob, projectModel, survey, apply, stop as stopOptimize, undo as undoOptimize, solveDrift, driftPrompt } from './optimize.mjs';
-import { hooksInstalled, setHooks } from './hooks-install.mjs';
+import { allHooksInstalled, setAllHooks } from './hooks-install.mjs';
 import { modelFor } from './llm.mjs';
 import { onDomain, domainView, domainModel, build as buildDomain, stop as stopDomain, brief, dropBrief, settleInterrupted, watchCommits, checkCommits, setAuto } from './domain.mjs';
 import { autostartSupported, autostartInstalled, setAutostart } from './autostart.mjs';
@@ -174,13 +175,16 @@ function onTranscriptChange(file) {
   clearTimeout(pending.get(file));
   pending.set(file, setTimeout(() => {
     pending.delete(file);
-    const codex = isCodexFile(file);
-    const slug = codex ? codexCwd(file) && codexSlug(codexCwd(file)) : transcriptSlug(file);
+    const slug = isCodexFile(file) ? codexCwd(file) && codexSlug(codexCwd(file))
+      : isGeminiFile(file) ? geminiCwd(file) && geminiSlug(geminiCwd(file)) : transcriptSlug(file);
     if (!slug) return;
     let pid = db.prepare('SELECT project_id FROM transcripts WHERE slug=? LIMIT 1').get(slug)?.project_id;
     if (!pid) { discovered = discover(); pid = [...discovered].find(([, p]) => p.slugs.has(slug))?.[0]; }
     if (!pid || !trackedSet().has(pid) || indexing.has(pid)) return;
     const all = indexFile(pid, file, slug);
+    // a turn can end on a line with no items (a Gemini reply without tool calls): the state still changes
+    const own = db.prepare('SELECT session_id FROM transcripts WHERE file=?').get(file)?.session_id;
+    if (own) syncFromDb(own);
     if (!all.length) return;
     refreshProjectAgg(pid);
     // outcomes of tool calls update the session's health, not the city
@@ -213,6 +217,10 @@ for (const dir of TRANSCRIPT_DIRS) {
 try {
   if (fs.existsSync(CODEX_DIR)) fs.watch(CODEX_DIR, { recursive: true }, (_, f) => { if (f && f.endsWith('.jsonl')) onTranscriptChange(path.join(CODEX_DIR, f)); });
 } catch (e) { console.warn('fs.watch on Codex sessions unavailable, polling only:', e.message); }
+// Gemini CLI sessions (~/.gemini/tmp/<project>/chats); a folder made later is found by the rescan too
+try {
+  if (fs.existsSync(GEMINI_DIR)) fs.watch(GEMINI_DIR, { recursive: true }, (_, f) => { if (f && f.endsWith('.jsonl') && isGeminiFile(path.join(GEMINI_DIR, f))) onTranscriptChange(path.join(GEMINI_DIR, f)); });
+} catch (e) { console.warn('fs.watch on Gemini sessions unavailable, polling only:', e.message); }
 // fs.watch on Windows can miss appends to files held open by another process
 let polls = 0;
 setInterval(() => {
@@ -466,11 +474,11 @@ const server = http.createServer(async (req, res) => {
           if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
           const b = JSON.parse(await readBody(req) || '{}');
           try {
-            if (typeof b.hooks === 'boolean') setHooks(b.hooks ? 'install' : 'uninstall');
+            if (typeof b.hooks === 'boolean') setAllHooks(b.hooks ? 'install' : 'uninstall');
             if (typeof b.autostart === 'boolean') setAutostart(b.autostart ? 'install' : 'uninstall');
           } catch (e) { return send(res, 500, { error: e.message }, req); }
         }
-        return send(res, 200, { hooks: hooksInstalled(), autostart: autostartSupported() ? autostartInstalled() : null }, req);
+        return send(res, 200, { hooks: allHooksInstalled(), autostart: autostartSupported() ? autostartInstalled() : null }, req);
       }
       // how sessions use context and cache, machine-wide or for one project (?pid=)
       if (parts[1] === 'coach') {

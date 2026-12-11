@@ -20,6 +20,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { db, kvGet, kvSet } from './db.mjs';
 import { norm } from './paths.mjs';
+import { isGeminiFile, geminiCwd } from './gemini.mjs';
 import { runAgent, provider, isModelFor } from './llm.mjs';
 import { repoOf, commitAll, ahead, mergeIntoBase, changedFiles } from './worktree.mjs';
 import { boardSids, denialAsks } from './board.mjs';
@@ -60,11 +61,29 @@ function readTail(file) {
   try { fs.readSync(fd, buf, 0, len, start); } finally { fs.closeSync(fd); }
   const lines = buf.toString('utf8').split('\n');
   if (start > 0) lines.shift(); // cut mid-line
-  let parts = [], msg = null, cwd = null, branch = null;
+  let parts = [], msg = null, cwd = isGeminiFile(file) ? geminiCwd(file) : null, branch = null;
   for (const line of lines) {
     if (!line.trim()) continue;
     let o; try { o = JSON.parse(line); } catch { continue; }
     if (o.isSidechain) continue;
+    // Codex rollout: the turn's last AgentMessage is its answer
+    if (o.type === 'session_meta' || o.type === 'turn_context') { if (o.payload?.cwd) cwd = o.payload.cwd; if (o.payload?.git?.branch) branch = o.payload.git.branch; continue; }
+    if (o.type === 'event_msg') {
+      const it = o.payload?.type === 'item_completed' ? o.payload.item : null;
+      if (it?.type === 'UserMessage') parts = [];
+      else if (it?.type === 'AgentMessage') {
+        const t = (it.content || []).map(c => c?.text || '').join('').trim();
+        if (t) parts = [t];
+      }
+      continue;
+    }
+    // Gemini: a typed prompt starts a turn; the last reply with text is the answer (records repeat by id)
+    if (o.type === 'gemini' || (o.type === 'user' && !o.message)) {
+      if (o.type === 'user') { if ((o.content || []).some?.(p => typeof p?.text === 'string' && p.text.trim() && !/^\s*</.test(p.text))) parts = []; continue; }
+      const t = typeof o.content === 'string' ? o.content.trim() : '';
+      if (t) parts = [t];
+      continue;
+    }
     if (o.cwd) cwd = o.cwd;
     if (o.gitBranch) branch = o.gitBranch;
     if (o.type === 'user' && !(Array.isArray(o.message?.content) && o.message.content.every(b => b?.type === 'tool_result'))) { parts = []; msg = null; continue; }
@@ -152,7 +171,7 @@ export function listReplies() {
     // a follow-up sent from here is not a prompt the indexer counts (it is not typed by a human)
     const fu = kvGet('reply-follow:' + s.id);
     const prompt = fu && fu.at > task.ts ? fu.prompt : task.prompt;
-    const codex = /[\\/]\.codex[\\/]/.test(file || '');
+    const codex = /[\\/]\.(codex|gemini)[\\/]/.test(file || ''); // not resumable from here
     const plan = mergePlan(s.id, tail?.cwd || null, s.last_ts);
     out.push({ sid: s.id, pid: s.pid, project: s.project, title: s.title, prompt: String(prompt || '').slice(0, 1000), at: s.last_ts,
       text, cwd: tail?.cwd || null, branch: tail?.branch || null,
@@ -292,7 +311,7 @@ export function followUp(sid, note) {
   note = String(note || '').trim().slice(0, 8000);
   if (!note) return { error: 'write the follow-up first' };
   if (follows.get(sid)?.state === 'running') return { error: 'busy' };
-  if (provider() !== 'claude') return { error: 'follow-ups need Claude Code (Codex sessions can’t be resumed from here)' };
+  if (provider() !== 'claude') return { error: 'follow-ups need Claude Code (Codex and Gemini sessions can’t be resumed from here)' };
   const cwd = followCwd(sid);
   if (!cwd) return { error: 'The session’s folder is not on this machine' };
   return runFollow(sid, s, cwd, note, note);

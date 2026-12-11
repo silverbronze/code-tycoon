@@ -154,7 +154,7 @@ npx code-tycoon snapshot ~/setup-backup      # or a private git repo URL
 npx code-tycoon restore ~/setup-backup       # on the new machine, any OS
 ```
 
-The audit lists, ranked, what exists only on this disk: projects with no remote or unpushed commits, `.env` files git ignores, and your Claude Code and Codex setup (settings, MCP servers, `CLAUDE.md`/`AGENTS.md`, project memory, skills, SSH keys). The same list is on the dashboard under **Setup backup**. Nothing leaves your machine.
+The audit lists, ranked, what exists only on this disk: projects with no remote or unpushed commits, `.env` files git ignores, and your Claude Code, Codex and Gemini CLI setup (settings, MCP servers, `CLAUDE.md`/`AGENTS.md`/`GEMINI.md`, project memory, skills, SSH keys). The same list is on the dashboard under **Setup backup**. Nothing leaves your machine.
 
 **Protect** (a button on the panel, or `code-tycoon protect`) fixes the project items in one go: a folder not in git gets a `.gitignore` first (build output, data, media, `.env` and anything over 50 MB stay out; you see the list), then a first commit and a new **private** repo; a repo with no remote gets a private repo; unpushed branches and uncommitted work on an existing remote go to hidden refs (`refs/codetycoon/backup/*`, `refs/codetycoon/wip/*`), so nothing is ever pushed over your branches. While Code Tycoon runs it keeps them pushed. New repos go to GitHub (`--login`, or `CODETYCOON_GITHUB_TOKEN`) or to any folder of bare repos, such as a NAS.
 
@@ -188,19 +188,27 @@ The page then offers to turn on live updates and start at login, one click each.
 ### Requirements
 
 - Node 22.13 or newer (uses the built-in `node:sqlite`)
-- Claude Code, with some sessions already run (transcripts in `~/.claude/projects`). OpenAI Codex CLI sessions (`~/.codex/sessions`, or `$CODEX_HOME/sessions`) are picked up too and tagged "Codex"; they update from the session file a second or two behind, and are priced at OpenAI's API list prices.
+- Claude Code, Codex CLI or Gemini CLI, with some sessions already run. Claude Code transcripts are read from `~/.claude/projects`. OpenAI Codex CLI sessions (`~/.codex/sessions`, or `$CODEX_HOME/sessions`) are tagged "Codex", and Google Gemini CLI sessions (`~/.gemini/tmp/<project>/chats`, or under `$GEMINI_CLI_HOME`) are tagged "Gemini", subagents included. Both update from the session file a second or two behind and are priced at their API list prices. Finished turns show as reply cards for all three; skills and MCP calls are drawn for all three. Claude Code gets the full set of hooks. Gemini CLI gets two: one for its approval prompt (the session turns "Needs you", as Claude's does) and one for the session's end. Gemini runs every hook in a new shell, which costs about half a second each time, so per-tool hooks would slow it down. Codex gets none: its hooks are still an experimental flag. "Allow?" cards that answer a prompt from Code Tycoon, and follow-ups from reply cards, are Claude Code only.
 - `git` on PATH for commits, churn, uncommitted-file markers and domain map updates
-- The `claude` CLI, or the `codex` CLI, for the domain map, task briefs, Optimize, AI task titles and recaps. `claude` is found on PATH or inside the VS Code extension (`CODETYCOON_CLAUDE` points at it otherwise), `codex` on PATH or in npm's global folder (`CODETYCOON_CODEX`). Everything else works without either.
+- The `claude`, `codex` or `gemini` CLI for the domain map, task briefs, Optimize, AI task titles and recaps. `claude` is found on PATH or inside the VS Code extension (`CODETYCOON_CLAUDE` points at it otherwise), `codex` and `gemini` on PATH or in npm's global folder (`CODETYCOON_CODEX`, `CODETYCOON_GEMINI`). Everything else works without any of them.
 - Windows, macOS or Linux (autostart on Linux needs a systemd user session).
 
-### With Codex instead of Claude Code
+### With Codex or Gemini instead of Claude Code
 
-Code Tycoon's own AI work (task titles, recaps, the domain map, briefs, Optimize) runs through Claude Code when it is installed and through the Codex CLI when it is not. `CODETYCOON_LLM=codex` picks Codex even when both are installed.
+Code Tycoon's own AI work (task titles, recaps, the domain map, briefs, Optimize) runs through Claude Code when it is installed, else through the Codex CLI, else through the Gemini CLI. `CODETYCOON_LLM=codex` or `=gemini` picks one even when Claude Code is installed.
+
+On Codex:
 
 - **Models**: titles and recaps on `gpt-6-luna`, the domain map on `gpt-6.1-terra`, briefs and Optimize on the model your latest Codex session in that project used, otherwise `gpt-6.1-sol` (`CODETYCOON_CODEX_SMALL_MODEL`, `CODETYCOON_CODEX_MAP_MODEL`, `CODETYCOON_CODEX_MODEL`).
 - **Background jobs** run with `--ephemeral --ignore-user-config`: no session file, none of your MCP servers or hooks. Optimize's edits run as a normal Codex session, so you watch it work in the city.
 - **No spending cap.** Codex has no budget flag, so a run is stopped only by its time limit. Its cost shows when it ends.
 - **Windows**: Codex's sandbox there blocks every command, reads included, even in `workspace-write`. Jobs that read or edit the project (the map build, briefs, Optimize) therefore refuse to run unless you set `CODETYCOON_CODEX_UNSANDBOXED=1`. Read jobs then run without a sandbox in a throwaway copy of the project, deleted afterwards; Optimize's apply edits the project itself, with its usual undo. Titles, recaps and map updates need no files and stay sandboxed (on Windows, map updates then work from the diff alone). On macOS and Linux Codex's own read-only and workspace-write sandboxes are used.
+
+On Gemini:
+
+- **Models**: titles and recaps on `gemini-3.8-flash`, the domain map and the board's router on `gemini-3.1-pro-preview`, tasks on the model you pick or Gemini CLI's own default (`CODETYCOON_GEMINI_SMALL_MODEL`, `CODETYCOON_GEMINI_MAP_MODEL`, `CODETYCOON_GEMINI_MODEL`). It signs in the way your `gemini` does: `GEMINI_API_KEY`, or your Google sign-in.
+- **Background jobs** run in a home of their own (`GEMINI_CLI_HOME=~/.codetycoon/gemini-home`), since Gemini CLI has no flag that keeps a session off disk. Their sessions never reach `~/.gemini`, and none of your MCP servers, extensions or hooks load. Only your sign-in is copied there. Read jobs run in plan mode (read-only tools); board tasks run in yolo mode when set to full access, otherwise with edits auto-accepted.
+- **No spending cap**, as with Codex: the cost shows when a run ends.
 
 ### Commands
 
@@ -237,9 +245,9 @@ npm run hooks:install
 
 ## Privacy and how it works
 
-Everything is read locally from `~/.claude/projects/*/*.jsonl` (plus `subagents/`) and `~/.codex/sessions/**/rollout-*.jsonl`, parsed incrementally into `~/.codetycoon/codetycoon.db`. There is no Code Tycoon server and no account, unless you choose to connect the PC to app.codetycoon.dev ([Use it from your phone](#use-it-from-your-phone); [privacy](https://codetycoon.dev/privacy)).
+Everything is read locally from `~/.claude/projects/*/*.jsonl` (plus `subagents/`), `~/.codex/sessions/**/rollout-*.jsonl` and `~/.gemini/tmp/*/chats/**/*.jsonl`, parsed incrementally into `~/.codetycoon/codetycoon.db`. There is no Code Tycoon server and no account, unless you choose to connect the PC to app.codetycoon.dev ([Use it from your phone](#use-it-from-your-phone); [privacy](https://codetycoon.dev/privacy)).
 
-The only things that leave the machine go through your own `claude` CLI, to the Anthropic API you already use with Claude Code (or your own `codex` CLI, to OpenAI, when Claude Code is not installed), with no session saved and no hooks fired. The spending caps below apply to Claude Code; Codex has none:
+The only things that leave the machine go through your own `claude` CLI, to the Anthropic API you already use with Claude Code (or your own `codex` CLI to OpenAI, or `gemini` CLI to Google, when Claude Code is not installed), with no session saved where Code Tycoon reads and no hooks fired. The spending caps below apply to Claude Code; Codex and Gemini have none:
 
 - **Task titles and recaps**: batched prompts to Haiku, no tools. Key-shaped strings in prompts are masked before they are stored or sent. `CODETYCOON_NO_LLM=1` turns this off.
 - **The domain map and task briefs**, only when you click build or ask for a brief: Sonnet for the map, and for briefs the model your latest session in that project used, reads the project folder with read-only tools, under a spending cap ($10 per build, $2 per brief; `CODETYCOON_DOMAIN_USD`, `CODETYCOON_BRIEF_USD`). Auto-update can be switched off per project.

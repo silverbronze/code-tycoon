@@ -1,6 +1,6 @@
 // code-tycoon setup [--code <setup code>] [--relay <url>]
 //   One non-interactive, idempotent command (agents run it; site/install.* call it): checks for
-//   Claude Code, installs the hooks and the login launcher, connects this PC to the account the
+//   Claude Code, Codex or Gemini CLI, installs the hooks (Claude Code only) and the login launcher, connects this PC to the account the
 //   setup code belongs to, starts the server and waits until the tunnel is up. Plain progress
 //   lines; exit 0 = done, 1 = failed, with the reason in one sentence.
 // code-tycoon uninstall [--all]
@@ -12,7 +12,7 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import { spawn, execFileSync } from 'node:child_process';
 import { DATA_DIR, PORT, CLAUDE_DIR, findClaudeCli } from './paths.mjs';
-import { setHooks, hooksInstalled } from './hooks-install.mjs';
+import { setHooks, hooksInstalled, setGeminiHooks, geminiHooksInstalled } from './hooks-install.mjs';
 import { setAutostart, autostartSupported, launchRoot } from './autostart.mjs';
 import { managed, writeShim } from './update.mjs';
 import { redeem, readTunnel, reloadLocal, localStatus, waitConnected, forget, relayBase, DEFAULT_RELAY } from './connect.mjs';
@@ -28,14 +28,15 @@ const up = async () => { try { return (await fetch(LOCAL + '/api/pulse', { signa
 function onPath(cmd) {
   try { execFileSync(process.platform === 'win32' ? 'where' : 'which', [cmd], { stdio: 'ignore' }); return true; } catch { return false; }
 }
-// Claude Code (or Codex) must be here: without it there is nothing to show
-function agentFound() {
+// Claude Code, Codex or Gemini CLI must be here: without one there is nothing to show.
+// Every one found, Claude Code first (only it needs hooks; the others are read from their files).
+function agentsFound() {
+  const out = [];
   const cli = findClaudeCli();
-  if (cli !== 'claude' && fs.existsSync(cli)) return 'Claude Code';
-  if (onPath('claude')) return 'Claude Code';
-  if (fs.existsSync(path.join(CLAUDE_DIR, 'projects'))) return 'Claude Code';
-  if (onPath('codex') || fs.existsSync(path.join(os.homedir(), '.codex', 'sessions'))) return 'Codex';
-  return null;
+  if ((cli !== 'claude' && fs.existsSync(cli)) || onPath('claude') || fs.existsSync(path.join(CLAUDE_DIR, 'projects'))) out.push('Claude Code');
+  if (onPath('codex') || fs.existsSync(path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'sessions'))) out.push('Codex');
+  if (onPath('gemini') || fs.existsSync(path.join(process.env.GEMINI_CLI_HOME || os.homedir(), '.gemini', 'tmp'))) out.push('Gemini CLI');
+  return out;
 }
 
 // On Windows a spawned child inherits this process's stdout handle, and whoever ran setup (an
@@ -58,12 +59,17 @@ async function setup() {
   const code = flag('--code') || process.env.CT_SETUP_CODE || null;
   const relay = flag('--relay') || DEFAULT_RELAY;
   say(`Node ${process.versions.node}: ok`);
-  const agent = agentFound();
-  if (!agent) fail('Claude Code is not installed on this computer (Code Tycoon shows what it does, so install it first: https://claude.com/claude-code).');
-  say(`${agent}: found`);
+  const agents = agentsFound();
+  if (!agents.length) fail('no coding agent is installed on this computer (Code Tycoon shows what Claude Code, Codex or Gemini CLI do, so install one first: https://claude.com/claude-code).');
+  say(`${agents.join(', ')}: found`);
 
-  try { say('Hooks: ' + (hooksInstalled() ? 'already installed' : setHooks('install'))); }
-  catch (e) { fail('could not install the Claude Code hooks: ' + e.message); }
+  // Claude Code and Gemini CLI take hooks; Codex is read from its session files alone
+  if (agents.includes('Claude Code') || agents.includes('Gemini CLI')) {
+    try {
+      if (agents.includes('Claude Code')) say('Hooks: ' + (hooksInstalled() ? 'already installed' : setHooks('install')));
+      if (agents.includes('Gemini CLI')) say('Gemini hooks: ' + (geminiHooksInstalled() ? 'already installed' : setGeminiHooks('install')));
+    } catch (e) { fail('could not install the hooks: ' + e.message); }
+  } else say('Hooks: not needed (Codex sessions are read from their files)');
   if (autostartSupported()) {
     try { say('Start at login: ' + setAutostart('install')); }
     catch (e) { fail('could not set up start at login: ' + e.message); }
@@ -123,7 +129,9 @@ function serverPid() {
 async function uninstall() {
   const all = a.includes('--all');
   if (autostartSupported()) { try { say('Start at login: ' + setAutostart('uninstall')); } catch (e) { say('Start at login: ' + e.message); } }
+  // without a settings file there is nothing to remove (and nothing is created)
   try { say('Hooks: ' + setHooks('uninstall')); } catch (e) { say('Hooks: ' + e.message); }
+  try { say('Gemini hooks: ' + setGeminiHooks('uninstall')); } catch (e) { say('Gemini hooks: ' + e.message); }
   say(await forget() ? 'Tunnel: this PC was disconnected from its account' : 'Tunnel: was not connected');
   const pid = await up() ? serverPid() : null;
   if (pid && pid !== process.pid) {

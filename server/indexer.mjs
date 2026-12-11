@@ -6,6 +6,7 @@ import { db, tx, kvGet, kvSet } from './db.mjs';
 import { TRANSCRIPT_DIRS, SUMMARIZER_CWD, slugFor, norm, projectId, baseName, isTempPath } from './paths.mjs';
 import { quickSkip, parseRecord, redact, toolResults, resultText, clipResult, checkKind } from './transcript.mjs';
 import { isCodexFile, codexFiles, codexCwd, codexSlug, codexSessionId, codexQuickSkip, parseCodexRecord } from './codex.mjs';
+import { isGeminiFile, geminiFiles, geminiCwd, geminiSlug, geminiIds, geminiQuickSkip, parseGeminiRecord } from './gemini.mjs';
 import { costOf } from './prices.mjs';
 
 const SUMMARIZER_SLUG = slugFor(SUMMARIZER_CWD).toLowerCase();
@@ -64,10 +65,12 @@ export function discover() {
     p.slugs.add(d.name);
     for (const f of files) p.files.push({ file: f, slug: d.name });
   }
-  // Codex keeps its sessions by date, not by project: each rollout names its cwd
-  for (const f of codexFiles()) {
-    const cwd = codexCwd(f); if (!cwd) continue;
-    const pid = projectId(cwd), slug = codexSlug(cwd);
+  // Codex keeps its sessions by date, not by project: each rollout names its cwd.
+  // Gemini keeps them per project folder, named in tmp/<project>/.project_root.
+  const foreign = [...codexFiles().map(f => [f, codexCwd(f), codexSlug]), ...geminiFiles().map(f => [f, geminiCwd(f), geminiSlug])];
+  for (const [f, cwd, slugOf] of foreign) {
+    if (!cwd) continue;
+    const pid = projectId(cwd), slug = slugOf(cwd);
     if (!out.has(pid)) out.set(pid, { root: db.prepare('SELECT root FROM projects WHERE id=?').get(pid)?.root || cwd, slugs: new Set(), files: [] });
     const p = out.get(pid);
     p.slugs.add(slug);
@@ -115,6 +118,8 @@ const st = {
     tcw1h=MAX(COALESCE(tcw1h,0),excluded.tcw1h), agent=COALESCE(agent,excluded.agent)`),
   insCompact: db.prepare('INSERT OR IGNORE INTO compactions(session_id, project_id, ts, trigger, pre, post) VALUES(?,?,?,?,?,?)'),
   setLen: db.prepare('UPDATE events SET res_len=? WHERE tuid=?'),
+  hasTuid: db.prepare('SELECT 1 FROM events WHERE tuid=? LIMIT 1'),
+  spawnBefore: db.prepare("SELECT target, detail, tuid FROM events WHERE session_id=? AND kind='spawn' AND agent_id IS NULL AND ts<=? ORDER BY ts DESC LIMIT 1"),
   projAgg: db.prepare(`UPDATE projects SET sessions=(SELECT COUNT(*) FROM sessions WHERE project_id=$pid),
     prompts=(SELECT COALESCE(SUM(prompts),0) FROM sessions WHERE project_id=$pid),
     first_ts=(SELECT MIN(first_ts) FROM sessions WHERE project_id=$pid),
@@ -135,7 +140,7 @@ export async function backfillCoach(pid, discovered) {
   if (kvGet('coach-v1:' + pid)) return;
   const p = (discovered || discover()).get(pid);
   for (const f of p?.files || []) {
-    if (isCodexFile(f.file)) continue;
+    if (isForeignFile(f.file)) continue;
     const isSub = path.basename(path.dirname(f.file)) === 'subagents';
     const sid = isSub ? path.basename(path.dirname(path.dirname(f.file))) : path.basename(f.file, '.jsonl');
     const agentId = isSub ? path.basename(f.file, '.jsonl').replace(/^agent-/, '') : null;
@@ -180,7 +185,7 @@ export function backfillUsage(pid, discovered) {
   if (kvGet('usage-v1:' + pid)) return;
   const p = (discovered || discover()).get(pid);
   for (const f of p?.files || []) {
-    if (isCodexFile(f.file)) continue; // indexed with usage from the start
+    if (isForeignFile(f.file)) continue; // indexed with usage from the start
     const isSub = path.basename(path.dirname(f.file)) === 'subagents';
     const sid = isSub ? path.basename(path.dirname(path.dirname(f.file))) : path.basename(f.file, '.jsonl');
     let text; try { text = fs.readFileSync(f.file, 'utf8'); } catch { continue; }
@@ -217,7 +222,7 @@ export async function backfillResults(pid, discovered) {
   if (kvGet('results-v1:' + pid)) return;
   const p = (discovered || discover()).get(pid);
   for (const f of p?.files || []) {
-    if (isCodexFile(f.file)) continue; // indexed with outcomes from the start
+    if (isForeignFile(f.file)) continue; // indexed with outcomes from the start
     let text; try { text = fs.readFileSync(f.file, 'utf8'); } catch { continue; }
     tx(() => {
       for (const line of text.split('\n')) {
@@ -242,7 +247,8 @@ const COUNT_COL ={ read: 0, search: 0, write: 1, cmd: 2, touch: -1, remote: 3, s
 
 // Index new bytes of one transcript. Returns the new items (for live fan-out).
 export function indexFile(pid, f, slug) {
-  if (isCodexFile(f)) return indexCodexFile(pid, f, slug);
+  if (isCodexFile(f)) return indexForeignFile(pid, f, slug, 'codex');
+  if (isGeminiFile(f)) return indexForeignFile(pid, f, slug, 'gemini');
   const isSub = path.basename(path.dirname(f)) === 'subagents';
   const sessionId = isSub ? path.basename(path.dirname(path.dirname(f))) : path.basename(f, '.jsonl');
   const agentId = isSub ? path.basename(f, '.jsonl').replace(/^agent-/, '') : null;
@@ -332,10 +338,17 @@ export function indexFile(pid, f, slug) {
   return fresh;
 }
 
-// The same for a Codex rollout: one session per file, no subagent files, and each
-// tool's outcome on the record of the call itself.
-function indexCodexFile(pid, f, slug) {
-  const sessionId = codexSessionId(f);
+// The same for a Codex rollout or a Gemini session file: each tool's outcome arrives on a
+// record of the call itself, not on a tool_result line. Codex has one session per file and no
+// subagents; a Gemini subagent has its own file under its parent's id.
+const SOURCES = {
+  codex: f => ({ sid: codexSessionId(f), agentId: null, cwd: codexCwd(f), skip: codexQuickSkip, parse: parseCodexRecord }),
+  gemini: f => ({ ...geminiIds(f), cwd: geminiCwd(f), skip: geminiQuickSkip, parse: parseGeminiRecord }),
+};
+export const isForeignFile = f => isCodexFile(f) || isGeminiFile(f);
+function indexForeignFile(pid, f, slug, kind) {
+  const src = SOURCES[kind](f);
+  const sessionId = src.sid, agentId = src.agentId, isSub = !!agentId;
   const row = st.getT.get(f);
   let offset = row?.offset || 0;
   let size;
@@ -345,7 +358,8 @@ function indexCodexFile(pid, f, slug) {
 
   const fresh = [];
   const prev = st.sess.get(sessionId);
-  const ctx = { sid: sessionId, cwd: prev?.cwd || codexCwd(f), model: prev?.model || null };
+  const ctx = { sid: sessionId, agentId, cwd: prev?.cwd || src.cwd, model: prev?.model || null,
+    seen: new Set(), done: new Set(), known: tuid => !!st.hasTuid.get(tuid) };
   let cur = st.lastTask.get(sessionId) || null;
   st.insSess.run(sessionId, pid, null, null);
   const fd = fs.openSync(f, 'r');
@@ -365,16 +379,17 @@ function indexCodexFile(pid, f, slug) {
       let firstTs = null, lastTs = null, prompts = 0, lastKind = null, lastPrompt = null;
       tx(() => {
         for (const line of all.toString('utf8', 0, lastNl).split('\n')) {
-          if (line.length < 2 || codexQuickSkip(line)) continue;
+          if (line.length < 2 || src.skip(line)) continue;
           let o; try { o = JSON.parse(line); } catch { continue; }
-          const r = parseCodexRecord(o, ctx);
+          const r = src.parse(o, ctx);
           if (r.meta.ts) { firstTs ??= r.meta.ts; lastTs = r.meta.ts; }
           for (const k of ['cwd', 'branch', 'entrypoint', 'version', 'model', 'stop']) if (r.meta[k]) meta[k] = r.meta[k];
           if (r.meta.kind) lastKind = r.meta.kind;
-          if (r.meta.usage && r.meta.ts) putUsage(pid, sessionId, cur?.id, r.meta.ts, r.meta.usage);
+          if (r.meta.usage && r.meta.ts) putUsage(pid, sessionId, isSub ? st.taskAt.get(sessionId, r.meta.ts)?.id : cur?.id, r.meta.ts, r.meta.usage, agentId);
           for (const it of r.items) {
             if (!it.ts) continue;
             if (it.kind === 'prompt') {
+              if (isSub) continue;
               const id = sessionId + ':' + (it.uuid || it.ts);
               st.insTask.run(id, sessionId, pid, it.ts, it.ts, it.text.slice(0, 4000));
               cur = { id, prompt: it.text, ts: it.ts };
@@ -382,10 +397,10 @@ function indexCodexFile(pid, f, slug) {
               fresh.push({ ...it, sessionId, taskId: id });
               continue;
             }
-            const taskId = cur?.id || null;
-            st.insEv.run(pid, sessionId, null, taskId, it.ts, it.kind, it.tool || null, it.path || null,
+            const taskId = isSub ? st.taskAt.get(sessionId, it.ts)?.id || null : cur?.id || null;
+            st.insEv.run(pid, sessionId, agentId, taskId, it.ts, it.kind, it.tool || null, it.path || null,
               it.target || null, it.detail || null, it.inferred || 0, it.tuid || null, it.chk || null);
-            fresh.push({ ...it, sessionId, agentId: null, taskId });
+            fresh.push({ ...it, sessionId, agentId, taskId });
             if (taskId) {
               const d = taskDelta.get(taskId) || { end: 0, c: [0, 0, 0, 0, 0] };
               d.end = Math.max(d.end, it.ts);
@@ -397,9 +412,14 @@ function indexCodexFile(pid, f, slug) {
           for (const res of r.results) { const ev = putResult(res); if (ev) fresh.push(ev); }
         }
         for (const [id, d] of taskDelta) st.updTask.run(d.end, ...d.c, id);
-        if (firstTs) st.updSess.run(null, meta.cwd || null, meta.branch || null, meta.entrypoint || null, meta.version || null,
+        if (isSub) {
+          // the subagent's file does not name it: the parent's spawn call just before it does
+          const sp = firstTs ? st.spawnBefore.get(sessionId, firstTs + 1000) : null;
+          if (firstTs) st.upAgent.run(agentId, sessionId, sp?.detail || null, sp?.target || kind + ' subagent', sp?.tuid || null, firstTs, lastTs);
+          if (lastTs) st.updSess.run(null, null, null, null, null, null, firstTs, firstTs, lastTs, 0, null, null, null, sessionId);
+        } else if (firstTs) st.updSess.run(null, meta.cwd || null, meta.branch || null, meta.entrypoint || null, meta.version || null,
           meta.model || null, firstTs, firstTs, lastTs || 0, prompts, lastKind, meta.stop || null, lastPrompt, sessionId);
-        st.putT.run(f, slug, pid, sessionId, null, consumedTo, size, null);
+        st.putT.run(f, slug, pid, sessionId, agentId, consumedTo, size, null);
       });
     }
   } finally { fs.closeSync(fd); }
