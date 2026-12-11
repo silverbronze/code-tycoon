@@ -142,3 +142,14 @@
 @media (pointer: coarse) { .bd-sel { height: 44px; } }
 .bd-answer { flex-wrap: wrap; }
 .bd-answer > .bd-ans { flex: 1 1 260px; min-width: 0; }
+
+/* a suggested next follow-up (server/suggest.mjs): desktop takes it with Tab (shown as the
+   empty box's placeholder); touch screens get it on a full-width chip under the box */
+.bd-sug { flex: 1 1 100%; display: flex; align-items: flex-start; gap: 6px; height: auto; min-height: 44px; padding: 10px 12px;
+  white-space: normal; text-align: left; line-height: 1.35; font-style: italic; color: var(--dim); font-size: 13px; }
+.bd-sug.ready { font-style: normal; color: var(--text); border-style: dashed; }
+.bd-sug-i { flex: none; }
+.chip.ghost.bd-sug { border: 1px solid var(--line); background: var(--bg); }
+.chip.ghost.bd-sug.ready { border-style: dashed; border-color: var(--line-2); }
+@media (hover: hover) and (pointer: fine) { .board:not(.phone-board) .bd-sug { display: none; } }
+.bd-ans.has-sug:focus::placeholder { color: var(--dim); }

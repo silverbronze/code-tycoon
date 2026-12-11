@@ -415,6 +415,16 @@ export function taskOutput(id) {
   return { ...base, text: prose || null };
 }
 
+// What suggest.mjs reads to propose a follow-up for a finished task, stamped with its last run
+export function taskContext(id) {
+  const t = tasks.get(id);
+  if (!t || !t.sid || t.state === 'running') return null;
+  const o = taskOutput(id);
+  const last = t.runs.at(-1);
+  const text = [o.text, !o.text && (t.answer || t.summary), t.error && `(The run ended with: ${t.error})`].filter(Boolean).join('\n\n');
+  return { key: 'task:' + id, stamp: `${t.runs.length}:${last?.ended || 0}:${t.state}`, project: t.project, prompt: t.text, text: text || null };
+}
+
 function report(text) {
   const s = String(text || '');
   for (let k = s.lastIndexOf('"status"'); k >= 0; k = s.lastIndexOf('"status"', k - 1)) {

@@ -356,6 +356,22 @@ export function grantFollow(sid, answer, rules = []) {
   kvSet('reply-perm:' + sid, p);
 }
 
+// What suggest.mjs reads to propose the next follow-up: the prompt shown on the card and the
+// session's last reply, stamped with the turn (a new turn = a new suggestion)
+export function replyContext(sid) {
+  const s = db.prepare('SELECT s.id, s.last_ts, p.name project FROM sessions s JOIN projects p ON p.id = s.project_id WHERE s.id=?').get(sid);
+  if (!s) return null;
+  const f = follows.get(sid);
+  if (f?.state === 'running') return null;
+  const task = db.prepare('SELECT prompt, ts FROM tasks WHERE session_id=? ORDER BY ts DESC LIMIT 1').get(sid);
+  const fu = kvGet('reply-follow:' + sid);
+  const prompt = fu && fu.at > (task?.ts || 0) ? fu.prompt : task?.prompt;
+  const file = db.prepare('SELECT file FROM transcripts WHERE session_id=? AND agent_id IS NULL LIMIT 1').get(sid)?.file;
+  const tail = file ? readTail(file) : null;
+  const text = f?.reply && s.last_ts < f.at ? f.reply : tail?.text || f?.reply || null;
+  return { key: 'reply:' + sid, stamp: String(s.last_ts) + ':' + (f?.at || 0), project: s.project, prompt: prompt || '', text };
+}
+
 export function repliesAction(sid, action, b = {}) {
   if (action === 'ok') return ok(sid);
   if (action === 'merge') return merge(sid);

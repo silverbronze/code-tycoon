@@ -24,9 +24,10 @@ import { hooksInstalled, setHooks } from './hooks-install.mjs';
 import { modelFor } from './llm.mjs';
 import { onDomain, domainView, domainModel, build as buildDomain, stop as stopDomain, brief, dropBrief, settleInterrupted, watchCommits, checkCommits, setAuto } from './domain.mjs';
 import { autostartSupported, autostartInstalled, setAutostart } from './autostart.mjs';
-import { onReplies, listReplies, okAll as okAllReplies, repliesAction } from './replies.mjs';
+import { onReplies, listReplies, okAll as okAllReplies, repliesAction, replyContext } from './replies.mjs';
 import { onPerms, listPerms, onPermissionRequest, answerPerm, dropFor, dropRequest } from './perms.mjs';
-import { onBoard, listBoard, create as createTask, boardAction, taskOutput, getShip, putShip, detectShip } from './board.mjs';
+import { onBoard, listBoard, create as createTask, boardAction, taskOutput, taskContext, getShip, putShip, detectShip } from './board.mjs';
+import { suggestNext } from './suggest.mjs';
 import { shotFile, headSha, SELF_ROOT } from './ship.mjs';
 import { voiceStatus, voiceCommand } from './voice.mjs';
 import { accountLimits, accountLimitsNow } from './limits.mjs';
@@ -497,6 +498,13 @@ const server = http.createServer(async (req, res) => {
         const b = JSON.parse(await readBody(req) || '{}');
         const r = answerPerm(parts[2] || '', b.answer);
         return send(res, r.error ? 409 : 200, r, req);
+      }
+      // a suggested next follow-up (suggest.mjs): GET /api/suggest/reply/<sid> | /api/suggest/task/<id>
+      if (parts[1] === 'suggest' && req.method === 'GET') {
+        const ctx = parts[2] === 'reply' ? replyContext(parts[3] || '') : parts[2] === 'task' ? taskContext(parts[3] || '') : null;
+        if (!ctx) return send(res, 404, { error: 'nothing to suggest for' }, req);
+        const r = await suggestNext(ctx);
+        return send(res, r.error ? 502 : 200, r, req);
       }
       if (parts[1] === 'replies') {
         if (req.method !== 'POST') return send(res, 200, listReplies(), req);

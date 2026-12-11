@@ -340,6 +340,12 @@ export const api = {
     if (!r.ok) throw new Error(d.error || String(r.status));
     return d as { ok: boolean; done?: string };
   },
+  // a suggested next follow-up for a reply card or a finished task (server/suggest.mjs)
+  suggest: async (kind: 'reply' | 'task', id: string) => {
+    const r = await fetch(`/api/suggest/${kind}/${enc(id)}`), d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || String(r.status));
+    return d as { text: string };
+  },
   repliesOkAll: async () => { const r = await post('/api/replies/ok-all', {}); if (!r.ok) throw new Error(String(r.status)); },
   // one project's tasks as one-liners (phone): no runs, steps, questions or picker lists
   boardLite: (pid: string) => get<Board>(`/api/board?pid=${enc(pid)}&lite=1`),

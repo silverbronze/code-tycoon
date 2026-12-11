@@ -49,6 +49,9 @@ export class BoardPanel {
   private permsSoon = 0;
   private repliesSoon = 0;
   private flash: { text: string; until: number } | null = null;
+  // suggested next follow-ups (server/suggest.mjs), per follow-up box; never typed in by
+  // themselves: Tab in the empty box (desktop) or a tap on the chip (touch) takes one
+  private sugs = new Map<string, { stamp: string; state: 'loading' | 'ok' | 'err'; text: string; fill: boolean }>();
 
   // phone: the to-do first, then a short task box without the model picker (the project's
   // model is the default), then the task list; the desktop keeps the box on top
@@ -271,6 +274,7 @@ export class BoardPanel {
       onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } },
       oninput: () => this.drafts.set(key, note.value) });
     note.value = this.drafts.get(key) || ''; autoGrow(note);
+    const sug = r.canFollow && !running && r.text ? this.suggestable(note, key, 'reply', r.sid, `${r.at}:${r.follow?.at || 0}`, 'A follow-up for the same session') : null;
     const send = () => { if (note.value.trim()) this.replyAct(r, 'follow', { note: note.value }); else note.focus(); };
     const open = () => { location.hash = '#/p/' + encodeURIComponent(r.pid) + '/s/' + encodeURIComponent(r.sid); };
     return h('div', { class: 'bd-item reply' + (running ? ' running' : ''), 'data-key': key },
@@ -294,7 +298,7 @@ export class BoardPanel {
         h('button', { class: 'chip ghost', title: 'Open the project and follow this session', onclick: open }, 'Open session')),
       r.canFollow && !running ? h('div', { class: 'bd-answer' }, note,
         permSwitch(r.perm === 'ask' ? 'ask' : 'full', m => this.replyAct(r, 'perm', { mode: m }), { disabled: busy, scope: 'for follow-ups of this session' }),
-        h('button', { class: 'chip', disabled: busy, title: 'One more turn of the same session, run in the background in its folder (Ctrl+Enter)', onclick: send }, 'Send follow-up')) : null,
+        h('button', { class: 'chip', disabled: busy, title: 'One more turn of the same session, run in the background in its folder (Ctrl+Enter)', onclick: send }, 'Send follow-up'), sug) : null,
       this.err(key));
   }
   // a live permission request: Claude waits on it right now (server/perms.mjs)
@@ -339,6 +343,55 @@ export class BoardPanel {
     this.busy.delete(key); this.busy.delete(key + ':merge');
     await this.loadReplies();
   }
+  // ---------------------------------------------------------------- suggested follow-ups
+  // Hooks a follow-up box up to its suggestion: fetched when the box gets focus (so it's
+  // usually ready by the time you press Tab), shown as the empty box's placeholder on desktop,
+  // and on a chip under it on touch screens. Returns the chip.
+  private suggestable(note: HTMLTextAreaElement, key: string, kind: 'reply' | 'task', id: string, stamp: string, base: string) {
+    const s = this.sugs.get(key), cur = s && s.stamp === stamp ? s : null;
+    const touch = !!this.opts.phone || matchMedia('(pointer: coarse)').matches;
+    if (!touch) note.placeholder = cur?.state === 'ok' ? 'Tab: ' + cur.text
+      : cur?.state === 'loading' ? 'Suggesting a next step…' : base + ' (Tab: suggest one)';
+    // placeholders clear on focus (styles.css); a suggestion must stay readable while typing is possible
+    if (!touch && cur && cur.state !== 'err') note.classList.add('has-sug');
+    note.addEventListener('focus', () => this.wantSug(key, kind, id, stamp, false));
+    note.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || note.value.trim()) return;
+      e.preventDefault();
+      this.wantSug(key, kind, id, stamp, true);
+    });
+    const label = cur?.state === 'ok' ? cur.text : cur?.state === 'loading' ? 'Suggesting a next step…' : cur?.state === 'err' ? 'No suggestion. Try again' : 'Suggest a next step';
+    return h('button', { class: 'chip ghost bd-sug' + (cur?.state === 'ok' ? ' ready' : ''), 'data-key': key + ':sug', disabled: cur?.state === 'loading',
+      title: cur?.state === 'err' ? cur.text : 'Put this in the box, to edit or send', onclick: () => this.wantSug(key, kind, id, stamp, true) },
+      h('span', { class: 'bd-sug-i', 'aria-hidden': 'true' }, '↳'), label);
+  }
+  private wantSug(key: string, kind: 'reply' | 'task', id: string, stamp: string, fill: boolean) {
+    const s = this.sugs.get(key);
+    if (s && s.stamp === stamp && s.state === 'ok') { if (fill) this.fillSug(key, s.text); return; }
+    if (s && s.stamp === stamp && s.state === 'loading') { s.fill ||= fill; return; }
+    const n = { stamp, state: 'loading' as const, text: '', fill };
+    this.sugs.set(key, n); this.render();
+    api.suggest(kind, id).then(r => {
+      if (this.sugs.get(key) !== n) return;
+      this.sugs.set(key, { stamp, state: 'ok', text: r.text, fill: false });
+      this.render();
+      if (n.fill) this.fillSug(key, r.text);
+    }, (e: Error) => {
+      if (this.sugs.get(key) !== n) return;
+      this.sugs.set(key, { stamp, state: 'err', text: e.message, fill: false });
+      this.render();
+    });
+  }
+  // only into an empty box: a suggestion never overwrites what you typed
+  private fillSug(key: string, text: string) {
+    const ta = this.el.querySelector<HTMLTextAreaElement>(`textarea[data-k="${CSS.escape(key)}"]`);
+    if (!ta || ta.value.trim()) return;
+    ta.value = text; this.drafts.set(key, text);
+    ta.dispatchEvent(new Event('input'));
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(text.length, text.length);
+  }
+
   private async replyOkAll() {
     try { await api.repliesOkAll(); this.repliesList = this.repliesList.filter(x => x.follow?.state === 'running'); } catch {}
     this.render();
@@ -706,6 +759,8 @@ export class BoardPanel {
     note.value = this.drafts.get(key) || ''; autoGrow(note);
     const answered = t.asks.filter(a => a.answer != null && a.answer !== '(closed)');
     const canFollow = t.runs.length && !t.open && (t.state === 'done' || t.state === 'failed' || t.state === 'stopped');
+    const sug = canFollow && t.sid ? this.suggestable(note, key, 'task', t.id, `${t.runs.length}:${t.runs.at(-1)?.ended || 0}:${t.state}`,
+      t.state === 'done' ? 'A follow-up for the same session' : 'Anything to add before it continues') : null;
     return h('div', { class: 'bd-detail' },
       h('div', { class: 'bd-full' }, t.text),
       t.route && t.project ? h('div', { class: 'bd-why' }, `Project: ${t.project}. ${t.route.why}`) : null,
@@ -731,7 +786,7 @@ export class BoardPanel {
         permSwitch(t.mode, m => this.act(t, 'mode', { mode: m }), { disabled: busy, scope: t.state === 'running' ? 'for this task, from its next run' : 'for this task and its follow-ups' }),
         h('label', { class: 'bd-auto', title: 'Stop after each step of the plan for you to check it' },
           h('input', { type: 'checkbox', checked: t.pause, disabled: busy, onchange: (e: Event) => this.act(t, 'pause', { pause: (e.target as HTMLInputElement).checked }) }), 'Pause after each step'),
-        canFollow ? [note, h('button', { class: 'chip', disabled: busy, onclick: () => this.act(t, 'again', { note: note.value }, t.id) }, t.state === 'done' ? 'Send follow-up' : 'Continue')] : null,
+        canFollow ? [note, h('button', { class: 'chip', disabled: busy, onclick: () => this.act(t, 'again', { note: note.value }, t.id) }, t.state === 'done' ? 'Send follow-up' : 'Continue'), sug] : null,
         t.state !== 'done' && t.state !== 'running' ? h('button', { class: 'chip', disabled: busy, title: 'Mark as done and drop its open questions', onclick: () => this.act(t, 'close') }, 'Mark done') : null,
         t.state !== 'running' ? h('button', { class: 'chip ghost', disabled: busy, onclick: () => this.act(t, 'delete') }, 'Delete') : null));
   }
