@@ -11,6 +11,7 @@ import { h, morph, heldBy, ago, dur, tail, money, every } from './util';
 import { BoardPanel } from './board';
 import { Pulse } from './pulse';
 import { settingsButton } from './settings';
+import { view, pctOfWeek } from './view';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
 
 // phones in portrait, and phones on their side (short and touch-only); tablets keep the maps
@@ -237,7 +238,8 @@ export class PhoneProject {
       sessions.length ? h('span', { class: 'pill live' }, h('i'), `${sessions.length} open`) : null,
       p.needs ? h('span', { class: 'pill alarm' }, `${p.needs} waiting on you`) : null,
       h('span', {}, 'last activity ', ago(p.last_ts)),
-      p.cost14 ? h('span', {}, money(p.cost14), ' / 14 days') : null,
+      // share of the plan's week (view.ts), or dollars on an API key
+      (() => { view.load(); const u = view.plan?.projects?.[p.id]; return view.mode() === 'plan' ? (u?.pct ? h('span', {}, '≈', pctOfWeek(u.pct), ' of week') : null) : p.cost14 ? h('span', {}, money(p.cost14), ' / 14 days') : null; })(),
       sync ? h('span', { class: s!.state === 'synced' ? '' : 'bad' }, sync) : null);
   }
 

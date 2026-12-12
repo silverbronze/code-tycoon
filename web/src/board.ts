@@ -3,7 +3,8 @@
 // alone (questions, secrets, manual steps, commands it was not allowed to run) shows up
 // in "Your to-do"; answering the last one sends the answers back and the session carries on.
 import { api, live, type PermRequest, type Reply, type Board, type BoardTask, type BoardAsk, type BoardStep, type ShipInfo, type ShipRecipe, type ShipStep } from './api';
-import { h, morph, heldBy, ago, dur, money, autoGrow, every, keepPlace, refit } from './util';
+import { h, morph, heldBy, ago, dur, autoGrow, every, keepPlace, refit } from './util';
+import { cost as spend, view } from './view';
 import { notify } from './notify';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
 import './board.css';
@@ -59,6 +60,7 @@ export class BoardPanel {
     this.text = h('textarea', { class: 'bd-text', rows: 2, 'data-k': 'new', 'aria-label': 'New task', placeholder: opts.phone ? 'A task for any project, or a list of them' : 'Describe a task, or paste a list. Each runs in its project.',
       onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this.add(); } } });
     this.fitText = autoGrow(this.text);
+    this.offView = view.on(() => this.render()); // amounts follow the unit (share of the week or dollars)
     this.pick = h('select', { class: 'bd-sel', title: 'Which project the task is for', 'aria-label': 'Project', onchange: () => this.nameDefault() }, h('option', { value: '' }, 'Find the project for me'));
     this.model = h('select', { class: 'bd-sel', title: 'The model the session runs on', 'aria-label': 'Model', onchange: () => lsSet(MODEL_KEY, this.model.value) },
       h('option', { value: '' }, 'Project’s model'));
@@ -681,7 +683,7 @@ export class BoardPanel {
         h('span', { class: 'bd-state ' + st }, STATE[st]),
         h('span', { class: 'bd-proj' }, `${ts.length} projects`),
         h('div', { class: 'bd-body' }, h('div', { class: 'bd-text-1' }, short(ts[0].text, 160)), h('div', { class: 'bd-line' }, line), strip),
-        h('span', { class: 'bd-meta' }, cost ? money(cost) : '', h('i', {}, ago(Math.max(...ts.map(t => t.updated))))),
+        h('span', { class: 'bd-meta' }, cost ? spend(cost) : '', h('i', {}, ago(Math.max(...ts.map(t => t.updated))))),
         h('div', { class: 'bd-acts' }, ...acts)),
       isOpen ? h('div', { class: 'bd-fan-rows' },
         ...ts.map(t => this.row(t)),
@@ -746,7 +748,7 @@ export class BoardPanel {
         h('div', { class: 'bd-body' }, h('div', { class: 'bd-text-1' },
           t.group && !t.group.fan ? h('span', { class: 'bd-part', title: 'Split from: ' + short(t.group.source, 300) }, `${t.group.i + 1}/${t.group.n}`) : null, short(t.text, 160)), line ? h('div', { class: 'bd-line' }, short(line, 240)) : null),
         h('span', { class: 'bd-meta' }, N ? h('span', { class: 'bd-dots', title: t.steps.map(s => `${MARK[s.state]} ${s.n}. ${s.title}`).join('\n') }, t.steps.map(s => MARK[s.state]).join('')) : null,
-          t.cost ? money(t.cost) : '', h('i', {}, ago(t.updated))),
+          t.cost ? spend(t.cost) : '', h('i', {}, ago(t.updated))),
         h('div', { class: 'bd-acts' }, ...acts)),
       isOpen ? this.detail(t, busy) : null,
       this.err(t.id));
@@ -776,10 +778,10 @@ export class BoardPanel {
       t.steps.length ? h('div', { class: 'bd-steps' }, h('span', { class: 'bd-why' }, 'The plan:'), ...t.steps.map(s => h('div', { class: 'bd-step ' + s.state },
         h('span', { class: 'bd-mark', title: s.state }, MARK[s.state]),
         h('div', {}, h('b', {}, `${s.n}. ${s.title}`), s.after.length ? h('span', { class: 'bd-why' }, ` after ${s.after.join(', ')}`) : null,
-          s.cost ? h('span', { class: 'bd-why' }, ' · ' + money(s.cost)) : null,
+          s.cost ? h('span', { class: 'bd-why' }, ' · ' + spend(s.cost)) : null,
           s.summary && s.state !== 'todo' ? h('div', { class: 'bd-sum' }, s.summary) : null)))) : null,
       t.runs.length ? h('div', { class: 'bd-runs' }, ...t.runs.map(r => h('div', { class: 'bd-run' },
-        h('b', {}, `Run ${r.n + 1}${r.step != null ? ` · step ${r.step}` : ''}`), h('span', {}, r.status), h('span', {}, r.ended ? dur(r.ended - r.started) : 'running'), r.cost ? h('span', {}, money(r.cost)) : null,
+        h('b', {}, `Run ${r.n + 1}${r.step != null ? ` · step ${r.step}` : ''}`), h('span', {}, r.status), h('span', {}, r.ended ? dur(r.ended - r.started) : 'running'), r.cost ? h('span', {}, spend(r.cost)) : null,
         r.summary || r.error ? h('div', { class: 'bd-sum' }, r.summary || r.error) : null))) : null,
       answered.length ? h('div', { class: 'bd-qa' }, ...answered.map(a => h('div', {}, h('span', { class: 'bd-why' }, a.cmd ? `Command ${a.cmd}` : a.question), ' → ', h('b', {}, a.answer), a.auto ? h('span', { class: 'bd-why' }, ` (your answer in ${a.auto})`) : null))) : null,
       h('div', { class: 'bd-opts' },
@@ -791,7 +793,8 @@ export class BoardPanel {
         t.state !== 'running' ? h('button', { class: 'chip ghost', disabled: busy, onclick: () => this.act(t, 'delete') }, 'Delete') : null));
   }
 
-  dispose() { this.off(); this.stopTick(); this.el.remove(); }
+  private offView: () => void;
+  dispose() { this.off(); this.offView(); this.stopTick(); this.el.remove(); }
 }
 
 // a task's own branch (git projects): where its merge into the main folder stands

@@ -110,7 +110,7 @@ function profiles() {
   if (profCache && Date.now() - profCache.at < 10 * 60e3) return profCache.list;
   const qT = db.prepare("SELECT title FROM tasks WHERE project_id=? AND title IS NOT NULL AND title!='—' ORDER BY ts DESC LIMIT 6");
   const qS = db.prepare('SELECT title FROM sessions WHERE project_id=? AND title IS NOT NULL ORDER BY last_ts DESC LIMIT 4');
-  const list = listProjects(false).filter(p => p.root && !OWN_DIR_RE.test(p.root + '/') && fs.existsSync(p.root)).slice(0, 40).map(p => ({
+  const list = listProjects(false).filter(p => p.root && p.kind === 'project' && !OWN_DIR_RE.test(p.root + '/') && fs.existsSync(p.root)).slice(0, 40).map(p => ({
     id: p.id, name: p.name, root: p.root, tracked: !!p.tracked, about: about(p.root),
     recent: [...new Set([...qS.all(p.id), ...qT.all(p.id)].map(r => String(r.title).slice(0, 70)))].slice(0, 8) }));
   profCache = { at: Date.now(), list };

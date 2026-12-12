@@ -3,6 +3,14 @@ export interface Project {
   first_ts: number | null; last_ts: number | null; bytes: number; indexed_bytes: number;
   open: number; needs: number; indexing: { done: number; total: number } | null; cost14: number | null;
   sync?: SyncStatus | null;
+  // a real project or only a folder some session ran in, and why (server/projectkind.mjs)
+  kind?: 'project' | 'folder'; why?: string;
+}
+// Share of the plan's weekly limit (server/planshare.mjs). mode 'api': no plan login, show dollars.
+export interface PlanUsage {
+  mode: 'plan' | 'api' | 'unknown'; plan?: string | null; percent?: number; start?: number; resets?: number; cost?: number;
+  perDollar?: number | null; untrackedPct?: number | null; stale?: boolean; error?: string | null;
+  projects?: Record<string, { cost: number; pct: number | null }>;
 }
 // git sync of a project (server/gitsync.mjs)
 export interface SyncStatus {
@@ -317,10 +325,13 @@ export type PermRequest = {
 };
 
 export const api = {
-  projects: (all = false, lite = false) => get<{ projects: Project[]; sessions: OpenSession[]; summarizer: { enabled: boolean; running: boolean; total: number; done: number } }>(`/api/projects${all ? '?all=1' : lite ? '?lite=1' : ''}`),
+  projects: (all = false, lite = false) => get<{ projects: Project[]; sessions: OpenSession[]; summarizer: { enabled: boolean; running: boolean; total: number; done: number }; plan?: PlanUsage | null }>(`/api/projects${all ? '?all=1' : lite ? '?lite=1' : ''}`),
   // one project's card (phone project page)
   project: (id: string) => get<{ project: Project }>(`/api/projects/${enc(id)}`),
   pulse: () => get<PulseT>('/api/pulse'),
+  plan: () => get<PlanUsage>('/api/plan'),
+  prefs: () => get<Record<string, unknown>>('/api/prefs'),
+  setPrefs: async (p: Record<string, unknown>) => { const r = await post('/api/prefs', p); if (!r.ok) throw new Error(String(r.status)); return r.json(); },
   pulseDetail: (k: string) => get<PulseDetail>(`/api/pulse/${enc(k)}`),
   stopProcs: async (pids: number[]) => { const r = await post('/api/procs/stop', { pids }); if (!r.ok) throw new Error(String(r.status)); return r.json() as Promise<StopResult>; },
   setup: () => get<Setup>('/api/setup'),

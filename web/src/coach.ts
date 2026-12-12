@@ -1,6 +1,7 @@
 import './coach.css';
 import { api, type Coach, type CoachSession, type CoachKind, type CoachRoll, type CoachHabit } from './api';
-import { h, put, morph, ago, dur, money, every } from './util';
+import { h, put, morph, ago, dur, every } from './util';
+import { view, cost, amount, unitNote } from './view';
 
 // How sessions use context and cache, for the whole machine or one project, with
 // the sessions behind each number and what would have saved money in each.
@@ -11,7 +12,6 @@ const MARK: Record<string, string> = { 'cold-resume': '#111111', compact: '#5c5c
 const BIG = 150e3;
 const k = (n: number) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(Math.round(n));
 const pct = (x: number) => `${Math.round(x * 100)}%`;
-const PRICE_NOTE = 'API list prices. A subscription is not billed per token, but the same tokens count against its usage limits.';
 
 export class CoachPanel {
   el = h('section', { class: 'coach' });
@@ -24,7 +24,10 @@ export class CoachPanel {
   private stopTick = () => {}; // every(): rests while the page is hidden
   private loading = false;
 
-  constructor() { this.load(); this.stopTick = every(60e3, () => this.load()); }
+  // folded to one sentence until opened; the unit (share of the week or dollars) follows view.ts
+  private expanded = false;
+  private offView: () => void;
+  constructor() { this.load(); this.stopTick = every(60e3, () => this.load()); this.offView = view.on(() => this.render()); }
 
   private async load() {
     if (this.loading) return;
@@ -50,8 +53,17 @@ export class CoachPanel {
         seg([['7 days', 7], ['30 days', 30]], this.days, v => this.set({ days: v }))));
     if (!d) return morph(this.el, head, h('div', { class: 'co-empty' }, 'Reading sessions…'));
     const t = d.totals;
+    const toggle = h('button', { class: 'co-more', 'aria-expanded': String(this.expanded), 'data-key': 'co-more:' + this.expanded,
+      onclick: () => { this.expanded = !this.expanded; this.render(); } }, this.expanded ? 'Hide details' : 'Show details');
+    if (!this.expanded) {
+      return morph(this.el, head,
+        t.sessions ? h('p', { class: 'co-sum', 'data-key': 'co-sum' }, this.summary(t)) : h('div', { class: 'co-empty' }, `No API calls in tracked projects in the last ${this.days} days.`),
+        t.sessions ? toggle : null);
+    }
     const proj = this.pid ? d.projects.find(p => p.id === this.pid) : null;
     morph(this.el, head,
+      t.sessions ? h('p', { class: 'co-sum', 'data-key': 'co-sum' }, this.summary(t)) : null,
+      toggle,
       h('div', { class: 'co-scope', 'data-key': 'co-scope' },
         h('button', { class: 'co-chip' + (!this.pid ? ' on' : ''), onclick: () => this.set({ pid: null }) }, 'All projects'),
         ...(this.pid && !proj ? [h('button', { class: 'co-chip on' }, this.pid)] : []),
@@ -61,20 +73,43 @@ export class CoachPanel {
       t.sessions ? this.tiles(t) : h('div', { class: 'co-empty' }, `No API calls in tracked projects in the last ${this.days} days.`),
       t.sessions ? h('div', { class: 'co-cols' + (this.pid ? ' one' : '') }, this.habits(t, d), this.pid ? null : this.projects(d)) : null,
       t.sessions ? this.sessions(d) : null,
-      h('p', { class: 'co-note' }, `Amounts are ${PRICE_NOTE} Only tracked projects are measured.`));
+      h('p', { class: 'co-note' }, unitNote(), ' Only tracked projects are measured.',
+        view.mode() === 'plan' ? ` The last ${this.days} days don’t line up with your plan’s week and include every Claude login on this PC, so this can differ from the weekly limit at the top.` : ''));
     return this.el;
   }
 
+  // The whole panel in one sentence: what was used, what was avoidable, and the habit behind most of it.
+  private summary(t: CoachRoll) {
+    const top = t.habits.filter(x => x.save > 0.01).sort((a, b) => b.save - a.save)[0];
+    return [
+      `In the last ${this.days} days, ${t.sessions} session${t.sessions === 1 ? '' : 's'} used `, h('b', {}, amount(t.cost)), '. ',
+      t.save > 0.01 ? ['Different habits could have saved about ', h('b', {}, amount(t.save)),
+        top ? [', most of it from ', h('b', {}, top.label.toLowerCase()), ` (${cost(top.save)}). `, top.habit] : '.'] : 'Nothing much to change: sessions stay small and hit the cache.',
+    ];
+  }
+
+  // Four numbers, each with a line saying what it means and what good looks like.
   private tiles(t: CoachRoll) {
-    const tile = (v: string, label: string, tip: string, bad = false) => h('div', { class: 'co-tile' + (bad ? ' bad' : ''), title: tip }, h('b', {}, v), h('span', {}, label));
-    return h('div', { class: 'co-tiles' },
-      tile(money(t.cost), `spent · ${t.sessions} sessions`, `${t.calls} API calls. ${PRICE_NOTE}`),
-      tile(pct(t.hit), 'cache hit rate', 'Share of input tokens read from the prompt cache (cheap) rather than sent or written again', t.hit < 0.85),
-      tile(money(t.coldLost), `lost to ${t.coldResumes} cold resumes`, 'Extra paid for writing a whole context again after the cache expired, against reading it from cache', t.coldResumes > 0),
-      tile(pct(t.bigShare), 'calls in large-context sessions', `Share of API calls in sessions that went past ${k(BIG)} tokens; the peak was ${k(t.peak)}`, t.bigShare > 0.5),
-      tile(String(t.compactions), 'compactions', 'Times a session was compacted, automatically or with /compact', t.compactions > 0),
-      tile(k(t.base), 'tokens before your first word', `Median starting context: system prompt, tools, MCP servers, CLAUDE.md, memory. Each 10k trimmed saves about ${money(t.per10k)} over this period.`, t.base > 120e3),
-      tile(money(t.save), 'could have been saved', 'Sum of the estimates below. They overlap a little (a large context also makes a cold resume dearer), so read it as an upper bound.'));
+    const tile = (v: string, label: string, means: string, bad = false) =>
+      h('div', { class: 'co-tile' + (bad ? ' bad' : '') }, h('b', {}, v), h('span', {}, label), h('small', {}, means));
+    const plan = view.mode() === 'plan';
+    return [
+      h('div', { class: 'co-tiles', 'data-key': 'co-tiles' },
+        tile(cost(t.cost), plan ? `of a week’s limit · ${t.sessions} sessions` : `at API prices · ${t.sessions} sessions`,
+          plan ? `What these sessions took out of your plan, ${t.calls} API calls in all.` : `${t.calls} API calls at list prices.`),
+        tile(cost(t.save), 'could have been saved',
+          'Sum of the habits below. They overlap a little (a large context also makes a cold resume dearer), so read it as an upper bound.'),
+        tile(pct(t.hit), 'of input came from the cache',
+          'Cached input costs about a tenth of fresh input. Above 90% is good; below 85% means context is often re-sent.', t.hit < 0.85),
+        tile(cost(t.coldLost), `lost to ${t.coldResumes} cold resume${t.coldResumes === 1 ? '' : 's'}`,
+          'Coming back to a session after its cache expired writes the whole context again.', t.coldResumes > 0)),
+      h('p', { class: 'co-facts-line', 'data-key': 'co-facts' },
+        h('span', { title: `Sessions that went past ${k(BIG)} tokens re-read all of it on every turn; the peak was ${k(t.peak)}` },
+          h('b', {}, pct(t.bigShare)), ` of calls ran in sessions past ${k(BIG)} tokens`), ' · ',
+        h('span', { title: 'Times a session was compacted, automatically or with /compact' }, h('b', {}, t.compactions), ` compaction${t.compactions === 1 ? '' : 's'}`), ' · ',
+        h('span', { title: `System prompt, tools, MCP servers, CLAUDE.md and memory. Each 10k trimmed saves about ${cost(t.per10k)} over this period.` },
+          'sessions start at ', h('b', {}, k(t.base)), ' tokens before your first word')),
+    ];
   }
 
   private habits(t: CoachRoll, d: Coach) {
@@ -86,7 +121,7 @@ export class CoachPanel {
         return h('div', { class: 'co-habit' + (on ? ' on' : ''), 'data-key': 'h:' + x.kind, onclick: () => this.set({ kind: on ? null : x.kind }),
           title: on ? 'Collapse' : 'Show where this happened and how to avoid it', 'aria-expanded': String(on) },
           h('div', { class: 'co-hrow' }, h('i', { class: 'co-caret' }, on ? '▾' : '▸'), h('b', {}, x.label), h('span', { class: 'co-n' }, `${x.sessions} session${x.sessions === 1 ? '' : 's'}`),
-            h('span', { class: 'co-save' }, x.save > 0.01 ? '≈' + money(x.save) : '')),
+            h('span', { class: 'co-save' }, x.save > 0.01 ? '≈' + cost(x.save) : '')),
           h('p', {}, x.habit),
           on ? this.habitDetail(x, d) : null);
       }) : h('div', { class: 'co-empty' }, 'Nothing worth changing. Sessions stay small and hit the cache.'));
@@ -108,7 +143,7 @@ export class CoachPanel {
           h('button', { class: 'co-slink', onclick: () => goTo(s.id), title: 'Open this session below' }, s.title),
           this.pid ? null : h('span', { class: 'co-n' }, s.project || ''),
           h('span', { class: 'co-age' }, ago(f.ts)),
-          f.save > 0.01 ? h('span', { class: 'co-save' }, '≈' + money(f.save)) : null),
+          f.save > 0.01 ? h('span', { class: 'co-save' }, '≈' + cost(f.save)) : null),
         f.tasks?.length ? h('div', { class: 'co-tasks' }, h('span', {}, f.tasks.length === 1 ? 'Task' : 'Tasks'),
           ...f.tasks.slice(0, 3).map(n => h('q', {}, n)), f.tasks.length > 3 ? h('span', {}, `+${f.tasks.length - 3} more`) : null) : null,
         h('p', {}, h('b', { class: 'co-prob' }, 'Problem: '), f.text),
@@ -125,8 +160,8 @@ export class CoachPanel {
       h('div', { class: 'co-ptab' },
         h('div', { class: 'co-pr hd' }, h('span', {}, 'Project'), h('span', {}, 'Spent'), h('span', {}, 'Cache'), h('span', {}, 'Start'), h('span', {}, 'Could save'), h('span', {}, 'Top habit')),
         ...d.projects.map(p => h('div', { class: 'co-pr', 'data-key': 'cp:' + p.id, onclick: () => this.set({ pid: p.id }), title: 'Analytics for this project' },
-          h('span', { class: 'co-pn' }, p.name), h('span', {}, money(p.cost)), h('span', {}, pct(p.hit)), h('span', {}, k(p.base)),
-          h('span', { class: 'co-save' }, money(p.save)), h('span', { class: 'co-ph' }, p.habits.find(x => x.save > 0.01)?.label || '—')))));
+          h('span', { class: 'co-pn' }, p.name), h('span', {}, cost(p.cost)), h('span', {}, pct(p.hit)), h('span', {}, k(p.base)),
+          h('span', { class: 'co-save' }, cost(p.save)), h('span', { class: 'co-ph' }, p.habits.find(x => x.save > 0.01)?.label || '—')))));
   }
 
   private sessions(d: Coach) {
@@ -145,9 +180,9 @@ export class CoachPanel {
       h('span', { class: 'co-sp' }, s.project || '—'),
       h('span', { class: 'co-st' }, s.title),
       h('span', { class: 'co-kinds' }, ...kinds.slice(0, 3).map(x => h('i', { class: 'co-k', style: '--k:' + (MARK[x] || '#8c8c8c') }, LABEL[x])), kinds.length > 3 ? h('i', { class: 'co-k more' }, '+' + (kinds.length - 3)) : null),
-      h('span', { class: 'co-num', title: 'Spent (API-equivalent)' }, money(s.cost)),
+      h('span', { class: 'co-num', title: 'Spent (API-equivalent)' }, cost(s.cost)),
       h('span', { class: 'co-num', title: 'Peak context' }, k(s.peak)),
-      h('span', { class: 'co-save co-num', title: 'Estimated saving with the habits below' }, s.save > 0.01 ? '≈' + money(s.save) : ''),
+      h('span', { class: 'co-save co-num', title: 'Estimated saving with the habits below' }, s.save > 0.01 ? '≈' + cost(s.save) : ''),
       h('span', { class: 'co-age' }, ago(s.last)));
     return h('div', { class: 'co-sess', 'data-sid': s.id, 'data-key': 'cs:' + s.id }, row, open ? this.detail(s) : null);
   }
@@ -165,18 +200,18 @@ export class CoachPanel {
       h('div', { class: 'co-facts' },
         h('span', {}, h('b', {}, full.calls), ' API calls'), h('span', {}, h('b', {}, full.tasks), ' prompts'),
         h('span', {}, h('b', {}, pct(full.hit)), ' cache hits'), h('span', {}, 'started at ', h('b', {}, k(full.base))),
-        h('span', {}, 'peak ', h('b', {}, k(full.peak))), full.agents ? h('span', {}, h('b', {}, full.agents), ` subagents (${money(full.agentCost)})`) : null,
+        h('span', {}, 'peak ', h('b', {}, k(full.peak))), full.agents ? h('span', {}, h('b', {}, full.agents), ` subagents (${cost(full.agentCost)})`) : null,
         h('span', {}, 'cache lasts ', h('b', {}, dur(full.ttl))), h('span', {}, h('b', {}, full.model)),
         tracked ? h('a', { class: 'co-go', href: '#/p/' + encodeURIComponent(s.pid) + '/s/' + encodeURIComponent(s.id), onclick: (e: Event) => e.stopPropagation() }, 'Follow in the city →') : null),
       full.curve?.length ? chart(full) : null,
       full.findings.length ? h('div', { class: 'co-finds' }, ...full.findings.map(f => h('div', { class: 'co-find' },
         h('div', { class: 'co-fh' }, h('i', { class: 'co-k', style: '--k:' + (MARK[f.kind] || '#8c8c8c') }, LABEL[f.kind]), h('span', { class: 'co-age' }, ago(f.ts)),
-          f.save > 0.01 ? h('span', { class: 'co-save' }, '≈' + money(f.save)) : null),
+          f.save > 0.01 ? h('span', { class: 'co-save' }, '≈' + cost(f.save)) : null),
         h('p', {}, f.text), h('p', { class: 'co-fix' }, h('b', {}, 'Better: '), f.fix)))) : h('div', { class: 'co-empty' }, 'This session used context and cache well.'));
     return box;
   }
 
-  dispose() { this.stopTick(); }
+  dispose() { this.stopTick(); this.offView(); }
 }
 
 function seg<T>(opts: [string, T][], cur: T, on: (v: T) => void) {

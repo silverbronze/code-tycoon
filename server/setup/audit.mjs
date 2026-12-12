@@ -49,6 +49,7 @@ export async function audit(env = machine()) {
       if (p.files) add('high', 'project', `${p.name} is not in git`, `${where}: ${p.files} files, ${fmtBytes(p.size)}, only on this disk.`, `git init, commit, and push to a private remote`, { project: p.root });
       continue;
     }
+    if (p.unchecked) { add('medium', 'project', `${p.name}: git did not answer`, `${where}: git took too long (the machine was busy), so remotes and unpushed work were not checked.`, 'Check again in a minute', { project: p.root }); continue; }
     // protected: unpushed and uncommitted work sit in backup refs the guard keeps fresh
     const guard = prot.projects[key(p.root)];
     if (guard && p.remotes.length) {

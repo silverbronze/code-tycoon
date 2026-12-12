@@ -3,7 +3,8 @@
 // account and agent, exportable. A sheet on <body> (popups inside the project header draw under
 // the map labels), closed with Esc, × or a click outside.
 import { api, type History, type HistRow, type HistQuery } from './api';
-import { h, money } from './util';
+import { h } from './util';
+import { cost as spend, costTip } from './view';
 
 const UNKNOWN = '(unknown)';
 const AGENT: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI' };
@@ -88,7 +89,7 @@ export function openHistory(pid: string, name: string, onOpenTask?: (id: string)
         body,
         h('div', { class: 'hist-meta' },
           [r.session ? `Session: ${r.session}` : null, r.branch ? `branch ${r.branch}` : null, files].filter(Boolean).join(' · '),
-          r.cost ? h('span', { title: 'API-equivalent cost of this prompt\'s turn' }, (r.session || files ? ' · ' : '') + money(r.cost)) : null,
+          r.cost ? h('span', { title: costTip('this prompt’s turn') }, (r.session || files ? ' · ' : '') + spend(r.cost)) : null,
           onOpenTask && r.source === 'session' ? h('button', { class: 'link', onclick: () => { close(); onOpenTask(r.id); } }, 'Show in the city') : null)));
   }
 

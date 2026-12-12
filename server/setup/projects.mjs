@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { norm, key, isTempPath, OWN_DIR_RE, CLAUDE_PROJECT_DIRS } from '../paths.mjs';
 import { git, pool, treeSize } from './util.mjs';
+import { projectKinds } from '../projectkind.mjs';
 
 // Ignored files a fresh clone rebuilds by itself.
 const REBUILT = /(^|\/)(node_modules|dist|build|out|target|\.next|\.nuxt|\.svelte-kit|\.turbo|\.cache|\.parcel-cache|coverage|\.venv|venv|__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.gradle|\.idea|\.vs|\.vscode|bin|obj|\.claude\/worktrees|\.tox|vendor|Pods|\.dart_tool|\.expo|\.terraform)(\/|$)|\.(pyc|pyo|class|o|obj|tsbuildinfo|log)$|(^|\/)(\.DS_Store|Thumbs\.db)$/i;
@@ -19,10 +20,10 @@ export const syncedBy = root => (SYNCED.exec(root) || [])[1] || null;
 // also works on a machine where the server has never run.
 export async function knownRoots(home) {
   const roots = new Map();
-  const add = (p, name) => { const n = norm(p); if (n && !roots.has(key(n))) roots.set(key(n), { root: n, name: name || path.basename(n) }); };
+  const add = (p, name, row) => { const n = norm(p); if (n && !roots.has(key(n))) roots.set(key(n), { root: n, name: name || path.basename(n), tracked: !!row?.tracked, prompts: row?.prompts || 0 }); };
   try {
     const { db } = await import('../db.mjs');
-    for (const p of db.prepare('SELECT root, name FROM projects ORDER BY last_ts DESC').all()) if (p.root) add(p.root, p.name);
+    for (const p of db.prepare('SELECT root, name, tracked, prompts FROM projects ORDER BY last_ts DESC').all()) if (p.root) add(p.root, p.name, p);
   } catch {}
   const dirs = [];
   for (const base of CLAUDE_PROJECT_DIRS) {
@@ -34,7 +35,9 @@ export async function knownRoots(home) {
   }
   const h = key(home);
   const testHome = isTempPath(home); // a scratch home under Temp (tests): its own folders count
-  return [...roots.values()].filter(r => {
+  // only real projects (projectkind.mjs): scripted runs, nested folders and empty demo folders are not backed up
+  const kinds = projectKinds([...roots.values()]);
+  return [...roots.values()].filter(r => kinds.get(key(r.root))?.kind !== 'folder' || testHome).filter(r => {
     const k = key(r.root);
     return k !== h && k.length > 3 && (!isTempPath(r.root) || (testHome && k.startsWith(h + '/'))) && !OWN_DIR_RE.test(r.root + '/') && !/\/\.claude(\/|$)/i.test(r.root) && fs.existsSync(r.root);
   });
@@ -102,6 +105,8 @@ async function gitProject(p) {
   const localOnly = ignoredFiles(cwd, ignored.out);
   return {
     name: p.name, root: cwd, git: true,
+    // git did not answer in time (a busy machine): nothing below can be trusted, so no finding is made from it
+    unchecked: !remotes.ok || !count.ok || !ahead.ok,
     remote: origin?.url || null, remotes: remoteList,
     branch: branch.ok ? branch.out : null, head: head.ok ? head.out : null, commits,
     unpushed: remoteList.length ? Number(ahead.out) || 0 : commits,

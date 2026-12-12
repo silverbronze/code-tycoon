@@ -4,7 +4,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { db } from './db.mjs';
+import { db, kvGet, kvSet } from './db.mjs';
+import { planUsage, planUsageNow } from './planshare.mjs';
 import { PORT, TRANSCRIPT_DIRS, transcriptSlug, rel } from './paths.mjs';
 import { CODEX_DIR, isCodexFile, codexCwd, codexSlug } from './codex.mjs';
 import { GEMINI_DIR, isGeminiFile, geminiCwd, geminiSlug } from './gemini.mjs';
@@ -98,7 +99,7 @@ const clients = new Set();
 // Pages without a map (the overview, both phone views) subscribe `quiet`: they get what changes
 // a list (sessions, alerts, the board, git sync) but not the stream of map events (one message
 // per tool call in every project), which on a phone through the relay was most of the traffic.
-const QUIET_OK = new Set(['session', 'alert', 'alert-resolved', 'alerts-dismissed', 'board', 'board-removed', 'ship', 'indexed', 'sync', 'replies', 'perms']);
+const QUIET_OK = new Set(['session', 'alert', 'alert-resolved', 'alerts-dismissed', 'board', 'board-removed', 'ship', 'indexed', 'sync', 'replies', 'perms', 'prefs']);
 function broadcast(msg, pid) {
   const s = JSON.stringify(msg);
   for (const c of clients) if (c.readyState === 1 && (!pid || !c.pid || c.pid === pid) && (!c.quiet || QUIET_OK.has(msg.type))) c.send(s);
@@ -407,7 +408,7 @@ const server = http.createServer(async (req, res) => {
         // ?lite=1 (the phone's home): no sparklines, they are desktop reading
         const rows = listProjects(all).map(p => projectRow(p, open, u.searchParams.get('lite') !== '1'));
         const names = new Map(db.prepare('SELECT id, name FROM projects').all().map(r => [r.id, r.name]));
-        return send(res, 200, { projects: rows, summarizer: summarizerStatus(),
+        return send(res, 200, { projects: rows, summarizer: summarizerStatus(), plan: planUsage(),
           sessions: open.map(s => ({ ...s, project: names.get(s.pid) || null, tracked: trackedSet().has(s.pid) })) }, req);
       }
       // the same top-line numbers on every page, plus how hard the machine is working
@@ -501,6 +502,19 @@ const server = http.createServer(async (req, res) => {
       }
       // the task board (server/board.mjs): GET the tasks, POST a new one, POST /<id>/<action>
       if (parts[1] === 'version') return send(res, 200, VERSION, req);
+      // share of the plan's weekly limit per project, and percent per API-equivalent dollar (planshare.mjs)
+      if (parts[1] === 'plan') return send(res, 200, await planUsageNow() || { mode: 'unknown' }, req);
+      // what the overview shows (Customize): kept on the server so every device sees the same page
+      if (parts[1] === 'prefs') {
+        if (req.method === 'POST') {
+          const b = JSON.parse(await readBody(req) || '{}');
+          if (!b || typeof b !== 'object' || Array.isArray(b) || JSON.stringify(b).length > 4000) return send(res, 400, { error: 'bad prefs' }, req);
+          kvSet('view-prefs', b);
+          broadcast({ type: 'prefs', prefs: b });
+          return send(res, 200, b, req);
+        }
+        return send(res, 200, kvGet('view-prefs') || {}, req);
+      }
       // the last reply of each of your sessions' finished turns: GET the list, POST .../<sid>/ok|merge|follow, POST /ok-all
       // Claude's permission requests waiting for an answer (perms.mjs): GET the list, POST /<id> {answer}
       if (parts[1] === 'perms') {

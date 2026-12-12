@@ -46,8 +46,8 @@ export class SetupAuditPanel {
     const gh = p.github;
     const login = p.login;
     return h('div', { class: 'sa-protect' },
-      h('b', {}, `Protect ${flagged.length} of these with one click`),
-      h('p', { class: 'sa-sub' }, 'New private repos for projects with no remote, a first commit (data, media and .env left out) for folders not in git, and hidden backup refs for unpushed work. Your branches are never pushed over. Code Tycoon keeps them pushed afterwards.'),
+      h('b', { title: 'New private repos for projects with no remote, a first commit (data, media and .env left out) for folders not in git, and hidden backup refs for unpushed work. Your branches are never pushed over. Code Tycoon keeps them pushed afterwards.' },
+        `Back up ${flagged.length} project${flagged.length === 1 ? '' : 's'} to private repos, and keep them pushed`),
       p.ready?.ok ? h('div', { class: 'sa-acts' }, h('button', { class: 'chip go', onclick: () => run() }, `Protect now → ${p.ready.label}`)) :
         h('div', { class: 'sa-acts' },
           gh.login ? h('button', { class: 'chip go', onclick: () => run('github') }, `Protect to GitHub (${gh.login})`)
@@ -76,34 +76,49 @@ export class SetupAuditPanel {
     this.el.replaceChildren();
     put(this.el,
       h('div', { class: 'ov-h2row' },
-        h('h2', { class: 'ov-h' }, 'Setup backup'),
+        h('h2', { class: 'ov-h' }, 'Backup'),
         h('button', { class: 'chip mini', disabled: this.running, onclick: () => { this.running = true; this.render(); this.load(true); } },
           this.running ? 'Checking… (about 30 s)' : 'Check again')),
       this.error ? h('p', { class: 'sa-err' }, 'The audit failed: ', this.error) : null,
       !d ? h('p', { class: 'sa-sub' }, this.running ? 'Looking through your Claude Code, Codex and Gemini setup and every project folder…' : '') : this.body(d));
   }
 
+  // One sentence and the one button by default; the findings, grouped by what is wrong (one line
+  // for "4 projects not in git", not four rows), only when asked for.
   private body(d: SetupAudit) {
     const urgent = d.items.filter(i => i.level === 'critical' || i.level === 'high');
-    const rest = d.items.filter(i => !urgent.includes(i));
-    const counts = (['critical', 'high', 'medium'] as const).filter(k => d.counts[k]).map(k => `${d.counts[k]} ${k}`);
+    const atRisk = new Set(urgent.filter(i => i.kind === 'project').map(nameOf));
+    const critical = d.items.filter(i => i.level === 'critical');
+    const groups = groupItems(d.items);
     return h('div', { class: 'sa-box' },
       h('div', { class: 'sa-head' },
         h('div', {},
-          h('b', {}, urgent.length ? 'If this disk died today, you would lose:' : 'Nothing urgent would be lost.'),
+          h('b', {}, atRisk.size ? `${atRisk.size} of ${d.projects.length} projects have work that exists only on this disk.`
+            : urgent.length ? 'Some of your setup exists only on this disk.' : 'Nothing urgent would be lost if this disk died.'),
+          critical.length ? h('p', { class: 'sa-crit' }, 'Most urgent: ', critical.map(i => i.title).join(' · ')) : null,
           h('p', { class: 'sa-sub' },
-            `${d.setup.files} setup files (${bytes(d.setup.bytes)}), ${d.setup.secrets.values} secrets in config, ${d.projects.length} projects. `,
-            d.last ? `Last snapshot ${ago(d.last.at)} to ${d.last.target}.` : 'No snapshot yet.',
-            ` Checked ${ago(d.at)}.`)),
-        counts.length ? h('div', { class: 'sa-counts' }, counts.join(' · ')) : null),
-      h('div', { class: 'sa-list' }, ...urgent.map(i => this.row(i))),
+            d.last ? `Last setup snapshot ${ago(d.last.at)}.` : 'No setup snapshot yet.', ` Checked ${ago(d.at)}.`))),
       this.protectBox(d),
-      rest.length ? h('button', { class: 'sa-more', onclick: () => { this.open = !this.open; this.render(); } },
-        this.open ? 'Show less' : `${rest.length} more (uncommitted work, ignored data, what restore needs)`) : null,
-      this.open ? h('div', { class: 'sa-list' }, ...rest.map(i => this.row(i))) : null,
-      h('p', { class: 'sa-cmd' }, 'Save settings, MCP servers, memory, skills and an encrypted vault of your secrets from a terminal: ',
+      d.items.length ? h('button', { class: 'sa-more', 'aria-expanded': String(this.open), onclick: () => { this.open = !this.open; this.render(); } },
+        this.open ? 'Hide details' : `Show what and why (${d.items.length} finding${d.items.length === 1 ? '' : 's'})`) : null,
+      this.open ? h('div', { class: 'sa-groups' }, ...groups.map(g => this.group(g))) : null,
+      this.open ? h('p', { class: 'sa-cmd' },
+        `Your AI setup: ${d.setup.files} files (${bytes(d.setup.bytes)}) and ${d.setup.secrets.values} secrets in config. Save settings, MCP servers, memory, skills and an encrypted vault of your secrets from a terminal: `,
         h('code', {}, 'npx code-tycoon snapshot <folder or private git url>'), ' · rebuild it on another machine: ',
-        h('code', {}, 'npx code-tycoon restore <same>')));
+        h('code', {}, 'npx code-tycoon restore <same>')) : null);
+  }
+
+  private openGroups = new Set<string>();
+  private group(g: Group) {
+    const on = this.openGroups.has(g.key);
+    const names = g.items.map(nameOf);
+    return h('div', { class: 'sa-group ' + g.level },
+      h('button', { class: 'sa-gh', 'aria-expanded': String(on), onclick: () => { on ? this.openGroups.delete(g.key) : this.openGroups.add(g.key); this.render(); } },
+        h('span', { class: 'sa-lvl' }, LEVELS[g.level]),
+        h('span', { class: 'sa-gl' }, h('b', {}, g.label, g.items.length > 1 ? ` (${g.items.length})` : ''),
+          h('span', { class: 'sa-detail' }, g.single ? g.items[0].detail || '' : names.slice(0, 6).join(', ') + (names.length > 6 ? ` and ${names.length - 6} more` : ''))),
+        h('i', {}, on ? '▾' : '▸')),
+      on ? h('div', { class: 'sa-list' }, g.fix ? h('div', { class: 'sa-gfix' }, 'Fix: ', ...fix(g.fix)) : null, ...g.items.map(i => this.row(i))) : null);
   }
 
   private row(i: AuditItem) {
@@ -116,6 +131,34 @@ export class SetupAuditPanel {
   }
 
   dispose() { clearTimeout(this.timer); clearTimeout(this.ptimer); }
+}
+
+// The project a finding is about: "Kisya has no remote", "Auctions: 2 secret files git ignores"
+const nameOf = (i: AuditItem) => (/^(.*?)(?=:| has | is )/.exec(i.title)?.[1] || i.title).trim();
+
+type Group = { key: string; label: string; level: AuditItem['level']; fix: string | null; items: AuditItem[]; single: boolean };
+const KINDS: [RegExp, string, string | null][] = [
+  [/ has no remote$/, 'No remote: every commit is only on this disk', 'create a private repo and `git push -u origin --all`'],
+  [/ is not in git$/, 'Not in git', 'git init, commit, and push to a private remote'],
+  [/: \d+ unpushed commits?$/, 'Commits not pushed', '`git push`'],
+  [/secret files? git ignores$/, 'Secret files git ignores', 'a setup snapshot keeps them in its encrypted vault'],
+  [/uncommitted changes?$/, 'Uncommitted changes', 'commit and push'],
+  [/unpushed work backed up by Code Tycoon$/, 'Unpushed work Code Tycoon already backs up', null],
+  [/of ignored data$/, 'Ignored data (not in git)', null],
+  [/ is synced by /, 'Kept by a cloud-synced folder', null],
+];
+const RANK: AuditItem['level'][] = ['critical', 'high', 'medium', 'low', 'info'];
+function groupItems(items: AuditItem[]): Group[] {
+  const out = new Map<string, Group>();
+  for (const i of items) {
+    const k = i.kind === 'project' ? KINDS.find(([re]) => re.test(i.title)) : undefined;
+    const key = k ? k[1] : 'one:' + i.title;
+    const g = out.get(key) || { key, label: k ? k[1] : i.title, level: i.level, fix: k ? k[2] : i.fix, items: [], single: !k };
+    g.items.push(i);
+    if (RANK.indexOf(i.level) < RANK.indexOf(g.level)) g.level = i.level;
+    out.set(key, g);
+  }
+  return [...out.values()].sort((a, b) => RANK.indexOf(a.level) - RANK.indexOf(b.level) || b.items.length - a.items.length);
 }
 
 // `code` spans in a fix line

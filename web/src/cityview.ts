@@ -13,7 +13,8 @@ import { DomainMap } from './domain';
 import { applyLayout, hasLayout, resetLayout } from './city/layout';
 import { Pulse } from './pulse';
 import { HealthChip } from './health';
-import { h, put, morph, heldBy, ago, dur, clock, shortTime, bytes, tail, money } from './util';
+import { h, put, morph, heldBy, ago, dur, clock, shortTime, bytes, tail } from './util';
+import { cost as spend, costLabel, costTip } from './view';
 import { settingsButton } from './settings';
 import { openHistory } from './history';
 
@@ -273,7 +274,7 @@ export class CityView {
         h('span', { class: 'chip wide' }, h('b', {}, c.externals.filter(x => x.type !== 'local').length), ' outside systems'),
         h('span', { class: 'chip wide' }, h('b', {}, c.files.length), ' files'),
         c.project.isGit ? h('span', { class: 'chip wide' }, h('b', {}, c.commits.length), ' commits') : null,
-        totalCost ? h('span', { class: 'chip', title: 'All sessions at API list prices. A subscription is not billed per token; this shows relative spend.' }, h('b', {}, money(totalCost)), ' API-equiv.') : null),
+        totalCost ? h('span', { class: 'chip', title: costTip('all sessions in this project') }, h('b', {}, spend(totalCost)), ' ', costLabel()) : null),
       h('div', { class: 'spacer' }),
       h('span', { class: 'vc-slot' }), // the voice mic docks here (voice.ts)
       settingsButton(),
@@ -742,7 +743,7 @@ export class CityView {
     morph(e,
       h('div', { class: 'sect' }, h('h3', {}, 'This week vs last week'),
         h('div', { class: 'kpis' },
-          kpi('Cost per landed task', w.perLanded == null ? '–' : money(w.perLanded), w.perLanded, p.perLanded, 'down', 'API-equivalent spend divided by tasks whose edits reached a commit'),
+          kpi('Cost per landed task', w.perLanded == null ? '–' : spend(w.perLanded), w.perLanded, p.perLanded, 'down', costTip('per task whose edits reached a commit')),
           kpi('Tasks landed', `${w.landed} of ${w.writing}`, w.writing ? w.landed / w.writing : null, p.writing ? p.landed / p.writing : null, 'up', 'Tasks that wrote files and whose edits reached a commit'),
           kpi('Rework', pct(w.rework), w.rework, p.rework, 'down', 'Share of file edits that another task rewrote within 3 days'),
           kpi('Abandoned', String(w.abandoned), w.abandoned, p.abandoned, 'down', 'Tasks that wrote files that never reached a commit (after 6 hours)'),
@@ -777,7 +778,7 @@ export class CityView {
       const ti = this.taskIndex.get(x.id);
       return h('div', { class: 'pex ' + cls + (ti != null ? ' link' : ''), 'data-key': 'px:' + x.id, onclick: ti != null ? () => this.openTask(this.data.tasks[ti]) : null },
         h('div', { class: 'ptext' }, '“' + x.prompt + (x.prompt.length >= 220 ? '…' : '') + '”'),
-        h('div', { class: 'dim' }, (x.why ? x.why + ' · ' : 'landed · ') + money(x.cost)));
+        h('div', { class: 'dim' }, (x.why ? x.why + ' · ' : 'landed · ') + spend(x.cost)));
     };
     const notes: string[] = [];
     if (Math.abs(s.goodWords - s.badWords) >= 5) notes.push(`Prompts that landed cheaply had a median of ${s.goodWords} words; the ones that did not, ${s.badWords}.`);
@@ -1207,7 +1208,7 @@ export class CityView {
         meta?.entry?.includes('@') ? h('span', { class: 'via', title: 'Running on ' + meta.entry.split('@').pop() + ', sent here by its uplink' }, meta.entry.split('@').pop()) : null,
         h('span', { class: 'since' }, L ? dur(Date.now() - L.since) : 'last action ' + dur(this.t - s.lastTs) + ' before'),
         L && L.agents.length ? h('span', { class: 'agents' }, `+${L.agents.length} subagent${L.agents.length > 1 ? 's' : ''}`) : null,
-        meta?.cost ? h('span', { class: 'cost', title: 'API-equivalent cost of this session so far' }, money(meta.cost)) : null,
+        meta?.cost ? h('span', { class: 'cost', title: costTip('this session so far') }, spend(meta.cost)) : null,
         L && !L.hooks ? h('span', { class: 'nohooks', title: 'State inferred from the transcript; hooks give instant updates' }, 'transcript') : null),
       actionText ? h('div', { class: 'action' + (L?.needs ? ' needs' : '') }, actionText) : null,
       promptText ? h('div', { class: 'prompt' }, promptText) : null,
@@ -1246,7 +1247,7 @@ export class CityView {
         h('i', {}), CHECK_NAME[k], c.ok ? '' : c.fails > 1 ? ` failing ×${c.fails}` : ' failing'));
     }
     if (H.loop) bits.push(h('span', { class: 'hc warn', title: H.loop.path }, `↻ ${tail(H.loop.path, 1)} ×${H.loop.n} in ${H.loop.mins}m`));
-    if (H.median > 0 && H.ratio >= 2) bits.push(h('span', { class: 'hc ' + (H.ratio >= 4 ? 'bad' : 'warn'), title: `This task: ${money(H.cost)}. Your usual task: ${money(H.median)}` }, `${money(H.cost)} · ${H.ratio.toFixed(H.ratio < 10 ? 1 : 0)}× usual`));
+    if (H.median > 0 && H.ratio >= 2) bits.push(h('span', { class: 'hc ' + (H.ratio >= 4 ? 'bad' : 'warn'), title: `This task: ${spend(H.cost)}. Your usual task: ${spend(H.median)}` }, `${spend(H.cost)} · ${H.ratio.toFixed(H.ratio < 10 ? 1 : 0)}× usual`));
     return bits.length ? h('div', { class: 'shealth' }, ...bits) : null;
   }
 
@@ -1336,7 +1337,7 @@ export class CityView {
       L?.health ? this.healthLine(L.health) : null,
       h('div', { class: 'counts' }, w ? h('span', { class: 'w' }, `✎ ${w}`) : null, r ? h('span', { class: 'r' }, `◉ ${r}`) : null,
         c ? h('span', { class: 'c' }, `⌘ ${c}`) : null, x ? h('span', { class: 'x' }, `⇡ ${x}`) : null, a ? h('span', { class: 'a' }, `⧉ ${a}`) : null,
-        t.cost ? h('span', { class: 'm', title: 'API-equivalent cost' }, money(t.cost)) : null,
+        t.cost ? h('span', { class: 'm', title: costTip('this task') }, spend(t.cost)) : null,
         ...this.taskBadges(t.id)));
   }
 
@@ -1409,7 +1410,7 @@ export class CityView {
         h('div', { class: 'kicker' }, h('span', { class: 'dot' }), this.data.sessions[si]?.title || 'Session', ' · ', clock(d.ts)),
         h('h2', {}, d.title || 'Untitled task'),
         h('div', { class: 'sub' }, `${dur((d.end || d.ts) - d.ts)} · ${d.events.length} actions`,
-          d.cost ? ` · ${money(d.cost)} API-equiv. (${fmtTokens(d.tokens.in)} in, ${fmtTokens(d.tokens.out)} out)` : ''),
+          d.cost ? ` · ${spend(d.cost)} ${costLabel()} (${fmtTokens(d.tokens.in)} in, ${fmtTokens(d.tokens.out)} out)` : ''),
         h('div', { class: 'btns' },
           h('button', { class: 'chip', onclick: () => { this.setMode('replay'); this.seek(d.ts - 5e3); this.tl.zoomTo(d.ts, d.end || d.ts); this.speed = Math.max(10, Math.min(300, Math.round(((d.end || d.ts) - d.ts) / 20e3))); (this.els.speed as HTMLSelectElement).value = String(SPEEDS.reduce((a, b) => Math.abs(b - this.speed) < Math.abs(a - this.speed) ? b : a)); this.speed = Number((this.els.speed as HTMLSelectElement).value); this.play(true); } }, '▶ Replay task'),
           h('button', { class: 'chip', onclick: () => this.focusOn(t.s) }, 'Follow session'))),
@@ -1473,7 +1474,7 @@ export class CityView {
     morph(e,
       h('div', { class: 'dg-nav', 'data-key': 'dg-nav' }, h('button', { class: 'chip icon', onclick: () => go(-1) }, '‹'), h('b', {}, label),
         h('button', { class: 'chip icon', disabled: d.from >= today, onclick: () => go(1) }, '›')),
-      h('div', { class: 'stats' }, stat('Tasks', d.tasks.length), stat('Sessions', d.sessions.length), stat('Commits', d.commits.length), stat('API-equiv.', money(d.cost))),
+      h('div', { class: 'stats' }, stat('Tasks', d.tasks.length), stat('Sessions', d.sessions.length), stat('Commits', d.commits.length), stat(costLabel() === 'of week' ? 'Of week' : 'API-equiv.', spend(d.cost))),
       this.dayHealth(d.from),
       h('div', { class: 'sect' }, h('h3', {}, 'Recap'),
         d.summary ? h('div', { class: 'ptext recap' }, d.summary)
@@ -1652,7 +1653,7 @@ export class CityView {
         h('div', { class: 'opt-act' }, j.undo ? h('button', { class: 'chip', onclick: () => step('undo') }, '↶ Undo') : null, survey('Survey again'))]
       : [h('div', { class: 'dirty' }, h('b', {}, 'Failed'), ' · ' + (j.error || 'unknown error')), j.plan ? plan() : h('div', { class: 'opt-act' }, survey('Try again'))];
     o.box.innerHTML = '';
-    put(o.box, h('h3', {}, 'Optimize', h('span', { class: 'n' }, ` · ${model}${j?.cost ? ' · ' + money(j.cost) : ''}`)),
+    put(o.box, h('h3', {}, 'Optimize', h('span', { class: 'n' }, ` · ${model}${j?.cost ? ' · ' + spend(j.cost) : ''}`)),
       j?.plan?.summary && j.state !== 'undone' ? h('div', { class: 'sub' }, j.plan.summary) : null,
       j?.state === 'planned' ? plan() : body,
       o.err ? h('div', { class: 'dirty' }, o.err) : null);
@@ -1765,7 +1766,7 @@ export class CityView {
     if (!info) { tip.style.opacity = '0'; return; }
     const s = this.data.sessions[info.session];
     const t = info.task != null ? this.data.tasks[info.task] : null;
-    tip.innerHTML = `<b style="color:${this.colorStr[info.session]}">${esc(s.title)}</b><span>${shortTime(s.first)} → ${shortTime(s.last)} · ${s.prompts} prompts${s.cost ? ' · ' + money(s.cost) : ''}</span>${t ? `<span class="tt">${esc(t.title || t.prompt.slice(0, 100))}</span>` : ''}<span class="hint">double-click to follow</span>`;
+    tip.innerHTML = `<b style="color:${this.colorStr[info.session]}">${esc(s.title)}</b><span>${shortTime(s.first)} → ${shortTime(s.last)} · ${s.prompts} prompts${s.cost ? ' · ' + spend(s.cost) : ''}</span>${t ? `<span class="tt">${esc(t.title || t.prompt.slice(0, 100))}</span>` : ''}<span class="hint">double-click to follow</span>`;
     tip.style.opacity = '1';
     tip.style.transform = `translate(${Math.min(x + 14, innerWidth - 300)}px, ${y - 90}px)`;
   }

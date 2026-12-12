@@ -3,11 +3,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, tx, kvGet, kvSet } from './db.mjs';
-import { TRANSCRIPT_DIRS, SUMMARIZER_CWD, slugFor, norm, projectId, baseName, isTempPath } from './paths.mjs';
+import { TRANSCRIPT_DIRS, SUMMARIZER_CWD, slugFor, norm, key, projectId, baseName, isTempPath } from './paths.mjs';
 import { quickSkip, parseRecord, redact, toolResults, resultText, clipResult, checkKind } from './transcript.mjs';
 import { isCodexFile, codexFiles, codexCwd, codexSlug, codexSessionId, codexQuickSkip, parseCodexRecord } from './codex.mjs';
 import { isGeminiFile, geminiFiles, geminiCwd, geminiSlug, geminiIds, geminiQuickSkip, parseGeminiRecord } from './gemini.mjs';
 import { costOf } from './prices.mjs';
+import { projectKinds } from './projectkind.mjs';
 
 const SUMMARIZER_SLUG = slugFor(SUMMARIZER_CWD).toLowerCase();
 
@@ -461,5 +462,9 @@ export function refreshProjectAgg(pid) { st.projAgg.run({ pid }); }
 // Projects worth showing on the overview: real human prompts, not temp dirs.
 export function listProjects(showAll = false) {
   const rows = db.prepare('SELECT * FROM projects ORDER BY last_ts DESC NULLS LAST, bytes DESC').all();
-  return showAll ? rows : rows.filter(r => !isTempPath(r.root) && (r.tracked || r.prompts > 0 || !r.indexed_bytes));
+  const list = showAll ? rows : rows.filter(r => !isTempPath(r.root) && (r.tracked || r.prompts > 0 || !r.indexed_bytes));
+  // project or only a folder some session ran in (projectkind.mjs), with the reason
+  const kinds = projectKinds(list);
+  for (const r of list) Object.assign(r, kinds.get(key(r.root)) || { kind: 'folder', why: 'No folder recorded' });
+  return list;
 }
