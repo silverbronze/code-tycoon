@@ -112,6 +112,12 @@ button{font:inherit;cursor:pointer;color:inherit}
 .lead{font-size:1.125rem;line-height:1.6;color:var(--text-2);max-width:62ch}
 .lead--center{text-align:center;margin:0 auto;max-width:58ch}
 .card{display:flex;flex-direction:column;gap:12px;padding:28px;background:var(--card);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-card)}
+.vs-list{list-style:none;margin:40px 0 0;padding:0;display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr))}
+.vs-list .card{height:100%;gap:8px;padding:22px;color:inherit;text-decoration:none;transition:border-color .15s}
+.vs-list .card:hover{border-color:var(--gold)}
+.vs-list b{font-family:var(--font-h);font-size:1.0625rem;font-weight:600;line-height:1.3}
+.vs-list span{font-size:.875rem;line-height:1.55;color:var(--text-2)}
+.vs-all{display:block;margin-top:20px;text-align:center;font-size:.9375rem}
 
 /* pill CTA */
 .start{display:inline-flex;align-items:center;gap:24px;min-height:56px;padding:0 8px 0 24px;border-radius:var(--r-full);border:1px solid rgba(24,24,27,.08);background:linear-gradient(180deg,#fff,#f4f4f5);box-shadow:var(--shadow-lg),inset 0 1px #fff;color:var(--text);font-weight:600;text-decoration:none;transition:box-shadow .2s ease}
@@ -964,6 +970,19 @@ button{font:inherit;cursor:pointer;color:inherit}
   </div>
 </section>
 
+<!-- COMPARE: links to the /vs/ pages (built in the private GTMchik repo, served from the website, not this repo) -->
+<section class="section" id="compare">
+  <h2 class="h2 h2--center">Code Tycoon compared</h2>
+  <p class="lead lead--center">Honest side-by-side pages: what each tool does, what it costs, and when the other one is the better pick.</p>
+  <ul class="vs-list">
+    <li><a class="card" href="/vs/code-tycoon-vs-claude-code-remote-control"><b>Code Tycoon vs Claude Code Remote Control</b><span>Anthropic's built-in window into one session, or every session, its cost and a server that stays on.</span></a></li>
+    <li><a class="card" href="/vs/code-tycoon-vs-happy"><b>Code Tycoon vs Happy</b><span>A free phone and desktop app for your sessions, or a dashboard with costs and a map of your code.</span></a></li>
+    <li><a class="card" href="/vs/code-tycoon-vs-claude-squad"><b>Code Tycoon vs Claude Squad</b><span>A terminal app with a worktree per agent, or a browser view of every session from any device.</span></a></li>
+    <li><a class="card" href="/vs/code-tycoon-vs-vibe-kanban"><b>Code Tycoon vs Vibe Kanban</b><span>A kanban board with diff review on one PC, or a watch over all your agents, anywhere.</span></a></li>
+  </ul>
+  <a class="vs-all" href="/vs/">All comparisons</a>
+</section>
+
 <!-- CLOSING -->
 <section class="section closing">
   <img class="closing__mark" src="mark.svg" alt="" width="64" height="105">
@@ -984,6 +1003,7 @@ button{font:inherit;cursor:pointer;color:inherit}
       <a href="https://github.com/silverbronze/code-tycoon/blob/main/LICENSE" rel="noopener">License (AGPL-3.0)</a>
       <a href="https://github.com/silverbronze/code-tycoon/issues" rel="noopener">Report an issue</a>
       <a href="/blog/">Blog</a>
+      <a href="/vs/">Compare</a>
       <a href="/privacy">Privacy</a>
       <a href="/terms">Terms</a>
     </nav>
