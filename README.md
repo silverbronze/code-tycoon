@@ -261,7 +261,8 @@ The hook installer works on every Claude Code config folder it finds, and also s
 
 ## Checks
 
-- `npx tsc --noEmit -p .`: type check (Vite's build does not)
+- `npm run gate`: syntax check of the server, type check (Vite's build does not), unit, regression and server smoke tests. Shipping, `npm publish` and CI all require it to pass
+- `npm test [-- <name>]`: the tests alone (`test/`, Node's built-in runner, in a throwaway home)
 - `PID=<project path> node scripts/probe.mjs probe-out [--full-replay]`: screenshots at 1280 and 1920, fps, console errors, full-history replay (needs Chrome installed)
 - `node scripts/live-test.mjs <git repo>`: two real sessions edit one file; expects the collision alert
 

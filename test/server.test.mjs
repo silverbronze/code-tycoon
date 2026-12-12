@@ -1,0 +1,59 @@
+// Smoke test: the real server starts in an empty home, answers its API, and guards /hook.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { HOME, REPO } from './helpers.mjs';
+
+let proc, base, log = '';
+const freePort = () => new Promise(res => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
+
+before(async () => {
+  const port = await freePort();
+  base = `http://127.0.0.1:${port}`;
+  const cwd = path.join(HOME, 'server-cwd'); // the PowerShell sampler drops a cache folder into the cwd
+  fs.mkdirSync(cwd, { recursive: true });
+  proc = spawn(process.execPath, ['--no-warnings', path.join(REPO, 'server', 'index.mjs')], {
+    cwd, env: { ...process.env, CODETYCOON_PORT: String(port), CODETYCOON_DB: path.join(HOME, `server-${port}.db`) }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  proc.stdout.on('data', d => { log += d; });
+  proc.stderr.on('data', d => { log += d; });
+  const until = Date.now() + 45e3;
+  while (Date.now() < until) {
+    if (proc.exitCode != null) break;
+    try { if ((await fetch(base + '/api/version')).ok) return; } catch {}
+    await new Promise(r => setTimeout(r, 250));
+  }
+  throw new Error('server did not start:\n' + log.slice(-3000));
+});
+
+after(() => { try { proc?.kill(); } catch {} });
+
+test('/api/version names the running commit', async () => {
+  const v = await (await fetch(base + '/api/version')).json();
+  assert.ok(Number.isFinite(v.started));
+  assert.ok('sha' in v);
+});
+
+test('/api/projects answers with a list in an empty home', async () => {
+  const r = await fetch(base + '/api/projects');
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.ok(Array.isArray(j) || Array.isArray(j?.projects), JSON.stringify(j).slice(0, 200));
+});
+
+// regression: hook posts must carry the token, or anyone on the machine could feed fake sessions
+test('/hook refuses posts without the token', async () => {
+  const r = await fetch(base + '/hook', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(r.status, 403);
+});
+
+test('ship recipe API refuses non-JSON bodies', async () => {
+  const r = await fetch(base + '/api/board/ship/x', { method: 'POST', body: 'a=b', headers: { 'content-type': 'application/x-www-form-urlencoded' } });
+  assert.equal(r.status, 415);
+});
+
+test('the server logged no crash while starting', () => {
+  assert.doesNotMatch(log, /TypeError|ReferenceError|SyntaxError|Unhandled/);
+});

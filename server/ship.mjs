@@ -77,8 +77,9 @@ export function setShip(pid, b = {}) {
 
 // Code Tycoon itself: type-check, build the UI, restart the server when server code changed
 // (static files are read per request, so a UI change needs no restart), re-copy the hook
-const SELF_RECIPE = {
-  check: [{ run: 'npx tsc --noEmit -p .', when: null }],
+// The gate (npm run gate: syntax, types, unit and regression tests, see scripts/gate.mjs) must pass first.
+export const SELF_RECIPE = {
+  check: [{ run: 'npm run gate', when: null }],
   ship: [{ run: 'npm run build', when: '^(web/|vite\\.config|index\\.html|package)' },
     { run: 'npm run hooks:install', when: '^server/(hook|hooks-install)\\.mjs$' },
     { run: '@restart', when: '^server/' }],

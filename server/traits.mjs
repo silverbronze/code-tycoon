@@ -33,7 +33,8 @@ export function fileRoute(p) {
 const METHOD = '(get|post|put|patch|delete)';
 export function endpoints(txt, p) {
   const out = [];
-  for (const m of txt.matchAll(new RegExp(`\\b(?:app|router|api|server|fastify)\\.${METHOD}\\(\\s*['"\`]([^'"\`]+)`, 'g'))) out.push(m[1].toUpperCase() + ' ' + m[2]);
+  // (?<!@): a Python decorator (@app.get) is read by the next line, not counted twice
+  for (const m of txt.matchAll(new RegExp(`(?<!@)\\b(?:app|router|api|server|fastify)\\.${METHOD}\\(\\s*['"\`]([^'"\`]+)`, 'g'))) out.push(m[1].toUpperCase() + ' ' + m[2]);
   for (const m of txt.matchAll(new RegExp(`@(?:app|router|bp|api)\\.${METHOD}\\(\\s*['"]([^'"]+)`, 'g'))) out.push(m[1].toUpperCase() + ' ' + m[2]);
   if (/(^|\/)route\.(t|j)s$/.test(p)) { const r = fileRoute(p); if (r) for (const m of txt.matchAll(/export\s+(?:async\s+)?(?:function|const)\s+(GET|POST|PUT|PATCH|DELETE)\b/g)) out.push(m[1] + ' ' + r); }
   if (/(^|\/)pages\/api\//.test(p)) { const r = fileRoute(p); if (r) out.push('ANY ' + r); }

@@ -7,6 +7,11 @@ Data: `~/.codetycoon/codetycoon.db`. Hook script: `~/.codetycoon/hook.mjs` (copi
 - `npm run dev` — API on :4400 + Vite on :5173 · `npm run build && npm start` — everything on :4400
 - `PID=<tracked project id, its folder path, lowercase with forward slashes> node scripts/probe.mjs probe-out` — screenshots + fps + console errors (uses installed Chrome; exits without `PID`)
 - `node scripts/live-test.mjs <demo repo>` — two real sessions edit one file, expects a collision alert
+- `npm run gate` — syntax + types + tests; must pass before any build, restart, publish or ship (the board's recipe and `prepublishOnly` run it, CI too) · `npm test [-- name]` — tests only
+
+## Test-driven changes
+
+Fix a bug by first adding a test in `test/` that fails on it (mark it `// regression: <what broke>`), then the fix; a new feature comes with its tests. Tests use `node:test`, no framework, and always run through `scripts/test.mjs`: a throwaway home, a DB per process, a clean gitconfig, so they never touch `~/.codetycoon`, `~/.claude` or real projects. Git behaviour is tested on fixture repos (`repo()`/`commit()` in `test/helpers.mjs`), server routes in `test/server.test.mjs` (a real server on a free port). Pure `web/src` modules import straight from `.ts`.
 
 Renamed from Visualizer on 2026-11-16: settings are `CODETYCOON_*`, data `~/.codetycoon`, hook header `x-codetycoon-token`, launcher `CodeTycoon.vbs`. Old names still work only as fallbacks (`server/env.mjs`, `dataDir()` in paths.mjs, `dbFile()` in db.mjs, `OWN_DIR_RE`); write new code with the new names. The repo folder and project id are still `.../Visualizer`.
 
@@ -14,6 +19,9 @@ This repo is public (AGPL): the local, single-user app only. Anything for the ho
 
 ## Known Pitfalls
 
+- `spawnSync(process.execPath, …, { shell: true })` breaks on `C:\Program Files\nodejs` ("'C:\Program' is not recognized") — use a shell only for `npx`/`.cmd`, run node directly.
+- In tests, `/r/proj` is not a posix path: `norm()` reads `/<letter>/` as msys (`R:/proj`) — use `/home/x/...` for posix examples.
+- `web/src/util.ts` calls `addEventListener` at load; a node test must stub `globalThis.addEventListener` before importing it (dynamic `import()`).
 - `node:sqlite` does not support repeated numbered params (`?1` used twice → "column index out of range") — use named params (`$pid`) and pass an object.
 - SQLite `MIN(x, NULL)` is NULL, so `first_ts=MIN(first_ts, ?)` wiped values when a chunk had no timestamp — wrap with `COALESCE(..., first_ts)`.
 - `claude -p ... --allowedTools A,B "<prompt>"`: `--allowedTools` is variadic and swallows the prompt ("Input must be provided") — send the prompt on stdin.

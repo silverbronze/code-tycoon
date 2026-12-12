@@ -84,7 +84,7 @@ export class Overview {
     const s = this.slots;
     keepPlace(this.root, () => {
       morph(s.hero, h('div', { class: 'ov-hero', 'data-key': 'hero' },
-        h('div', { class: 'brand' }, h('div', {}, h('h1', {}, h('img', { src: '/logo-light.svg', alt: 'Code Tycoon' })), h('p', {}, 'Your projects as living cities. Every Claude Code session is a light moving through them.'))),
+        h('div', { class: 'brand' }, h('div', {}, h('h1', {}, h('img', { src: '/logo-light.svg', alt: 'Code Tycoon' })))),
         // the account and every switch live in Settings (settings.ts)
         h('div', { class: 'ov-switches' }, customizeButton(), settingsButton(true))));
       morph(s.setup, this.setupBanner());
