@@ -6,9 +6,47 @@ import fs from 'node:fs';
 export const HOME = os.homedir();
 export const CLAUDE_DIR = path.join(HOME, '.claude');
 export const PROJECTS_DIR = path.join(CLAUDE_DIR, 'projects');
+const envList = name => (process.env[name] || '').split(path.delimiter).map(s => s.trim()).filter(Boolean).map(s => path.resolve(s));
+const sameKey = p => process.platform === 'win32' ? p.toLowerCase() : p;
+
+// Every Claude Code config folder on this machine. Running several subscriptions side by side
+// usually means one folder each (CLAUDE_CONFIG_DIR=~/.claude-work), and each keeps its own
+// transcripts, settings and login. Found: ~/.claude, CLAUDE_CONFIG_DIR, ~/.claude-<name> /
+// ~/.claude_<name> that hold a projects folder or a .claude.json, and CODETYCOON_CLAUDE_DIRS
+// (separated like PATH). Read at startup: a folder made later counts after a restart.
+// accountFile: where Claude Code keeps that folder's login (oauthAccount); for ~/.claude
+// it sits next to the folder, as ~/.claude.json.
+function claudeDirs() {
+  const seen = new Map();
+  const add = d => { if (d && !seen.has(sameKey(d))) seen.set(sameKey(d), d); };
+  add(CLAUDE_DIR);
+  if (process.env.CLAUDE_CONFIG_DIR) add(path.resolve(process.env.CLAUDE_CONFIG_DIR));
+  for (const d of envList('CODETYCOON_CLAUDE_DIRS')) add(d);
+  try {
+    for (const e of fs.readdirSync(HOME, { withFileTypes: true })) {
+      if (!e.isDirectory() || !/^\.claude[-_]./i.test(e.name)) continue;
+      const d = path.join(HOME, e.name);
+      if (fs.existsSync(path.join(d, 'projects')) || fs.existsSync(path.join(d, '.claude.json'))) add(d);
+    }
+  } catch {}
+  return [...seen.values()].map(dir => {
+    const own = path.join(dir, '.claude.json');
+    const isDefault = sameKey(dir) === sameKey(CLAUDE_DIR);
+    return { dir, projects: path.join(dir, 'projects'), isDefault,
+      label: isDefault ? '.claude' : path.basename(dir),
+      accountFile: isDefault && !fs.existsSync(own) ? path.join(HOME, '.claude.json') : own };
+  });
+}
+export const CLAUDE_DIRS = claudeDirs();
+export const CLAUDE_PROJECT_DIRS = CLAUDE_DIRS.map(c => c.projects);
+// The Claude config folder a transcript file lives in, or null (Codex, Gemini, copied-in folders).
+export function claudeDirOf(file) {
+  const k = sameKey(path.resolve(file));
+  return CLAUDE_DIRS.find(c => k.startsWith(sameKey(c.projects) + path.sep)) || null;
+}
 // More folders laid out like ~/.claude/projects (<slug>/<session>.jsonl), e.g. transcripts
 // copied in from another machine; CODETYCOON_TRANSCRIPT_DIRS, separated like PATH
-export const TRANSCRIPT_DIRS = [PROJECTS_DIR, ...(process.env.CODETYCOON_TRANSCRIPT_DIRS || '').split(path.delimiter).map(s => s.trim()).filter(Boolean).map(s => path.resolve(s))];
+export const TRANSCRIPT_DIRS = [...new Map([...CLAUDE_PROJECT_DIRS, ...envList('CODETYCOON_TRANSCRIPT_DIRS')].map(d => [sameKey(d), d])).values()];
 // the transcript folder a file sits in, and its slug (the folder under it)
 export function transcriptSlug(file) {
   for (const base of TRANSCRIPT_DIRS) {

@@ -15,6 +15,7 @@ import { Pulse } from './pulse';
 import { HealthChip } from './health';
 import { h, put, morph, heldBy, ago, dur, clock, shortTime, bytes, tail, money } from './util';
 import { settingsButton } from './settings';
+import { openHistory } from './history';
 
 const SPEEDS = [1, 10, 60, 300, 1800, 7200];
 // entry points (schematic top band): what each kind is, in the inspector and tooltip
@@ -276,6 +277,8 @@ export class CityView {
       h('div', { class: 'spacer' }),
       h('span', { class: 'vc-slot' }), // the voice mic docks here (voice.ts)
       settingsButton(),
+      h('button', { class: 'chip', title: 'Every prompt of this project, from every account, agent and machine: search and export',
+        onclick: () => openHistory(this.pid, c.project.name, id => { const ti = this.taskIndex.get(id); if (ti != null) this.openTask(this.data.tasks[ti]); }) }, 'History'),
       e.modeBadge,
       e.bell,
       c.project.isGit ? e.changesBtn : null,

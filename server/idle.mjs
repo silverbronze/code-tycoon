@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { db } from './db.mjs';
-import { PROJECTS_DIR, slugFor } from './paths.mjs';
+import { CLAUDE_PROJECT_DIRS, slugFor } from './paths.mjs';
 import { sessions as live } from './live.mjs';
 import { snapshot, forgetSnapshot, nodeLabel } from './system.mjs';
 
@@ -26,10 +26,12 @@ const sessionsQ = db.prepare(`SELECT s.id, s.title, s.last_prompt, s.first_ts, s
 function transcriptSessions(since, known) {
   const names = new Map(db.prepare('SELECT name, root FROM projects WHERE root IS NOT NULL').all().map(r => [slugFor(r.root).toLowerCase(), r.name]));
   const out = [];
-  let dirs = [];
-  try { dirs = fs.readdirSync(PROJECTS_DIR, { withFileTypes: true }).filter(d => d.isDirectory()); } catch {}
+  const dirs = [];
+  for (const base of CLAUDE_PROJECT_DIRS) {
+    try { for (const d of fs.readdirSync(base, { withFileTypes: true })) if (d.isDirectory()) dirs.push({ name: d.name, dir: path.join(base, d.name) }); } catch {}
+  }
   for (const d of dirs) {
-    const dir = path.join(PROJECTS_DIR, d.name);
+    const dir = d.dir;
     try { if (fs.statSync(dir).mtimeMs < since) continue; } catch { continue; }
     for (const f of fs.readdirSync(dir)) {
       if (!f.endsWith('.jsonl') || known.has(f.slice(0, -6))) continue;

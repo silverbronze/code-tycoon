@@ -34,7 +34,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { db } from './db.mjs';
-import { SUMMARIZER_CWD, OWN_DIR_RE, PROJECTS_DIR, DATA_DIR } from './paths.mjs';
+import { SUMMARIZER_CWD, OWN_DIR_RE, CLAUDE_PROJECT_DIRS, DATA_DIR } from './paths.mjs';
 import { listProjects } from './indexer.mjs';
 import { runAgent, provider, codexBlocked, modelChoices, isModelFor, effectiveModel } from './llm.mjs';
 import { projectModel } from './optimize.mjs';
@@ -389,13 +389,16 @@ export function taskOutput(id) {
   if (!t.sid) return { error: 'no session yet' };
   let file = db.prepare('SELECT file FROM transcripts WHERE session_id=? AND agent_id IS NULL LIMIT 1').get(t.sid)?.file;
   if (!file || !fs.existsSync(file)) {
-    // untracked project: its transcript is not indexed, but it sits in ~/.claude/projects
-    try {
-      for (const d of fs.readdirSync(PROJECTS_DIR)) {
-        const f = path.join(PROJECTS_DIR, d, t.sid + '.jsonl');
-        if (fs.existsSync(f)) { file = f; break; }
-      }
-    } catch {}
+    // untracked project: its transcript is not indexed, but it sits in a Claude config folder's projects
+    for (const base of CLAUDE_PROJECT_DIRS) {
+      try {
+        for (const d of fs.readdirSync(base)) {
+          const f = path.join(base, d, t.sid + '.jsonl');
+          if (fs.existsSync(f)) { file = f; break; }
+        }
+      } catch {}
+      if (file && fs.existsSync(file)) break;
+    }
   }
   const base = { sid: t.sid, pid: t.pid, project: t.project, tldr: t.tldr || tldrOf(null, t.summary), summary: t.summary, answer: t.answer || null };
   if (!file || !fs.existsSync(file)) return { ...base, text: null };

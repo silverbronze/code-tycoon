@@ -42,6 +42,15 @@ export interface City {
 }
 export interface SessionT { id: string; title: string; first: number; last: number; prompts: number; branch: string | null; entry: string | null; model: string | null; cost?: number }
 export interface AgentT { id: string; s: number; desc: string | null; type: string | null; first: number; last: number }
+// One prompt of a project's history (server/history.mjs): a session prompt, a task board task or a reply follow-up.
+// account: the subscription it ran on, null when not known (before Code Tycoon first saw that folder's login).
+export interface HistRow { id: string; s: string | null; ts: number; end: number; prompt: string; title: string | null; account: string | null;
+  config?: string | null; agent: 'claude' | 'codex' | 'gemini'; session?: string | null; model?: string | null; branch?: string | null;
+  machine?: string | null; n?: number[]; files?: number; cost?: number; source: 'session' | 'board' | 'follow-up'; state?: string }
+export interface History { rows: HistRow[]; more: boolean; next: number | null; total: number; first: number | null;
+  accounts: { a: string; n: number; first: number; last: number }[]; folders: { label: string; account: string | null; since: number | null }[] }
+export interface HistQuery { q?: string; account?: string; agent?: string; before?: number }
+const histQs = (o: HistQuery) => Object.entries(o).filter(([, v]) => v != null && v !== '').map(([k, v]) => k + '=' + enc(String(v))).join('&');
 export interface TaskT { id: string; s: string; ts: number; end: number; title: string | null; prompt: string; n: number[]; cost?: number }
 export interface Timeline {
   kinds: string[]; sessions: SessionT[]; agents: AgentT[]; tasks: TaskT[];
@@ -377,6 +386,12 @@ export const api = {
   insights: (id: string) => get<Insights>(`/api/projects/${enc(id)}/insights`),
   taskFlags: (id: string) => get<TaskFlags>(`/api/projects/${enc(id)}/taskflags`),
   weekly: (id: string) => get<Weekly>(`/api/projects/${enc(id)}/week`),
+  history: (id: string, o: HistQuery = {}) => get<History>(`/api/projects/${enc(id)}/history?${histQs(o)}`),
+  historyFile: async (id: string, o: HistQuery, format: 'md' | 'csv') => {
+    const r = await fetch(`/api/projects/${enc(id)}/history?${histQs({ ...o, before: undefined })}&format=${format}`);
+    if (!r.ok) throw new Error(String(r.status));
+    return { blob: await r.blob(), name: /filename="([^"]+)"/.exec(r.headers.get('content-disposition') || '')?.[1] || 'prompts.' + format };
+  },
   fileHist: (id: string, p: string) => get<FileHist>(`/api/projects/${enc(id)}/filehist?p=${enc(p)}`),
   commit: (id: string, h: string) => get<CommitD>(`/api/projects/${enc(id)}/commit/${enc(h)}`),
   digest: (id: string, from: number, to: number, summarize = false) => get<Digest>(`/api/projects/${enc(id)}/digest?from=${from}&to=${to}${summarize ? '&summarize=1' : ''}`),

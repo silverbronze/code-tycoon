@@ -245,7 +245,7 @@ npm run hooks:install
 
 ## Privacy and how it works
 
-Everything is read locally from `~/.claude/projects/*/*.jsonl` (plus `subagents/`), `~/.codex/sessions/**/rollout-*.jsonl` and `~/.gemini/tmp/*/chats/**/*.jsonl`, parsed incrementally into `~/.codetycoon/codetycoon.db`. There is no Code Tycoon server and no account, unless you choose to connect the PC to app.codetycoon.dev ([Use it from your phone](#use-it-from-your-phone); [privacy](https://codetycoon.dev/privacy)).
+Everything is read locally from `~/.claude/projects/*/*.jsonl` (plus `subagents/`, and the same in every other Claude Code config folder: `CLAUDE_CONFIG_DIR`, `~/.claude-<name>`, or `CODETYCOON_CLAUDE_DIRS`), `~/.codex/sessions/**/rollout-*.jsonl` and `~/.gemini/tmp/*/chats/**/*.jsonl`, parsed incrementally into `~/.codetycoon/codetycoon.db`. There is no Code Tycoon server and no account, unless you choose to connect the PC to app.codetycoon.dev ([Use it from your phone](#use-it-from-your-phone); [privacy](https://codetycoon.dev/privacy)).
 
 The only things that leave the machine go through your own `claude` CLI, to the Anthropic API you already use with Claude Code (or your own `codex` CLI to OpenAI, or `gemini` CLI to Google, when Claude Code is not installed), with no session saved where Code Tycoon reads and no hooks fired. The spending caps below apply to Claude Code; Codex and Gemini have none:
 
@@ -255,7 +255,9 @@ The only things that leave the machine go through your own `claude` CLI, to the 
 
 The server only answers requests from this machine's own pages (Host and Origin are checked), and `/hook` needs the token in `~/.codetycoon/token`, so another website open in the browser cannot read your prompts or post fake activity.
 
-The hook installer also sets `cleanupPeriodDays` to 3650 so Claude Code stops deleting transcripts after 30 days; the database keeps everything it has already indexed either way.
+The hook installer works on every Claude Code config folder it finds, and also sets `cleanupPeriodDays` to 3650 in each so Claude Code stops deleting transcripts after 30 days; the database keeps everything it has already indexed either way.
+
+**Prompt history** (the History button in a project): every prompt of the project in one list, whichever subscription, config folder, agent or machine it came from, plus task board tasks and reply follow-ups. Search it, filter it by account or agent, and export it as Markdown or CSV. Transcripts don't record which account a prompt used, so Code Tycoon watches each config folder's login (its `.claude.json`) while it runs and labels prompts from then on; earlier prompts show "account unknown". Running one config folder per subscription (`CLAUDE_CONFIG_DIR=~/.claude-work claude`) keeps the labels exact even while Code Tycoon is off.
 
 ## Checks
 

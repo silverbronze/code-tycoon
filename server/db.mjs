@@ -76,7 +76,12 @@ for (const sql of ['ALTER TABLE sessions ADD COLUMN hook_ts INTEGER', 'ALTER TAB
   'ALTER TABLE events ADD COLUMN ok INTEGER', 'ALTER TABLE events ADD COLUMN res TEXT',
   // coaching: 1-hour cache writes (the rest are 5-minute), the subagent a call belongs to, tool result size in chars
   'ALTER TABLE usage ADD COLUMN tcw1h INTEGER DEFAULT 0', 'ALTER TABLE usage ADD COLUMN agent TEXT',
-  'ALTER TABLE events ADD COLUMN res_len INTEGER']) { try { db.exec(sql); } catch {} }
+  'ALTER TABLE events ADD COLUMN res_len INTEGER',
+  // accounts.mjs: the subscription a prompt ran on (null: not decided yet, '': can't tell),
+  // a session's latest one, and the Claude config folder its transcript is in
+  'ALTER TABLE tasks ADD COLUMN account TEXT', 'ALTER TABLE sessions ADD COLUMN account TEXT',
+  'ALTER TABLE sessions ADD COLUMN config TEXT']) { try { db.exec(sql); } catch {} }
+db.exec('CREATE INDEX IF NOT EXISTS tasks_account ON tasks(account, ts)');
 db.exec(`CREATE INDEX IF NOT EXISTS events_tuid ON events(tuid);
 CREATE INDEX IF NOT EXISTS events_chk ON events(project_id, chk, ts);
 CREATE INDEX IF NOT EXISTS usage_session ON usage(session_id, ts);

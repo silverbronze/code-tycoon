@@ -36,6 +36,8 @@ import { startTunnel, tunnelStatus, reloadTunnel } from './tunnel.mjs';
 import { startUpdates, updateStatus } from './update.mjs';
 import { startSignin, signinState, savedAccount, signOut, DEFAULT_RELAY } from './connect.mjs';
 import { onSync, syncStatus, setSync, syncSoon, syncProject, rebaseNow } from './gitsync.mjs';
+import { startAccountWatch } from './accounts.mjs';
+import { history, exportHistory } from './history.mjs';
 
 // Shared secret the hook sends, so no web page can post fake activity to /hook.
 const TOKEN_FILE = path.join(DATA_DIR, 'token');
@@ -209,6 +211,7 @@ function onTranscriptChange(file) {
   }, 250));
 }
 for (const dir of TRANSCRIPT_DIRS) {
+  if (!fs.existsSync(dir)) continue; // a config folder with no sessions yet: the rescan finds them later
   try {
     fs.watch(dir, { recursive: true }, (_, f) => { if (f && f.endsWith('.jsonl')) onTranscriptChange(path.join(dir, f)); });
   } catch (e) { console.warn('fs.watch unavailable on ' + dir + ', polling only:', e.message); }
@@ -674,6 +677,19 @@ const server = http.createServer(async (req, res) => {
         }
         if (parts[3] === 'live') return send(res, 200, { sessions: openSessions(pid) }, req);
         if (parts[3] === 'task') return send(res, 200, taskDetail(parts[4]) || { error: 'not found' }, req);
+        // every prompt of the project, any account / agent / machine (history.mjs); ?format=csv|md downloads it
+        if (parts[3] === 'history') {
+          const o = Object.fromEntries(u.searchParams), fmt = o.format;
+          if (fmt === 'csv' || fmt === 'md') {
+            const r = exportHistory(pid, o, fmt);
+            if (r.error) return send(res, 400, r, req);
+            const name = String(proj.name || 'project').replace(/[^\w.-]+/g, '_');
+            res.writeHead(200, { 'content-type': r.type + '; charset=utf-8', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="${name}-prompts.${r.ext}"` });
+            return res.end(r.body);
+          }
+          const r = history(pid, o);
+          return send(res, r.error ? 400 : 200, r, req);
+        }
         if (parts[3] === 'file') {
           const p = u.searchParams.get('p');
           const root = proj.root;
@@ -723,6 +739,7 @@ server.listen(PORT, process.env.CODETYCOON_HOST || '127.0.0.1', () => {
       try { indexProject(pid, discovered, (d, n) => indexing.set(pid, { done: d, total: n })); } finally { indexing.delete(pid); }
     }
     schedulePump();
+    startAccountWatch(); // which subscription each new prompt ran on (accounts.mjs)
     for (const pid of trackedSet()) setImmediate(() => { try { backfillUsage(pid, discovered); } catch (e) { console.warn('[usage]', e.message); } });
     try { const n = repriceUsage(); if (n) { console.log('[usage] priced ' + n + ' Codex API calls'); resetCoach(); } } catch (e) { console.warn('[usage]', e.message); }
     (async () => {

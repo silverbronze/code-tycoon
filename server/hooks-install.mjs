@@ -1,5 +1,6 @@
 // npm run hooks:install / hooks:uninstall, or the setup buttons on the overview
-// Adds Code Tycoon's hook to ~/.claude/settings.json (backup first) and keeps
+// Adds Code Tycoon's hook to the settings.json of every Claude config folder (~/.claude and
+// any other found, see CLAUDE_DIRS: one per subscription is common), backup first, and keeps
 // transcripts from being auto-deleted after 30 days. The hook is an HTTP hook:
 // Claude Code posts the payload itself (about 10 ms, silent when Code Tycoon is
 // down) instead of starting a node process per event. CODETYCOON_HOOK=command
@@ -8,10 +9,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { CLAUDE_DIR, DATA_DIR, PORT, OWN_DIR_RE, findClaudeCli } from './paths.mjs';
+import { CLAUDE_DIR, CLAUDE_DIRS, DATA_DIR, PORT, OWN_DIR_RE, findClaudeCli } from './paths.mjs';
 import { GEMINI_HOME } from './gemini.mjs';
 
 const SETTINGS = path.join(CLAUDE_DIR, 'settings.json');
+const settingsOf = c => path.join(c.dir, 'settings.json');
+// folders Claude Code has used (the default one always counts: it is where a fresh install goes)
+const inUse = () => CLAUDE_DIRS.filter(c => c.isDefault || fs.existsSync(c.projects) || fs.existsSync(settingsOf(c)));
 const HOOK = path.join(DATA_DIR, 'hook.mjs');
 const TOKEN_FILE = path.join(DATA_DIR, 'token');
 const URL = `http://127.0.0.1:${PORT}/hook`;
@@ -26,20 +30,30 @@ export const isOurs = h => (typeof h?.command === 'string' && OWN_DIR_RE.test(h.
   || (h?.type === 'http' && typeof h.url === 'string' && /^http:\/\/127\.0\.0\.1:\d+\/hook$/.test(h.url)
     && !!(h.headers?.['x-codetycoon-token'] || h.headers?.['x-visualizer-token']));
 
-function readSettings() {
-  const raw = fs.existsSync(SETTINGS) ? fs.readFileSync(SETTINGS, 'utf8') : '{}';
+function readSettings(file = SETTINGS) {
+  const raw = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '{}';
   return { raw, settings: JSON.parse(raw) };
 }
 
-export function hooksInstalled() {
-  try { return EVENTS.every(ev => (readSettings().settings.hooks?.[ev] || []).some(g => (g.hooks || []).some(isOurs))); } catch { return false; }
-}
+const installedIn = file => {
+  try {
+    const s = readSettings(file).settings;
+    return EVENTS.every(ev => (s.hooks?.[ev] || []).some(g => (g.hooks || []).some(isOurs)));
+  } catch { return false; }
+};
+export function hooksInstalled() { return inUse().every(c => installedIn(settingsOf(c))); }
 
 export function setHooks(mode) {
   if (mode !== 'install' && mode !== 'uninstall') throw new Error('usage: hooks-install.mjs install|uninstall');
-  if (mode === 'uninstall' && !fs.existsSync(SETTINGS)) return 'no Claude Code settings';
-  const { raw, settings } = readSettings();
-  const backup = path.join(DATA_DIR, `settings.backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
+  return inUse().map(c => setHooksIn(c, mode)).join('\n');
+}
+
+function setHooksIn(c, mode) {
+  const SETTINGS = settingsOf(c);
+  if (mode === 'uninstall' && !fs.existsSync(SETTINGS)) return 'no Claude Code settings in ' + c.dir;
+  const { raw, settings } = readSettings(SETTINGS);
+  const tag = c.isDefault ? '' : '-' + c.label.replace(/[^\w.-]/g, '_');
+  const backup = path.join(DATA_DIR, `settings${tag}.backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
   fs.writeFileSync(backup, raw);
 
   let token = '';
@@ -63,7 +77,7 @@ export function setHooks(mode) {
     fs.copyFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'hook.mjs'), HOOK);
     if (!(settings.cleanupPeriodDays >= 3650)) settings.cleanupPeriodDays = 3650;
   }
-  fs.mkdirSync(CLAUDE_DIR, { recursive: true });
+  fs.mkdirSync(c.dir, { recursive: true });
   fs.writeFileSync(SETTINGS, JSON.stringify(settings, null, 2) + '\n');
   return `${mode}ed Code Tycoon hooks (${useCommand ? 'command' : 'http'}) in ${SETTINGS}\nbackup: ${backup}${mode === 'install' ? '\ncleanupPeriodDays: ' + settings.cleanupPeriodDays : ''}`;
 }
@@ -106,7 +120,7 @@ export function setGeminiHooks(mode) {
 
 // The hooks this machine's agents take: Claude Code's when it is here, Gemini CLI's when it is.
 // Codex is read from its files alone (its hooks are still an experimental feature flag).
-const claudeHere = () => fs.existsSync(path.join(CLAUDE_DIR, 'projects')) || fs.existsSync(SETTINGS) || findClaudeCli() !== 'claude';
+const claudeHere = () => CLAUDE_DIRS.some(c => fs.existsSync(c.projects)) || fs.existsSync(SETTINGS) || findClaudeCli() !== 'claude';
 const geminiHere = () => fs.existsSync(GEMINI_HOME);
 export function allHooksInstalled() {
   return (!claudeHere() || hooksInstalled()) && (!geminiHere() || geminiHooksInstalled());

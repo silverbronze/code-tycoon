@@ -3,7 +3,7 @@
 // ignored files such as .env that git will never carry).
 import fs from 'node:fs';
 import path from 'node:path';
-import { norm, key, isTempPath, OWN_DIR_RE, PROJECTS_DIR } from '../paths.mjs';
+import { norm, key, isTempPath, OWN_DIR_RE, CLAUDE_PROJECT_DIRS } from '../paths.mjs';
 import { git, pool, treeSize } from './util.mjs';
 
 // Ignored files a fresh clone rebuilds by itself.
@@ -24,10 +24,12 @@ export async function knownRoots(home) {
     const { db } = await import('../db.mjs');
     for (const p of db.prepare('SELECT root, name FROM projects ORDER BY last_ts DESC').all()) if (p.root) add(p.root, p.name);
   } catch {}
-  let dirs = [];
-  try { dirs = fs.readdirSync(PROJECTS_DIR, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name); } catch {}
+  const dirs = [];
+  for (const base of CLAUDE_PROJECT_DIRS) {
+    try { for (const d of fs.readdirSync(base, { withFileTypes: true })) if (d.isDirectory()) dirs.push(path.join(base, d.name)); } catch {}
+  }
   for (const d of dirs) {
-    const cwd = transcriptCwd(path.join(PROJECTS_DIR, d));
+    const cwd = transcriptCwd(d);
     if (cwd) add(cwd);
   }
   const h = key(home);
