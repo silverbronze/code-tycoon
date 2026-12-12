@@ -20,6 +20,7 @@ This repo is public (AGPL): the local, single-user app only. Anything for the ho
 ## Known Pitfalls
 
 - `spawnSync(process.execPath, …, { shell: true })` breaks on `C:\Program Files\nodejs` ("'C:\Program' is not recognized") — use a shell only for `npx`/`.cmd`, run node directly.
+- GitHub's Windows runner has TEMP as an 8.3 short name (`RUNNER~1`) while git prints long paths — the test home is `realpathSync.native`'d in `scripts/test.mjs`; keep it so.
 - In tests, `/r/proj` is not a posix path: `norm()` reads `/<letter>/` as msys (`R:/proj`) — use `/home/x/...` for posix examples.
 - `web/src/util.ts` calls `addEventListener` at load; a node test must stub `globalThis.addEventListener` before importing it (dynamic `import()`).
 - `node:sqlite` does not support repeated numbered params (`?1` used twice → "column index out of range") — use named params (`$pid`) and pass an object.

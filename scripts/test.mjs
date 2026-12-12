@@ -32,7 +32,9 @@ function find(dir) {
 const files = find(TEST_DIR).filter(f => !filters.length || filters.some(w => path.basename(f).includes(w)));
 if (!files.length) { console.error('no test files match ' + filters.join(' ')); process.exit(1); }
 
-const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-test-'));
+// realpath: on GitHub's Windows runner TEMP is an 8.3 short name (RUNNER~1) while git reports
+// the long one (runneradmin), so path comparisons in tests failed only in CI
+const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ct-test-')));
 for (const d of ['AppData/Roaming', 'AppData/Local', '.claude/projects']) fs.mkdirSync(path.join(home, d), { recursive: true });
 const gitconfig = path.join(home, '.gitconfig');
 fs.writeFileSync(gitconfig, '[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[commit]\n\tgpgsign = false\n');
