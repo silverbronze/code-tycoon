@@ -167,7 +167,7 @@ npx code-tycoon autostart install    # keep it running on this PC
 npx code-tycoon tunnel login         # prints a code; approve it at app.codetycoon.dev
 ```
 
-Then sign in at [app.codetycoon.dev](https://app.codetycoon.dev) with GitHub on your phone or any browser, and you get this PC's Code Tycoon: the city, the task board, "Needs you". Free, invite-only for now. The PC only dials out (one WebSocket to the relay), so there are no ports to open and no VPN; your browser's requests come down that connection and are answered by the server on this PC, and the relay stores none of it. When the PC is off, the page says so. `code-tycoon tunnel status` shows the account and connection, `tunnel off` stops it, and the account page lists your PCs and disconnects any of them.
+Then sign in at [app.codetycoon.dev](https://app.codetycoon.dev) with GitHub on your phone or any browser, and you get this PC's Code Tycoon: the city, the task board, "Needs you". Free. The PC only dials out (one WebSocket to the relay), so there are no ports to open and no VPN; your browser's requests come down that connection and are answered by the server on this PC, and the relay stores none of it. When the PC is off, the page says so. `code-tycoon tunnel status` shows the account and connection, `tunnel off` stops it, and the account page lists your PCs and disconnects any of them.
 
 **Not a terminal person?** The welcome page at app.codetycoon.dev gives you a prompt to paste into Claude Code. It runs a short install script ([install.ps1](site/install.ps1), [install.sh](site/install.sh); what they touch: [setup.txt](site/setup.txt)) that brings its own Node if yours is missing, installs Code Tycoon into `~/.codetycoon` and runs `code-tycoon setup`. Copies installed that way update themselves daily. `code-tycoon uninstall` removes it all again.
 
@@ -217,8 +217,8 @@ npx code-tycoon                      # http://127.0.0.1:4400, opens the browser
 npx code-tycoon hooks install        # instant live updates; backs up ~/.claude/settings.json first
                                      # (an HTTP hook with a token header; CODETYCOON_HOOK=command for the old node hook)
 npx code-tycoon hooks uninstall      # removes them again
-npx code-tycoon autostart install    # start hidden at every login (copies the app to ~/.codetycoon/app)
-npx code-tycoon autostart uninstall
+npx code-tycoon autostart install    # start hidden at every login, and again if it stops (copies the app to ~/.codetycoon/app)
+npx code-tycoon autostart uninstall  # removes the login launcher and the watchdog
 npx code-tycoon audit [--json]       # what of your AI setup and projects exists only on this disk
 npx code-tycoon protect [--to github[:org]|<folder>] [--only a,b] [--yes] [--login]
 npx code-tycoon snapshot <target>    # setup + encrypted vault to a folder or a private git repo
@@ -241,7 +241,7 @@ npm run hooks:install
 ```
 
 `npm run dev` runs the API and Vite with hot reload (http://127.0.0.1:5173).
-`npm run autostart:install` starts the server hidden at every login from this checkout (logs to `~/.codetycoon/server.log`): a Startup-folder launcher on Windows, a LaunchAgent on macOS, a systemd user service on Linux. `npm run autostart:uninstall` removes it. Run through npx, autostart copies the app to `~/.codetycoon/app` instead, since npm may clear its cache, and a newer `npx code-tycoon` refreshes that copy.
+`npm run autostart:install` starts the server hidden at every login from this checkout (logs to `~/.codetycoon/server.log`): a Startup-folder launcher on Windows, a LaunchAgent on macOS, a systemd user service on Linux. If the server stops, it comes back: on Windows a scheduled task, "CodeTycoon watchdog", looks every 2 minutes and runs the launcher again when the port refuses connections; launchd and systemd restart it after a crash. `npm run autostart:uninstall` removes all of it. Run through npx, autostart copies the app to `~/.codetycoon/app` instead, since npm may clear its cache, and a newer `npx code-tycoon` refreshes that copy.
 
 ## Privacy and how it works
 

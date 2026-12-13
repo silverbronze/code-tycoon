@@ -64,7 +64,7 @@ if (cmd === 'start') {
   npx code-tycoon hooks install        instant live updates (backs up ~/.claude/settings.json first)
   npx code-tycoon hooks uninstall      remove the hooks
   npx code-tycoon autostart install    start the server hidden at every login
-  npx code-tycoon autostart uninstall  stop starting it at login
+  npx code-tycoon autostart uninstall  stop starting it at login (removes the watchdog too)
   npx code-tycoon index [project]      backfill one project, or every tracked one
   npx code-tycoon audit [--json]       what of your AI setup and projects exists only on this disk
   npx code-tycoon protect [--to github|<folder>]

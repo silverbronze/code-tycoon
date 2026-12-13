@@ -49,6 +49,7 @@ const targets = {
   <array><string>${xml(node)}</string><string>--no-warnings</string><string>server/index.mjs</string></array>
   <key>WorkingDirectory</key><string>${xml(root)}</string>
   <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
   <key>StandardOutPath</key><string>${xml(log)}</string>
   <key>StandardErrorPath</key><string>${xml(log)}</string>
 </dict>
@@ -100,6 +101,95 @@ function copyApp() {
   fs.cpSync(ws, path.join(APP, 'node_modules', 'ws'), { recursive: true });
 }
 
+// Windows: a Startup-folder launcher starts the server once per login and never again, so a
+// scheduled task (every 2 minutes while the user is logged on) runs watchdog.vbs, which runs
+// the launcher again when the port refuses connections twice, 20 s apart. Only "refused"
+// counts: during its startup backfill the server answers slowly but is up. The second look
+// lets an @restart finish (old process gone, new one still loading); a second server would
+// load every module (board re-routing, resumed restarts) before finding the port taken.
+// Installed and removed together with the launcher (setAutostart).
+export const WATCHDOG_TASK = 'CodeTycoon watchdog';
+const WATCHDOG = path.join(DATA_DIR, 'watchdog.vbs');
+let schtasks = args => execFileSync('schtasks', args, { stdio: 'pipe', windowsHide: true });
+export function _setSchtasks(fn) { schtasks = fn; }
+
+export const watchdogScript = launcher => [
+  `' Code Tycoon watchdog, run every 2 minutes by the scheduled task "${WATCHDOG_TASK}".`,
+  `' Starts the server with the login launcher when nothing listens on its port.`,
+  `' Remove both with: code-tycoon autostart uninstall (or the start-at-login switch).`,
+  'Option Explicit',
+  'Dim sh, fso, port, launcher',
+  'Set sh = CreateObject("WScript.Shell")',
+  'Set fso = CreateObject("Scripting.FileSystemObject")',
+  `launcher = "${launcher.replace(/"/g, '""')}"`,
+  'port = sh.ExpandEnvironmentStrings("%CODETYCOON_PORT%")',
+  'If port = "%CODETYCOON_PORT%" Or port = "" Then port = "4400"',
+  '',
+  "' 80072EFD = could not connect; a timeout or any answer means the server is there",
+  'Function Refused()',
+  '  Dim x',
+  '  Refused = False',
+  '  On Error Resume Next',
+  '  Set x = CreateObject("MSXML2.ServerXMLHTTP.6.0")',
+  '  x.setTimeouts 5000, 5000, 15000, 15000',
+  '  x.open "GET", "http://127.0.0.1:" & port & "/api/version", False',
+  '  x.send',
+  '  If Err.Number = &H80072EFD Then Refused = True',
+  'End Function',
+  '',
+  'If Not Refused() Then WScript.Quit',
+  'WScript.Sleep 20000',
+  'If Not Refused() Then WScript.Quit',
+  'If Not fso.FileExists(launcher) Then WScript.Quit',
+  'sh.Run "wscript.exe //B //Nologo """ & launcher & """", 0, False',
+  '',
+].join('\r\n');
+
+// XML rather than `schtasks /sc minute`, whose tasks skip runs on battery power.
+// A start boundary in the past repeats from now on; /sc onlogon would need admin rights.
+export const watchdogTaskXml = script => `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Starts Code Tycoon again when its server is down. Remove with: code-tycoon autostart uninstall</Description></RegistrationInfo>
+  <Triggers>
+    <TimeTrigger>
+      <StartBoundary>2020-01-01T00:00:00</StartBoundary>
+      <Repetition><Interval>PT2M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>
+      <Enabled>true</Enabled>
+    </TimeTrigger>
+  </Triggers>
+  <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT2M</ExecutionTimeLimit>
+    <Enabled>true</Enabled>
+  </Settings>
+  <Actions Context="Author">
+    <Exec><Command>wscript.exe</Command><Arguments>//B //Nologo "${xml(script)}"</Arguments></Exec>
+  </Actions>
+</Task>
+`;
+
+export function setWatchdog(mode, launcher) {
+  if (mode === 'uninstall') {
+    // schtasks' messages are localized: ask whether the task exists, then delete it
+    let exists = true, gone = true;
+    try { schtasks(['/query', '/tn', WATCHDOG_TASK]); } catch { exists = false; }
+    if (exists) try { schtasks(['/delete', '/tn', WATCHDOG_TASK, '/f']); } catch { gone = false; }
+    fs.rmSync(WATCHDOG, { force: true });
+    return gone ? 'watchdog removed' : 'watchdog script removed; delete the task "' + WATCHDOG_TASK + '" in Task Scheduler';
+  }
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(WATCHDOG, watchdogScript(launcher));
+  const def = path.join(DATA_DIR, 'watchdog-task.xml');
+  // schtasks reads task XML reliably only as UTF-16 with a BOM
+  fs.writeFileSync(def, Buffer.from('﻿' + watchdogTaskXml(WATCHDOG), 'utf16le'));
+  try { schtasks(['/create', '/tn', WATCHDOG_TASK, '/xml', def, '/f']); return 'watchdog every 2 minutes'; }
+  catch (e) { return 'no watchdog (' + String(e.stderr || e.message).trim() + ')'; }
+  finally { fs.rmSync(def, { force: true }); }
+}
+
 const target = () => targets[process.platform];
 // the copy the launcher starts (and `code-tycoon setup` starts right away)
 export const launchRoot = () => (fromNpx ? APP : ROOT);
@@ -112,10 +202,11 @@ export function setAutostart(mode) {
   const t = target();
   if (!t) throw new Error(`autostart is not set up for ${process.platform}`);
   legacy[process.platform]?.();
+  const win = process.platform === 'win32';
   if (mode === 'uninstall') {
     if (fs.existsSync(t.file)) t.after?.(false);
     fs.rmSync(t.file, { force: true });
-    return 'removed ' + t.file;
+    return 'removed ' + t.file + (win ? '; ' + setWatchdog('uninstall') : '');
   }
   if (!fs.existsSync(path.join(ROOT, 'dist', 'index.html'))) throw new Error('run `npm run build` first');
   if (fromNpx) copyApp();
@@ -123,7 +214,7 @@ export function setAutostart(mode) {
   fs.mkdirSync(path.dirname(t.file), { recursive: true });
   fs.writeFileSync(t.file, t.body(fromNpx ? APP : ROOT));
   t.after?.(true);
-  return 'installed ' + t.file;
+  return 'installed ' + t.file + (win ? '; ' + setWatchdog('install', t.file) : '');
 }
 
 // A newer `npx code-tycoon` refreshes the copy the launcher starts next login.
