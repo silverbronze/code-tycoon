@@ -15,18 +15,21 @@ let seq = 0;
 // JavaScript), and a phone never shows them, so it never downloads them.
 const desktopOverview = () => import('./overview').then(m => m.Overview);
 const desktopCity = () => import('./cityview').then(m => m.CityView);
+// one session as a conversation: plain DOM, so phones get it too
+const chatView = () => import('./chat').then(m => m.ChatView);
 
-// #/p/<project>[/s/<session to follow>]
+// #/p/<project>[/s/<session to follow>] · #/p/<project>/chat/<session> (the session as a conversation)
 // On a phone both pages are plain lists (phone.ts): the city and the maps are desktop views.
 async function route() {
-  const m = /^#\/p\/([^/]+)(?:\/s\/(.+))?$/.exec(location.hash);
-  const pid = m ? decodeURIComponent(m[1]) : null, sid = m?.[2] ? decodeURIComponent(m[2]) : null;
+  const m = /^#\/p\/([^/]+)(?:\/(s|chat)\/(.+))?$/.exec(location.hash);
+  const pid = m ? decodeURIComponent(m[1]) : null, sid = m?.[3] ? decodeURIComponent(m[3]) : null;
+  const chat = m?.[2] === 'chat' && !!sid;
   const phone = isPhone();
-  const key = pid ? (phone ? PhoneProject : 'city') : (phone ? PhoneHome : 'overview');
+  const key = chat ? 'chat' : pid ? (phone ? PhoneProject : 'city') : (phone ? PhoneHome : 'overview');
   if (pid && pid === viewPid && key === viewKind) { if (sid) view?.focusWhenReady?.(sid); return; }
   if (!pid && viewPid === null && key === viewKind && view) return;
   const my = ++seq;
-  const Kind: any = key === 'city' ? await desktopCity() : key === 'overview' ? await desktopOverview() : key;
+  const Kind: any = key === 'chat' ? await chatView() : key === 'city' ? await desktopCity() : key === 'overview' ? await desktopOverview() : key;
   if (my !== seq) return; // another route started while this one loaded
   view?.dispose();
   viewPid = pid; viewKind = key;

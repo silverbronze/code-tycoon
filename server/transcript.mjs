@@ -11,6 +11,7 @@ const SKIP_PREFIX = /^\{"type":"(api-request|api-request-blob|api-request-shape|
 // User records whose content is only tool results (the bulk of transcript bytes).
 const TOOL_RESULT_HEAD = /"type":"user".{0,400}"content":\[\{"(tool_use_id|type":"tool_result)"/s;
 
+export const noiseLine = line => SKIP_PREFIX.test(line.slice(0, 48));
 export function quickSkip(line) {
   if (SKIP_PREFIX.test(line.slice(0, 48))) return true;
   return TOOL_RESULT_HEAD.test(line.slice(0, 900));

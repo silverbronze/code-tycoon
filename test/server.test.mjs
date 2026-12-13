@@ -54,6 +54,11 @@ test('ship recipe API refuses non-JSON bodies', async () => {
   assert.equal(r.status, 415);
 });
 
+test('/api/session/<sid>/conversation answers 404 for an unknown session', async () => {
+  const r = await fetch(base + '/api/session/nope/conversation');
+  assert.equal(r.status, 404);
+});
+
 test('the server logged no crash while starting', () => {
   assert.doesNotMatch(log, /TypeError|ReferenceError|SyntaxError|Unhandled/);
 });
