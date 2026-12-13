@@ -8,6 +8,8 @@
 //   tools: 'none' | 'read' | 'edit'
 //   persist: false = no transcript, no hooks (never drawn); true = a real, visible session
 // resolves { res (first JSON object in the reply), text, cost, sid, model }
+// With CODETYCOON_CLAUDE_SDK=1, Claude 'task' runs go through the Agent SDK (claudesdk.mjs)
+// and also take isDone, onEvent, costBase; their onSpawn handle has send() and setMode().
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,6 +17,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { findClaudeCli, isWin, CLAUDE_DIR, DATA_DIR } from './paths.mjs';
 import { GEMINI_HOME } from './gemini.mjs';
 import { costOf } from './prices.mjs';
+import { runClaudeSdk, sdkOn } from './claudesdk.mjs';
 
 const isClaudeModel = m => /claude|opus|sonnet|haiku|fable|mythos/i.test(m || '');
 const isCodexModel = m => /^(gpt-|o\d|codex)/i.test(m || '');
@@ -142,6 +145,10 @@ const firstJson = text => { const m = String(text || '').match(/\{[\s\S]*\}/); t
 
 export function runAgent(o) {
   const p = provider();
+  if (p === 'claude' && o.tools === 'task' && sdkOn()) {
+    const model = modelFor(o.want, 'claude');
+    return runClaudeSdk(o, model).then(r => ({ ...r, res: firstJson(r.text) }));
+  }
   return p === 'codex' ? runCodex(o) : p === 'gemini' ? runGemini(o) : runClaude(o);
 }
 

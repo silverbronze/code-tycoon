@@ -206,6 +206,35 @@ test('blocked commands become Allow/Deny asks, and an answer carries into the ne
   assert.equal(runs[1].perm, 'ask');
 });
 
+// An Agent SDK run (claudesdk.mjs) hands the board a handle that takes messages and mode
+// switches, and streams what it does; a -p run's child process has neither
+test('a running SDK task shows its activity, takes messages and switches mode at once', async () => {
+  const got = { sent: [], modes: [] };
+  let release;
+  const gate = new Promise(r => { release = r; });
+  agent.task('[t-live]', { summary: 'Done live.', run: async o => {
+    o.onSpawn({ send: x => (got.sent.push(x), true), setMode: m => got.modes.push(m), kill() {} });
+    o.onEvent({ kind: 'tool', label: 'Edit src/app.js' });
+    o.onEvent({ kind: 'say', label: 'Fixing the redirect.' });
+    await gate;
+  } });
+  const t = create({ text: '[t-live] fix the redirect', pid: P.plainproj.pid, autoRun: true }).task;
+  const live = await until('live activity', () => task(t.id)?.live?.log.length && task(t.id));
+  assert.equal(live.live.log[0].label, 'Edit src/app.js');
+  assert.equal(live.live.say, 'Fixing the redirect.');
+  assert.equal(boardAction(t.id, 'say', { text: 'Also keep the old URL working.' }).task.state, 'running');
+  assert.deepEqual(got.sent, ['Also keep the old URL working.']);
+  boardAction(t.id, 'mode', { mode: 'ask' });
+  assert.deepEqual(got.modes, ['ask']);
+  assert.ok(agent.runs('[t-live]')[0].isDone('x {"status": "done"}'), 'the run is told what "done" looks like');
+  release();
+  const d = await settle(t.id);
+  assert.equal(d.state, 'done');
+  assert.equal(d.live, null, 'activity goes when the run ends');
+  assert.ok(d.asks.some(a => a.answer === 'Also keep the old URL working.' && a.sent), 'the message stays in the task\'s history');
+  assert.match(boardAction(t.id, 'say', { text: 'late' }).error, /running task/);
+});
+
 test('denialAsks: one ask per command, look-arounds skipped, tools by name', () => {
   const asks = denialAsks([
     { tool_name: 'Bash', tool_input: { command: 'rm -rf dist' } },

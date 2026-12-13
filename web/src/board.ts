@@ -2,7 +2,7 @@
 // project and runs it in a real Claude Code session there. What the session cannot do
 // alone (questions, secrets, manual steps, commands it was not allowed to run) shows up
 // in "Your to-do"; answering the last one sends the answers back and the session carries on.
-import { api, live, type PermRequest, type Reply, type Board, type BoardTask, type BoardAsk, type BoardStep, type ShipInfo, type ShipRecipe, type ShipStep } from './api';
+import { api, live, type PermRequest, type Reply, type Board, type BoardTask, type BoardAsk, type BoardStep, type BoardLive, type ShipInfo, type ShipRecipe, type ShipStep } from './api';
 import { h, morph, heldBy, ago, dur, autoGrow, every, keepPlace, refit } from './util';
 import { cost as spend, view } from './view';
 import { notify } from './notify';
@@ -17,6 +17,16 @@ const MARK: Record<BoardStep['state'], string> = { todo: '○', running: '●', 
 const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch {} };
 const short = (s: string, n: number) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
+// One line of a running task's work log: a verb, then what it acted on, muted ("Ran  npm test")
+const VERB: Record<string, string> = { Bash: 'Ran', PowerShell: 'Ran', Grep: 'Searched', Glob: 'Listed', Read: 'Read', Edit: 'Edited', MultiEdit: 'Edited', Write: 'Wrote',
+  NotebookEdit: 'Edited', WebFetch: 'Fetched', WebSearch: 'Searched the web', Task: 'Agent', Agent: 'Agent', TodoWrite: 'Updated the plan' };
+function workRow(e: BoardLive['log'][number]) {
+  const sp = e.label.indexOf(' ');
+  const name = sp < 0 ? e.label : e.label.slice(0, sp), rest = sp < 0 ? '' : e.label.slice(sp + 1);
+  const [mark, verb, what] = e.kind === 'you' ? ['→', 'You', e.label] : e.kind === 'wait' ? ['◌', '', e.label] : ['›', VERB[name] || name, rest];
+  return h('div', { class: 'bd-wk ' + e.kind }, h('span', { class: 'bd-wk-i', 'aria-hidden': 'true' }, mark),
+    verb ? h('span', { class: 'bd-wk-v' }, verb) : null, what ? h('span', { class: 'bd-wk-t', title: what }, what) : null);
+}
 
 export class BoardPanel {
   el: HTMLElement;
@@ -746,7 +756,8 @@ export class BoardPanel {
         stuck(t) ? h('span', { class: 'bd-state needs-you', title: mergeLine(t) || '' }, 'Not merged') : h('span', { class: 'bd-state ' + stateOf(t)[0] }, stateOf(t)[1]),
         h('span', { class: 'bd-proj' }, t.project || '—'),
         h('div', { class: 'bd-body' }, h('div', { class: 'bd-text-1' },
-          t.group && !t.group.fan ? h('span', { class: 'bd-part', title: 'Split from: ' + short(t.group.source, 300) }, `${t.group.i + 1}/${t.group.n}`) : null, short(t.text, 160)), line ? h('div', { class: 'bd-line' }, short(line, 240)) : null),
+          t.group && !t.group.fan ? h('span', { class: 'bd-part', title: 'Split from: ' + short(t.group.source, 300) }, `${t.group.i + 1}/${t.group.n}`) : null, short(t.text, 160)), line ? h('div', { class: 'bd-line' }, short(line, 240)) : null,
+          t.state === 'running' && t.live?.log.length && !isOpen ? h('div', { class: 'bd-now' }, workRow(t.live.log.at(-1)!)) : null),
         h('span', { class: 'bd-meta' }, N ? h('span', { class: 'bd-dots', title: t.steps.map(s => `${MARK[s.state]} ${s.n}. ${s.title}`).join('\n') }, t.steps.map(s => MARK[s.state]).join('')) : null,
           t.cost ? spend(t.cost) : '', h('i', {}, ago(t.updated))),
         h('div', { class: 'bd-acts' }, ...acts)),
@@ -765,6 +776,7 @@ export class BoardPanel {
       t.state === 'done' ? 'A follow-up for the same session' : 'Anything to add before it continues') : null;
     return h('div', { class: 'bd-detail' },
       h('div', { class: 'bd-full' }, t.text),
+      t.state === 'running' && t.live ? this.work(t, busy) : null,
       t.route && t.project ? h('div', { class: 'bd-why' }, `Project: ${t.project}. ${t.route.why}`) : null,
       t.wt ? h('div', { class: 'bd-why' }, mergeLine(t)) : null,
       t.ship ? h('div', { class: 'bd-why' }, t.ship.proof?.url ? [h('a', { href: t.ship.proof.url, target: '_blank', rel: 'noopener' }, t.ship.proof.url), ' · '] : null, shipLine(t)) : null,
@@ -785,12 +797,34 @@ export class BoardPanel {
         r.summary || r.error ? h('div', { class: 'bd-sum' }, r.summary || r.error) : null))) : null,
       answered.length ? h('div', { class: 'bd-qa' }, ...answered.map(a => h('div', {}, h('span', { class: 'bd-why' }, a.cmd ? `Command ${a.cmd}` : a.question), ' → ', h('b', {}, a.answer), a.auto ? h('span', { class: 'bd-why' }, ` (your answer in ${a.auto})`) : null))) : null,
       h('div', { class: 'bd-opts' },
-        permSwitch(t.mode, m => this.act(t, 'mode', { mode: m }), { disabled: busy, scope: t.state === 'running' ? 'for this task, from its next run' : 'for this task and its follow-ups' }),
+        permSwitch(t.mode, m => this.act(t, 'mode', { mode: m }), { disabled: busy, scope: t.state === 'running' ? (t.live ? 'for this task, from now on' : 'for this task, from its next run') : 'for this task and its follow-ups' }),
         h('label', { class: 'bd-auto', title: 'Stop after each step of the plan for you to check it' },
           h('input', { type: 'checkbox', checked: t.pause, disabled: busy, onchange: (e: Event) => this.act(t, 'pause', { pause: (e.target as HTMLInputElement).checked }) }), 'Pause after each step'),
         canFollow ? [note, h('button', { class: 'chip', disabled: busy, onclick: () => this.act(t, 'again', { note: note.value }, t.id) }, t.state === 'done' ? 'Send follow-up' : 'Continue'), sug] : null,
         t.state !== 'done' && t.state !== 'running' ? h('button', { class: 'chip', disabled: busy, title: 'Mark as done and drop its open questions', onclick: () => this.act(t, 'close') }, 'Mark done') : null,
         t.state !== 'running' ? h('button', { class: 'chip ghost', disabled: busy, onclick: () => this.act(t, 'delete') }, 'Delete') : null));
+  }
+
+  // A running Agent SDK task: what it did last (newest at the bottom), what it last said, and
+  // a box to message it while it works (Enter sends, Shift+Enter is a new line)
+  private work(t: BoardTask, busy: boolean) {
+    const live = t.live!, key = t.id + ':say';
+    const box = h('textarea', { class: 'bd-ans', rows: 1, 'data-k': key, 'aria-label': 'Message the running task', placeholder: 'Message it while it works: a correction, a detail it missed',
+      oninput: () => this.drafts.set(key, box.value),
+      onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } } });
+    box.value = this.drafts.get(key) || ''; autoGrow(box);
+    const send = async () => {
+      const text = box.value.trim();
+      if (!text) return;
+      await this.act(t, 'say', { text }, key);
+      if (!this.errors.has(key)) { this.drafts.delete(key); this.render(); }
+    };
+    return h('div', { class: 'bd-work', 'data-key': 'work:' + t.id },
+      h('div', { class: 'bd-work-head' }, h('span', { class: 'bd-pulse' }), 'Working', live.log.length ? h('span', { class: 'bd-why' }, ` · last step ${ago(live.at)}`) : null),
+      live.log.length ? h('div', { class: 'bd-wk-list' }, ...live.log.map(workRow)) : h('div', { class: 'bd-why' }, 'Starting the session…'),
+      live.say ? h('div', { class: 'bd-say' }, short(live.say, 300)) : null,
+      h('div', { class: 'bd-tell' }, box, h('button', { class: 'chip', disabled: busy, onclick: send }, 'Send')),
+      this.err(key));
   }
 
   private offView: () => void;

@@ -277,7 +277,10 @@ export interface BoardTask {
   tree?: boolean; wt?: BoardTree | null;
   // ship: after the merge, the project's ship recipe puts it live and checks it (server/ship.mjs)
   ship?: BoardShip | null;
+  // live: what a running Agent SDK run is doing now (server/claudesdk.mjs); it takes messages (say)
+  live?: BoardLive | null;
 }
+export interface BoardLive { at: number; log: { at: number; kind: 'tool' | 'you' | 'wait'; label: string }[]; say: string | null }
 export type ShipState = 'queued' | 'checking' | 'shipping' | 'restarting' | 'verifying' | 'live' | 'fixing' | 'failed' | 'unconfirmed' | 'off' | 'nothing' | 'stopped';
 export interface BoardShip {
   state: ShipState; tries: number; shas: string[]; files: string[] | null; at: number;
@@ -375,7 +378,7 @@ export const api = {
     return d as { task: BoardTask };
   },
   taskOutput: (id: string) => get<{ sid: string; pid: string | null; project: string | null; tldr: string | null; summary: string | null; answer: string | null; text: string | null }>(`/api/board/${enc(id)}/output`),
-  taskAction: async (id: string, action: 'route' | 'run' | 'again' | 'answer' | 'stop' | 'mode' | 'close' | 'delete' | 'join' | 'pause' | 'seen' | 'merge' | 'fan' | 'ship', b: Record<string, unknown> = {}) => {
+  taskAction: async (id: string, action: 'route' | 'run' | 'again' | 'answer' | 'stop' | 'mode' | 'close' | 'delete' | 'join' | 'pause' | 'seen' | 'merge' | 'fan' | 'ship' | 'say', b: Record<string, unknown> = {}) => {
     const r = await post(`/api/board/${enc(id)}/${action}`, b), d = await r.json();
     if (!r.ok) throw new Error(d.error || String(r.status));
     return d as { task?: BoardTask; ok?: boolean };

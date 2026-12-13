@@ -10,10 +10,15 @@
 //     the terminal dialog waits for the hook), then Claude Code's own dialog decides as usual;
 //     an answer in the terminal first settles it too (PostToolUse / Stop drop it)
 // Pending requests are kept in memory only: a restart drops the held HTTP requests too.
+//
+// Runs through the Agent SDK (claudesdk.mjs, CODETYCOON_CLAUDE_SDK=1) ask through canUseTool
+// instead (askLive): the same card, but it waits as long as the run may last. Their hook
+// request gets no decision at once, so Claude Code goes on to canUseTool.
 import crypto from 'node:crypto';
 import { db } from './db.mjs';
 import { runningTaskFor, grantLive } from './board.mjs';
 import { followRunning, grantFollow } from './replies.mjs';
+import { sdkSession, setPermissionAsker } from './claudesdk.mjs';
 
 const RUN_WAIT = Math.max(30, Number(process.env.CODETYCOON_PERM_WAIT_RUN) || 540) * 1000;
 const OWN_WAIT = Math.max(10, Number(process.env.CODETYCOON_PERM_WAIT) || 45) * 1000;
@@ -37,9 +42,25 @@ export function listPerms() { return { perms: [...pending.values()].sort((a, b) 
 const decision = (behavior, message) => ({ hookSpecificOutput: { hookEventName: 'PermissionRequest',
   decision: behavior === 'allow' ? { behavior } : { behavior, message: message || 'The user denied this in Code Tycoon.' } } });
 
-// h: the hook payload; respond(body | null) answers the held HTTP request (null = no decision)
-export function onPermissionRequest(h, respond) {
+// An SDK run's request (canUseTool): the card waits up to `wait` ms (the run's own limit), or
+// until the run ends (signal). Resolves 'allow' | 'allow-all' | 'deny' | null (no answer).
+const SDK_WAIT = Number(process.env.CODETYCOON_TASK_MINUTES || 60) * 60e3;
+export function askLive(h, signal, wait = SDK_WAIT) {
+  return new Promise(resolve => {
+    const r = onPermissionRequest(h, (body, ans) => {
+      const b = body?.hookSpecificOutput?.decision?.behavior;
+      resolve(b === 'allow' ? (/^allow all/i.test(ans || '') ? 'allow-all' : 'allow') : b === 'deny' ? 'deny' : null);
+    }, { wait, sdk: true });
+    if (r && signal) signal.addEventListener('abort', () => r.respond(null), { once: true });
+  });
+}
+setPermissionAsker(askLive);
+
+// h: the hook payload; respond(body | null, answer) answers the held HTTP request (null = no decision)
+export function onPermissionRequest(h, respond, { wait = null, sdk = false } = {}) {
   const sid = h.session_id || null, tool = String(h.tool_name || 'a tool');
+  // the hook of a session the SDK drives: no decision here, its canUseTool asks (askLive)
+  if (!sdk && sdkSession(sid)) return respond(null);
   const input = h.tool_input || {};
   const task = runningTaskFor({ sid, cwd: h.cwd });
   const follow = !task && sid ? followRunning(sid) : null;
@@ -54,12 +75,12 @@ export function onPermissionRequest(h, respond) {
     title: task?.title || follow?.title || s?.title || null,
     tool, cmd, detail: cmd ? null : JSON.stringify(input).slice(0, 600), why: String(input.description || '').slice(0, 300),
     rules: cmd ? [`${tool}(${cmd})`] : [tool],
-    at: Date.now(), until: Date.now() + (task || follow ? RUN_WAIT : OWN_WAIT), respond: null, timer: null,
+    at: Date.now(), until: Date.now() + (wait ?? (task || follow ? RUN_WAIT : OWN_WAIT)), respond: null, timer: null,
   };
-  r.respond = body => {
+  r.respond = (body, ans) => {
     if (!pending.has(r.id)) return;
     pending.delete(r.id); clearTimeout(r.timer);
-    try { respond(body); } catch {}
+    try { respond(body, ans); } catch {}
     changed();
   };
   r.timer = setTimeout(() => r.respond(null), r.until - r.at);
@@ -91,8 +112,8 @@ export function answerPerm(id, answer) {
   if (r.owner.kind === 'task') grantLive(r.owner.id, answer, r.rules);
   else if (r.owner.kind === 'reply') grantFollow(r.owner.sid, answer, r.rules);
   else if (all && r.sid) allowAllSessions.add(r.sid);
-  r.respond(decision(yes ? 'allow' : 'deny'));
+  r.respond(decision(yes ? 'allow' : 'deny'), answer);
   // "Allow all" answers the rest of the same task / session at once
-  if (all) for (const x of [...pending.values()]) if (x.sid === r.sid || (r.owner.kind === 'task' && x.owner.kind === 'task' && x.owner.id === r.owner.id)) x.respond(decision('allow'));
+  if (all) for (const x of [...pending.values()]) if (x.sid === r.sid || (r.owner.kind === 'task' && x.owner.kind === 'task' && x.owner.id === r.owner.id)) x.respond(decision('allow'), answer);
   return { ok: true };
 }

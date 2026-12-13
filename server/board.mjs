@@ -61,7 +61,26 @@ const planning = new Set(); // task ids whose plan is being made
 const newId = () => crypto.randomBytes(5).toString('hex');
 
 const openAsks = t => t.asks.filter(a => a.answer == null);
-const view = t => { const w = blockedBy(t); return { ...t, open: openAsks(t).length, wait: w ? { id: w.id, text: w.text.slice(0, 100), project: w.project } : null }; };
+const view = t => { const w = blockedBy(t); return { ...t, open: openAsks(t).length, wait: w ? { id: w.id, text: w.text.slice(0, 100), project: w.project } : null, live: activity.get(t.id) || null }; };
+// What a running task is doing right now (Agent SDK runs only, claudesdk.mjs): the last few
+// tool calls and lines it wrote, plus what the user sent it. Memory only, never saved; pushed
+// to the UI at most once a second.
+const activity = new Map(); // task id -> { at, log: [{ at, kind, label }], say }
+const LIVE_LOG = 12;
+const livePush = new Map(); // task id -> timer
+function onActivity(t, ev) {
+  const a = activity.get(t.id) || { at: 0, log: [], say: null, send: true };
+  a.at = Date.now();
+  if (ev.kind === 'say') a.say = ev.label;
+  else { a.log.push({ at: a.at, kind: ev.kind, label: ev.label }); if (a.log.length > LIVE_LOG) a.log.splice(0, a.log.length - LIVE_LOG); }
+  activity.set(t.id, a);
+  if (livePush.has(t.id)) return;
+  livePush.set(t.id, setTimeout(() => {
+    livePush.delete(t.id);
+    if (tasks.has(t.id)) for (const l of listeners) l({ type: 'board', task: view(t) });
+  }, 1000));
+}
+function endActivity(id) { activity.delete(id); clearTimeout(livePush.get(id)); livePush.delete(id); }
 function save(t, pub = true) {
   t.updated = Date.now();
   db.prepare('INSERT INTO board(id, created, v) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET v=excluded.v').run(t.id, t.created, JSON.stringify(t));
@@ -506,9 +525,14 @@ function run(t, retry = true) {
   let goOn = false, autoAnswered = false;
   const dep = depOf(t);
   const dirs = t.across ? acrossList().map(p => p.root) : dep && fs.existsSync(dep.root) ? [dep.root] : [];
+  // Agent SDK runs (claudesdk.mjs): done = the JSON report is in; costBase = the session's
+  // running total so far (its first result carries the earlier turns too)
+  const costBase = resume ? (t.sdkTotal?.sid === resume ? t.sdkTotal.v : t.cost) : 0;
   runAgent({ want: taskModel(t), tools: 'task', perm: t.mode, allow: t.allow, resume, persist: true, dirs, name: 'Task: ' + t.text.replace(/\s+/g, ' ').slice(0, 50),
-    budgetUsd: RUN_USD, cwd: t.wt ? t.wt.cwd : t.root, prompt, timeoutMs: RUN_MS, onSpawn: p => procs.set(t.id, p) })
-    .then(({ text, cost, sid, denials }) => {
+    budgetUsd: RUN_USD, cwd: t.wt ? t.wt.cwd : t.root, prompt, timeoutMs: RUN_MS, onSpawn: p => procs.set(t.id, p),
+    isDone: text => !!report(text).j, onEvent: ev => onActivity(t, ev), costBase })
+    .then(({ text, cost, sid, denials, total }) => {
+      if (total != null && sid) t.sdkTotal = { sid, v: total };
       const { j, prose } = report(text);
       // No JSON report: the turn ended mid-work ("I'm waiting for group A" with its agents still
       // out; nothing wakes a finished session up). That is never "done": resume the session and
@@ -574,6 +598,7 @@ function run(t, retry = true) {
     .finally(() => {
       rec.ended = Date.now();
       procs.delete(t.id);
+      endActivity(t.id);
       // on to the next step, in the same session, keeping the project
       if (goOn && tasks.has(t.id)) { save(t, false); return run(t, false); }
       // finished: its TL;DR waits in the to-do until the user has seen it
@@ -701,9 +726,11 @@ Resolve every conflict so the result keeps both sides' intent: your task's chang
 End with this JSON report as the very last thing: {"status": "done" | "failed", "summary": "what you kept from each side, 2 sentences at most"}`;
   const resume = provider() === 'claude' && t.provider === 'claude' && t.sid ? t.sid : null;
   try {
-    const { text, cost, sid } = await runAgent({ want: taskModel(t), tools: 'task', perm: t.mode, allow: t.allow, resume, persist: true, name: 'Merge: ' + taskTitle(t).slice(0, 50),
-      budgetUsd: RUN_USD, cwd: w.cwd, prompt, timeoutMs: 30 * 60e3, onSpawn: p => procs.set(t.id, p) });
+    const { text, cost, sid, total } = await runAgent({ want: taskModel(t), tools: 'task', perm: t.mode, allow: t.allow, resume, persist: true, name: 'Merge: ' + taskTitle(t).slice(0, 50),
+      budgetUsd: RUN_USD, cwd: w.cwd, prompt, timeoutMs: 30 * 60e3, onSpawn: p => procs.set(t.id, p),
+      isDone: text => !!report(text).j, costBase: resume ? (t.sdkTotal?.sid === resume ? t.sdkTotal.v : t.cost) : 0 });
     t.cost += cost || 0; t.sid = sid || t.sid;
+    if (total != null && sid) t.sdkTotal = { sid, v: total };
     const { j } = report(text);
     const left = unresolved(w, m.files);
     if (j?.status === 'failed' || left.length) {
@@ -1112,6 +1139,22 @@ export function setMode(id, mode) {
   if (!t) return { error: 'unknown task' };
   t.mode = mode === 'ask' ? 'ask' : 'full';
   save(t);
+  procs.get(id)?.setMode?.(t.mode); // an Agent SDK run switches at once
+  return { task: view(t) };
+}
+
+// a message into the running session (Agent SDK runs only): it reads it at its next step;
+// kept with the task's answers so a later run's history has it too
+export function say(id, text) {
+  const t = get(id);
+  if (!t) return { error: 'unknown task' };
+  text = String(text || '').trim().slice(0, 4000);
+  if (!text) return { error: 'empty message' };
+  const p = procs.get(id);
+  if (t.state !== 'running' || !p?.send) return { error: 'only a running task started with the Agent SDK takes messages' };
+  if (!p.send(text)) return { error: 'the run is finishing' };
+  t.asks.push({ id: newId(), run: t.runs.length - 1, step: t.runs.at(-1)?.step ?? null, kind: 'info', question: 'Sent while it ran', why: '', options: [], answer: text, answeredAt: Date.now(), sent: true });
+  save(t);
   return { task: view(t) };
 }
 
@@ -1129,7 +1172,7 @@ export function runningTaskFor({ sid, cwd }) {
 export function grantLive(id, answer, rules = []) {
   const t = get(id);
   if (!t) return;
-  if (/^allow all/i.test(answer)) t.mode = 'full';
+  if (/^allow all/i.test(answer)) { t.mode = 'full'; procs.get(id)?.setMode?.('full'); }
   else if (/^allow/i.test(answer)) t.allow = [...new Set([...t.allow, ...rules])];
   else t.liveDenied = [...new Set([...(t.liveDenied || []), ...rules])];
   save(t);
@@ -1207,6 +1250,7 @@ export function boardAction(id, action, b = {}) {
     case 'answer': return answer(id, String(b.ask || ''), b.answer, !!b.all);
     case 'stop': return stop(id);
     case 'mode': return setMode(id, b.mode);
+    case 'say': return say(id, b.text);
     case 'close': return close(id);
     case 'merge': return mergeNow(id);
     case 'ship': return shipNow(id);

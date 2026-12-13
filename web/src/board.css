@@ -77,6 +77,24 @@
 .bd-run b { color: var(--text); }
 .bd-sum { flex-basis: 100%; color: var(--text); white-space: pre-wrap; }
 .bd-qa { margin-top: 8px; font-size: 12.5px; display: grid; gap: 3px; }
+/* a running Agent SDK task: its work log, last words and a box to message it */
+.bd-now { font-size: 12px; min-width: 0; }
+.bd-work { margin: 4px 0 10px; border-left: 2px solid var(--line-2); padding: 2px 0 2px 12px; display: grid; gap: 6px; }
+.bd-work-head { font-size: 12.5px; font-weight: 600; display: flex; align-items: center; gap: 7px; }
+.bd-pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--text); animation: bd-pulse 1.6s ease-in-out infinite; }
+@keyframes bd-pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .bd-pulse { animation: none; } }
+.bd-wk-list { display: grid; gap: 1px; max-height: 220px; overflow-y: auto; }
+.bd-wk { display: flex; align-items: baseline; gap: 7px; font-size: 12.5px; line-height: 1.55; min-width: 0; }
+.bd-wk-i { width: 10px; flex-shrink: 0; color: var(--dim); text-align: center; }
+.bd-wk-v { flex-shrink: 0; color: var(--text); }
+.bd-wk-t { font: 12px var(--mono); color: var(--muted); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bd-wk.you .bd-wk-v { font-weight: 600; }
+.bd-wk.you .bd-wk-t { font-family: var(--ui); color: var(--text); }
+.bd-wk.wait .bd-wk-t { font-family: var(--ui); }
+.bd-wk-list .bd-wk:last-child .bd-wk-i { color: var(--text); }
+.bd-say { font-size: 12.5px; font-style: italic; color: var(--muted); white-space: pre-wrap; }
+.bd-tell { display: flex; gap: 6px; align-items: flex-end; }
 .bd-state.paused { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--text); }
 .bd-dots { letter-spacing: 2px; color: var(--text); }
 .bd-steps { margin: 8px 0 4px; display: grid; gap: 5px; font-size: 12.5px; }
