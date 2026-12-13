@@ -307,7 +307,6 @@ button{font:inherit;cursor:pointer;color:inherit}
 .tour{position:relative;display:block;width:100%;border:0;background:#000;padding:0;aspect-ratio:16/9}
 .tour img{width:100%;height:100%;object-fit:cover}
 .tour__play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:inline-flex;align-items:center;gap:12px;padding:8px 22px 8px 8px;border-radius:var(--r-full);background:#fff;box-shadow:var(--shadow-md);font-weight:600;font-size:.9375rem;color:var(--text);white-space:nowrap}
-.explainer{max-width:880px;margin:40px auto 0}
 .tour__play i{display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;background:var(--ink);color:#fff}
 
 /* built with */
@@ -441,7 +440,7 @@ button{font:inherit;cursor:pointer;color:inherit}
     <p class="hero__sub">Start free with the PC you already work on. Move to your own server when you want agents working with the PC off.</p>
     <div class="ctas">
       <a class="start" href="https://app.codetycoon.dev/_/welcome">Start free<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a>
-      <button class="link" type="button" data-tour-open>Watch the 47-second tour</button>
+      <button class="link" type="button" data-tour-open>Watch the 1-minute tour</button>
     </div>
     <div class="micro">
       <span><svg><use href="#i-check"/></svg>Free, sign in with GitHub</span>
@@ -452,8 +451,8 @@ button{font:inherit;cursor:pointer;color:inherit}
   </div>
   <div class="hero__art" id="tour">
     <div class="window">
-      <div class="window__bar"><span class="wdot"></span><span class="wdot"></span><span class="wdot"></span><span class="window__title">code-tycoon tour · 0:47</span></div>
-      <button class="tour" type="button" data-tour data-video="media/explainer-hero.mp4" data-label="Code Tycoon in 47 seconds" aria-label="Play the 47 second tour">
+      <div class="window__bar"><span class="wdot"></span><span class="wdot"></span><span class="wdot"></span><span class="window__title">code-tycoon tour · 1:00</span></div>
+      <button class="tour" type="button" data-tour data-video="media/explainer-hero.mp4" data-label="Code Tycoon in one minute" aria-label="Play the one-minute tour">
         <img src="media/explainer-hero-poster.webp" width="1600" height="900" alt="" fetchpriority="high">
         <span class="tour__play"><i><svg width="18" height="18"><use href="#i-play"/></svg></i>Play the tour</span>
       </button>
@@ -655,15 +654,6 @@ button{font:inherit;cursor:pointer;color:inherit}
           <div class="btask__line">Three links pointed at the old docs domain. Updated them in site-footer.tsx; the type check and build pass.</div>
         </div>
       </div>
-    </div>
-  </div>
-  <div class="explainer">
-    <div class="window">
-      <div class="window__bar"><span class="wdot"></span><span class="wdot"></span><span class="wdot"></span><span class="window__title">hand off tasks · 1:09</span></div>
-      <button class="tour" type="button" data-video="media/explainer-tasks.mp4" data-label="Hand off tasks, get reports back" aria-label="Play the video: Hand off tasks, get reports back (1:09)">
-        <img src="media/explainer-tasks-poster.webp" width="1280" height="720" loading="lazy" alt="">
-        <span class="tour__play"><i><svg width="18" height="18"><use href="#i-play"/></svg></i>Watch · 1:09</span>
-      </button>
     </div>
   </div>
 </section>
