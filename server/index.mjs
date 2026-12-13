@@ -39,6 +39,7 @@ import { startSignin, signinState, savedAccount, signOut, DEFAULT_RELAY } from '
 import { onSync, syncStatus, setSync, syncSoon, syncProject, rebaseNow } from './gitsync.mjs';
 import { startAccountWatch } from './accounts.mjs';
 import { history, exportHistory } from './history.mjs';
+import { conversation, conversationVersion } from './conversation.mjs';
 
 // Shared secret the hook sends, so no web page can post fake activity to /hook.
 const TOKEN_FILE = path.join(DATA_DIR, 'token');
@@ -483,6 +484,16 @@ const server = http.createServer(async (req, res) => {
           } catch (e) { return send(res, 500, { error: e.message }, req); }
         }
         return send(res, 200, { hooks: allHooksInstalled(), autostart: autostartSupported() ? autostartInstalled() : null }, req);
+      }
+      // one session as a conversation (prompts, replies, tool calls); ?ver= answers { same: true } while nothing changed
+      if (parts[1] === 'session' && parts[2] && parts[3] === 'conversation' && req.method === 'GET') {
+        const sid = decodeURIComponent(parts[2]);
+        const ver = u.searchParams.get('ver');
+        if (ver && ver === conversationVersion(sid)) return send(res, 200, { same: true }, req);
+        const c = conversation(sid, { limit: Math.min(5000, Math.max(50, Number(u.searchParams.get('limit')) || 400)) });
+        if (!c) return send(res, 404, { error: 'not found' }, req);
+        c.state = openSessions(c.session.pid).find(x => x.id === sid)?.state || null;
+        return send(res, 200, c, req);
       }
       // how sessions use context and cache, machine-wide or for one project (?pid=)
       if (parts[1] === 'coach') {

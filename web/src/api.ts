@@ -327,7 +327,20 @@ export type PermRequest = {
   tool: string; cmd: string | null; detail: string | null; why: string; at: number; until: number;
 };
 
+// One session as a conversation (server/conversation.mjs)
+export type ConvMsg =
+  | { k: 'user'; ts: number | null; text: string; queued?: boolean }
+  | { k: 'text'; ts: number | null; text: string }
+  | { k: 'note'; ts: number | null; text: string }
+  | { k: 'tool'; ts: number | null; id: string | null; name: string; title: string; input: string; lang?: 'diff' | 'code' | 'shell'; out: string | null; err: boolean };
+export type Conversation = {
+  session: { id: string; pid: string; project: string | null; title: string | null; cwd: string | null; branch: string | null; model: string | null;
+    entrypoint: string | null; first: number | null; last: number | null; source: 'transcript' | 'index' };
+  total: number; messages: ConvMsg[]; ver: string; state: string | null;
+};
+
 export const api = {
+  conversation: (sid: string, limit = 400, ver = '') => get<Conversation | { same: true }>(`/api/session/${enc(sid)}/conversation?limit=${limit}${ver ? '&ver=' + enc(ver) : ''}`),
   projects: (all = false, lite = false) => get<{ projects: Project[]; sessions: OpenSession[]; summarizer: { enabled: boolean; running: boolean; total: number; done: number }; plan?: PlanUsage | null }>(`/api/projects${all ? '?all=1' : lite ? '?lite=1' : ''}`),
   // one project's card (phone project page)
   project: (id: string) => get<{ project: Project }>(`/api/projects/${enc(id)}`),

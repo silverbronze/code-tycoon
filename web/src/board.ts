@@ -288,7 +288,7 @@ export class BoardPanel {
     note.value = this.drafts.get(key) || ''; autoGrow(note);
     const sug = r.canFollow && !running && r.text ? this.suggestable(note, key, 'reply', r.sid, `${r.at}:${r.follow?.at || 0}`, 'A follow-up for the same session') : null;
     const send = () => { if (note.value.trim()) this.replyAct(r, 'follow', { note: note.value }); else note.focus(); };
-    const open = () => { location.hash = '#/p/' + encodeURIComponent(r.pid) + '/s/' + encodeURIComponent(r.sid); };
+    const open = () => { location.hash = '#/p/' + encodeURIComponent(r.pid) + '/chat/' + encodeURIComponent(r.sid); };
     return h('div', { class: 'bd-item reply' + (running ? ' running' : ''), 'data-key': key },
       h('div', { class: 'bd-ihead' }, h('span', { class: 'bd-tag' + (asks.length ? ' alarm' : '') }, running ? 'Working' : asks.length ? 'Allow?' : 'Reply'), h('span', { class: 'bd-proj' }, r.project),
         h('span', { class: 'bd-task', title: r.prompt }, short(r.prompt, 140)), h('span', { class: 'bd-part', title: new Date(r.at).toLocaleString() }, ago(r.at))),
@@ -307,7 +307,7 @@ export class BoardPanel {
         h('button', { class: 'chip go', disabled: busy || running, title: 'Seen: take it off the to-do', onclick: () => this.replyAct(r, 'ok') }, 'OK'),
         m.can ? h('button', { class: 'chip', disabled: busy || running, title: mergeTip, onclick: () => this.replyAct(r, 'merge') },
           r.merging || this.busy.has(key + ':merge') ? 'Merging…' : m.kind === 'main' ? 'Commit' : 'Merge') : null,
-        h('button', { class: 'chip ghost', title: 'Open the project and follow this session', onclick: open }, 'Open session')),
+        h('button', { class: 'chip ghost', title: 'Read the whole session: prompts, replies and tool calls', onclick: open }, 'Open session')),
       r.canFollow && !running ? h('div', { class: 'bd-answer' }, note,
         permSwitch(r.perm === 'ask' ? 'ask' : 'full', m => this.replyAct(r, 'perm', { mode: m }), { disabled: busy, scope: 'for follow-ups of this session' }),
         h('button', { class: 'chip', disabled: busy, title: 'One more turn of the same session, run in the background in its folder (Ctrl+Enter)', onclick: send }, 'Send follow-up'), sug) : null,
@@ -558,7 +558,7 @@ export class BoardPanel {
       h('div', { class: 'bd-opts' },
         h('button', { class: 'chip go', disabled: busy, onclick: () => this.act(t, 'run', {}, key) }, 'Continue'),
         h('button', { class: 'chip', disabled: busy, title: 'Run the remaining steps without stopping', onclick: () => this.act(t, 'run', { pause: false }, key) }, 'Continue without pausing'),
-        t.sid && this.data?.projects.find(p => p.id === t.pid)?.tracked ? h('button', { class: 'chip', onclick: () => { location.hash = '#/p/' + encodeURIComponent(t.pid!) + '/s/' + encodeURIComponent(t.sid!); } }, 'Open the session') : null),
+        t.sid && this.data?.projects.find(p => p.id === t.pid)?.tracked ? h('button', { class: 'chip', onclick: () => { location.hash = '#/p/' + encodeURIComponent(t.pid!) + '/chat/' + encodeURIComponent(t.sid!); } }, 'Open the session') : null),
       this.err(key));
   }
 
@@ -940,7 +940,7 @@ function showOutput(t: BoardTask, tracked: boolean) {
       t.answer ? h('div', { class: 'bd-reply' }, ...mdBlocks(t.answer)) : null,
       body,
       h('div', { class: 'bd-opts' },
-        tracked && t.pid && t.sid ? h('button', { class: 'chip', onclick: () => { close(); location.hash = '#/p/' + encodeURIComponent(t.pid!) + '/s/' + encodeURIComponent(t.sid!); } }, 'Open the session') : null,
+        tracked && t.pid && t.sid ? h('button', { class: 'chip', onclick: () => { close(); location.hash = '#/p/' + encodeURIComponent(t.pid!) + '/chat/' + encodeURIComponent(t.sid!); } }, 'Open the session') : null,
         h('button', { class: 'chip go', onclick: close }, 'Close'))));
   addEventListener('keydown', esc);
   document.body.append(wrap);

@@ -1,0 +1,157 @@
+// One session as a conversation, the way Claude Code shows it: your prompts, Claude's replies,
+// and each tool call with what went in and what came back. Read straight from the session's
+// transcript files (the DB only keeps what the city draws); Codex and Gemini sessions, whose
+// files have other formats, fall back to the prompts and tool calls the indexer stored.
+import fs from 'node:fs';
+import path from 'node:path';
+import { db } from './db.mjs';
+import { cleanPrompt, redact, noiseLine } from './transcript.mjs';
+import { isCodexFile } from './codex.mjs';
+import { isGeminiFile } from './gemini.mjs';
+
+const CLIP = 4000;
+function clip(s, n = CLIP) {
+  s = String(s ?? '').replace(/\x1b\[[0-9;]*m/g, '').replace(/\r\n/g, '\n').replace(/^\n+|\s+$/g, '');
+  return redact(s.length > n ? s.slice(0, n) + `\n… ${s.length - n} more characters` : s);
+}
+const one = s => String(s ?? '').replace(/\s+/g, ' ').trim();
+
+// a path as the session would say it: relative to its folder when inside it
+function relTo(p, cwd) {
+  if (!p) return '';
+  const a = String(p).replace(/\\/g, '/'), c = cwd ? String(cwd).replace(/\\/g, '/').replace(/\/$/, '') : '';
+  return c && a.toLowerCase().startsWith(c.toLowerCase() + '/') ? a.slice(c.length + 1) : a;
+}
+
+// One tool_use block -> { name, title, input }: the line Claude Code shows, and the call's body.
+export function toolView(b, cwd) {
+  const name = b.name || 'tool', i = b.input || {};
+  const p = relTo(i.file_path || i.notebook_path || i.path, cwd);
+  switch (name) {
+    case 'Read': return { name, title: p + (i.offset ? ` (from line ${i.offset})` : ''), input: '' };
+    case 'Write': return { name, title: p, input: clip(i.content, 2500), lang: 'code' };
+    case 'Edit': return { name, title: p, input: diff(i.old_string, i.new_string), lang: 'diff' };
+    case 'MultiEdit': return { name, title: p, input: (i.edits || []).map(e => diff(e.old_string, e.new_string)).join('\n…\n'), lang: 'diff' };
+    case 'NotebookEdit': return { name, title: p, input: clip(i.new_source, 2500), lang: 'code' };
+    case 'Bash': case 'PowerShell': return { name, title: one(i.description) || one(i.command).slice(0, 120), input: clip(i.command, 3000), lang: 'shell' };
+    case 'Grep': return { name, title: `"${one(i.pattern)}"` + (p ? ` in ${p}` : '') + (i.glob ? ` (${i.glob})` : ''), input: '' };
+    case 'Glob': return { name, title: one(i.pattern) + (p ? ` in ${p}` : ''), input: '' };
+    case 'WebFetch': return { name, title: one(i.url), input: clip(i.prompt, 1500) };
+    case 'WebSearch': return { name, title: one(i.query), input: '' };
+    case 'Agent': case 'Task': return { name: 'Agent', title: one(i.description) + (i.subagent_type ? ` (${i.subagent_type})` : ''), input: clip(i.prompt, 3000) };
+    case 'Skill': return { name, title: one(i.skill) + (i.args ? ' ' + one(i.args).slice(0, 80) : ''), input: '' };
+    case 'TodoWrite': return { name: 'Todos', title: `${(i.todos || []).length} items`, input: (i.todos || []).map(t => `${t.status === 'completed' ? '[x]' : t.status === 'in_progress' ? '[~]' : '[ ]'} ${one(t.content)}`).join('\n') };
+    case 'AskUserQuestion': return { name: 'Question', title: one(i.questions?.[0]?.question), input: (i.questions || []).map(q => one(q.question) + '\n' + (q.options || []).map(o => '  - ' + one(o.label)).join('\n')).join('\n\n') };
+  }
+  const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
+  const body = Object.keys(i).length ? clip(JSON.stringify(i, null, 2), 2500) : '';
+  if (mcp) return { name: mcp[1].replace(/^claude_ai_/, '').replace(/^plugin_[^_]+_/, ''), title: mcp[2].replace(/_/g, ' '), input: body };
+  return { name, title: '', input: body };
+}
+function diff(a, b) {
+  const lines = (s, m) => String(s ?? '').split('\n').map(l => m + l);
+  return clip([...lines(a, '- '), ...lines(b, '+ ')].join('\n'), 3000);
+}
+
+function resultOf(c) {
+  if (typeof c === 'string') return c;
+  if (Array.isArray(c)) return c.map(b => b?.type === 'text' ? b.text : b?.type === 'image' ? '[image]' : '').filter(Boolean).join('\n');
+  return '';
+}
+
+// Claude Code transcript lines -> messages, in order.
+//   { k: 'user', text }  { k: 'text', text }  { k: 'tool', id, name, title, input, out, err }  { k: 'note', text }
+export function parseConversation(lines, cwd = null) {
+  const out = [], tools = new Map();
+  let lastMsg = null;
+  for (const line of lines) {
+    if (!line || line[0] !== '{' || noiseLine(line)) continue;
+    let o; try { o = JSON.parse(line); } catch { continue; }
+    if (o.isSidechain) continue;
+    const ts = Date.parse(o.timestamp) || null;
+    cwd = o.cwd || cwd;
+    if (o.type === 'system' && o.subtype === 'compact_boundary') { out.push({ k: 'note', ts, text: 'Conversation compacted' }); lastMsg = null; continue; }
+    if (o.type === 'user') {
+      const c = o.message?.content;
+      if (Array.isArray(c)) for (const b of c) if (b?.type === 'tool_result') {
+        const t = tools.get(b.tool_use_id);
+        if (t) { t.out = clip(resultOf(b.content)); t.err = !!b.is_error; }
+      }
+      if (o.isMeta || (Array.isArray(c) && c.every(b => b?.type === 'tool_result'))) continue;
+      const text = cleanPrompt(c);
+      if (!text) continue;
+      lastMsg = null;
+      if (/^This session is being continued from a previous conversation/.test(text)) { out.push({ k: 'note', ts, text: 'Continued from an earlier conversation (summary sent to Claude)' }); continue; }
+      if (/^\[Request interrupted by user/.test(text)) { out.push({ k: 'note', ts, text: 'Interrupted by you' }); continue; }
+      out.push({ k: 'user', ts, text });
+      continue;
+    }
+    if (o.type === 'attachment' && o.attachment?.type === 'queued_command' && o.attachment.commandMode === 'prompt') {
+      const text = cleanPrompt(o.attachment.prompt);
+      if (text) { out.push({ k: 'user', ts, text, queued: true }); lastMsg = null; }
+      continue;
+    }
+    if (o.type !== 'assistant') continue;
+    const m = o.message || {};
+    for (const b of Array.isArray(m.content) ? m.content : []) {
+      if (b?.type === 'text' && b.text?.trim()) {
+        if (m.model === '<synthetic>' && /^No response requested/.test(b.text)) continue;
+        // one reply is often written across several records: keep it one message
+        if (lastMsg && lastMsg.mid === m.id && m.id) { lastMsg.text += '\n\n' + redact(b.text.trim()); continue; }
+        lastMsg = { k: 'text', ts, text: redact(b.text.trim()), mid: m.id };
+        out.push(lastMsg);
+      } else if (b?.type === 'tool_use') {
+        const t = { k: 'tool', ts, id: b.id, ...toolView(b, cwd), out: null, err: false };
+        tools.set(b.id, t); out.push(t); lastMsg = null;
+      }
+    }
+  }
+  for (const m of out) delete m.mid;
+  return out;
+}
+
+// Codex / Gemini: what the indexer kept (prompts and tool calls), no replies.
+function fromDb(sid) {
+  const out = [];
+  const tasks = db.prepare('SELECT id, ts, prompt FROM tasks WHERE session_id=? ORDER BY ts').all(sid);
+  const evs = db.prepare("SELECT task_id, ts, kind, tool, path, target, detail FROM events WHERE session_id=? AND inferred=0 AND kind != 'prompt' ORDER BY ts LIMIT 20000").all(sid);
+  const byTask = new Map();
+  for (const e of evs) { const l = byTask.get(e.task_id) || []; l.push(e); byTask.set(e.task_id, l); }
+  for (const t of tasks) {
+    out.push({ k: 'user', ts: t.ts, text: t.prompt || '(no text)' });
+    for (const e of byTask.get(t.id) || []) out.push({ k: 'tool', ts: e.ts, id: null, name: e.tool || e.kind, title: one(e.detail || e.path || e.target), input: '', out: null, err: false });
+  }
+  return out;
+}
+
+const filesOf = sid => db.prepare('SELECT file FROM transcripts WHERE session_id=? AND agent_id IS NULL').all(sid).map(r => r.file).filter(f => fs.existsSync(f));
+
+// changes whenever a file of the session grows: the page asks with it and gets { same: true } back
+export function conversationVersion(sid) {
+  let v = 0;
+  for (const f of filesOf(sid)) { try { const s = fs.statSync(f); v += s.size + Math.floor(s.mtimeMs); } catch {} }
+  return String(v);
+}
+
+// The session, its last `limit` messages, and how many there are in all.
+export function conversation(sid, { limit = 400 } = {}) {
+  const s = db.prepare('SELECT s.*, p.name project, p.root FROM sessions s LEFT JOIN projects p ON p.id = s.project_id WHERE s.id=?').get(sid);
+  if (!s) return null;
+  const files = filesOf(sid);
+  const claude = files.filter(f => !isCodexFile(f) && !isGeminiFile(f));
+  let msgs;
+  if (claude.length) {
+    msgs = [];
+    for (const f of claude) {
+      let txt; try { txt = fs.readFileSync(f, 'utf8'); } catch { continue; }
+      msgs.push(...parseConversation(txt.split('\n'), s.cwd));
+    }
+    if (claude.length > 1) msgs.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+  } else msgs = fromDb(sid);
+  const total = msgs.length;
+  return {
+    session: { id: s.id, pid: s.project_id, project: s.project || (s.root ? path.basename(s.root) : null), title: s.title, cwd: s.cwd, branch: s.branch,
+      model: s.model, entrypoint: s.entrypoint, first: s.first_ts, last: s.last_ts, source: claude.length ? 'transcript' : 'index' },
+    total, messages: msgs.slice(Math.max(0, total - limit)), ver: conversationVersion(sid),
+  };
+}
