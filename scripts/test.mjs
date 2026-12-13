@@ -35,7 +35,7 @@ if (!files.length) { console.error('no test files match ' + filters.join(' ')); 
 // realpath: on GitHub's Windows runner TEMP is an 8.3 short name (RUNNER~1) while git reports
 // the long one (runneradmin), so path comparisons in tests failed only in CI
 const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ct-test-')));
-for (const d of ['AppData/Roaming', 'AppData/Local', '.claude/projects']) fs.mkdirSync(path.join(home, d), { recursive: true });
+for (const d of ['AppData/Roaming', 'AppData/Local', '.claude/projects', 'tmp']) fs.mkdirSync(path.join(home, d), { recursive: true });
 const gitconfig = path.join(home, '.gitconfig');
 fs.writeFileSync(gitconfig, '[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n[commit]\n\tgpgsign = false\n');
 
@@ -46,10 +46,13 @@ Object.assign(env, {
   CT_TEST_HOME: home, CT_REPO: ROOT,
   GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0',
   CODETYCOON_AUTOUPDATE: '0',
+  // temp lives inside the home, so the home itself is not a temp folder: projects made there
+  // count as projects (isTempPath hides anything under os.tmpdir())
+  TEMP: path.join(home, 'tmp'), TMP: path.join(home, 'tmp'), TMPDIR: path.join(home, 'tmp'),
 });
 
 const args = ['--no-warnings', '--experimental-transform-types', '--import', pathToFileURL(path.join(TEST_DIR, 'setup.mjs')).href,
-  '--test', '--test-reporter=spec', '--test-force-exit', '--test-concurrency=4', ...passThrough, ...files];
+  '--experimental-test-module-mocks', '--test', '--test-reporter=spec', '--test-force-exit', '--test-concurrency=4', ...passThrough, ...files];
 const r = spawnSync(process.execPath, args, { cwd: home, env, stdio: 'inherit' });
 try { fs.rmSync(home, { recursive: true, force: true, maxRetries: 3 }); } catch {}
 process.exit(r.status ?? 1);

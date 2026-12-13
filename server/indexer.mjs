@@ -61,7 +61,9 @@ export function discover() {
     if (!files.length) continue;
     let pid = known.get(d.name), root = null;
     if (!pid) { root = folderCwd(dir, files.filter(f => path.dirname(f) === dir)); if (!root) continue; pid = projectId(root); }
-    if (!out.has(pid)) out.set(pid, { root: root || db.prepare('SELECT root FROM projects WHERE id=?').get(pid)?.root, slugs: new Set(), files: [] });
+    // a folder indexed before its project row existed (the watcher got there first) reads its cwd again:
+    // an undefined root threw on insert and stopped discovery of every project
+    if (!out.has(pid)) out.set(pid, { root: root || db.prepare('SELECT root FROM projects WHERE id=?').get(pid)?.root || folderCwd(dir, files.filter(f => path.dirname(f) === dir)) || null, slugs: new Set(), files: [] });
     const p = out.get(pid);
     p.slugs.add(d.name);
     for (const f of files) p.files.push({ file: f, slug: d.name });

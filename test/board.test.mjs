@@ -1,0 +1,265 @@
+// The task board end to end: routing, running, asks, steps, merging and shipping, with real
+// git projects and a scripted agent in place of Claude Code (fake-agent.mjs). No model is called.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { repo, scratch, git, write } from './helpers.mjs';
+import { agent, calls, installFakeAgent } from './fake-agent.mjs';
+
+await installFakeAgent();
+const { db, kvSet } = await import('../server/db.mjs');
+const { projectId, norm } = await import('../server/paths.mjs');
+
+// every project exists before the board first lists them (it caches the list for 10 minutes)
+const P = {};
+function addProject(name, root) {
+  root = norm(root);
+  const id = projectId(root);
+  db.prepare('INSERT OR REPLACE INTO projects(id, root, name, prompts) VALUES(?,?,?,1)').run(id, root, name);
+  return (P[name] = { name, root, pid: id });
+}
+for (const name of ['alpha', 'beta', 'gamma', 'delta']) addProject(name, repo({ 'README.md': `# ${name}\n`, 'src/app.js': 'export const v = 1;\n' }, name));
+{ const d = scratch('plainproj'); write(d, { 'package.json': '{"name":"plainproj"}' }); addProject('plainproj', d); }
+
+const recipe = (check, ship) => ({ recipe: { check: [{ run: check, when: null }], ship: [{ run: ship, when: null }], verify: null, live: null, screenshot: false, notes: null }, confirmed: true, off: false });
+const ok = 'node -e "process.exit(0)"', fail = 'node -e "console.error(\'2 tests failed\'); process.exit(1)"';
+const shipCmd = 'node -e "require(\'fs\').writeFileSync(\'SHIPPED\', \'1\')"';
+kvSet('ship:' + P.gamma.pid, recipe(ok, shipCmd));
+kvSet('ship:' + P.delta.pid, recipe(fail, shipCmd));
+
+const board = await import('../server/board.mjs');
+await new Promise(r => setImmediate(r)); // the module re-routes saved tasks right after load
+const { create, start, answer, fanOut, boardAction, listBoard, denialAsks } = board;
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const task = id => listBoard().tasks.find(t => t.id === id);
+async function until(what, fn, ms = 20e3) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = fn();
+    if (v) return v;
+    if (Date.now() > end) throw new Error('timed out waiting for ' + what);
+    await sleep(25);
+  }
+}
+const settle = (id, states = ['done', 'failed', 'needs-you', 'paused', 'stopped']) => until(`task ${id} to settle`, () => { const t = task(id); return t && states.includes(t.state) && !t.runs.some(r => !r.ended) ? t : null; });
+// a route answer naming projects by the p<n> numbers the router's prompt gave them
+const pn = (o, name) => 'p' + /(?:^|\n)p(\d+): (\S+) /g[Symbol.matchAll](o.prompt).find(m => m[2] === name)?.[1];
+
+// ---------------------------------------------------------------- creating and routing
+test('create: a picked project, and the errors', () => {
+  const r = create({ text: '[t-pick] tidy up', pid: P.alpha.pid });
+  assert.equal(r.task.state, 'ready');
+  assert.equal(r.task.route.how, 'you');
+  assert.equal(r.task.project, 'alpha');
+  assert.equal(create({ text: '   ' }).error, 'write a task first');
+  assert.equal(create({ text: 'x', pid: 'no/such/project' }).error, 'unknown project');
+  assert.match(create({ text: 'x'.repeat(8001) }).error, /too long/);
+  boardAction(r.task.id, 'delete');
+});
+
+test('a task that names one project is routed there without a model call', async () => {
+  const { task: t } = create({ text: '[t-named] fix the beta login redirect' });
+  assert.equal(t.state, 'ready');
+  assert.equal(t.project, 'beta');
+  assert.equal(t.route.how, 'named');
+  await sleep(20);
+  assert.equal(calls.filter(c => c.want === 'route' && c.token === '[t-named]').length, 0);
+  boardAction(t.id, 'delete');
+});
+
+test('the router places a task when sure, and asks the user when not', async () => {
+  agent.route('[t-sure]', o => ({ tasks: [{ text: '[t-sure] add caching', project: pn(o, 'gamma'), confidence: 0.92, why: 'caching lives there' }] }));
+  agent.route('[t-unsure]', o => ({ tasks: [{ text: '[t-unsure] something vague', project: pn(o, 'gamma'), confidence: 0.4, why: 'maybe', others: [{ project: pn(o, 'delta'), why: 'or here' }] }] }));
+  const a = create({ text: '[t-sure] add caching' }).task, b = create({ text: '[t-unsure] something vague' }).task;
+  const ta = await until('routed', () => task(a.id)?.state === 'ready' && task(a.id));
+  assert.equal(ta.project, 'gamma');
+  const tb = await until('unrouted', () => task(b.id)?.state === 'unrouted' && task(b.id));
+  assert.deepEqual(tb.route.picks.map(p => p.name), ['gamma', 'delta']);
+  assert.equal(boardAction(b.id, 'route', { pid: P.delta.pid }).task.project, 'delta', 'the user picks');
+  boardAction(a.id, 'delete'); boardAction(b.id, 'delete');
+});
+
+// regression: same-project pieces must be merged back, only a split across projects is worth it
+test('a list splits across projects only, and keeps what waits for what', async () => {
+  agent.route('[t-split]', o => ({ tasks: [
+    { text: '[t-split] build the API', project: pn(o, 'alpha'), confidence: 0.9 },
+    { text: '[t-split] use the API in the app', project: pn(o, 'beta'), confidence: 0.9, after: 1 },
+    { text: '[t-split] document the API', project: pn(o, 'alpha'), confidence: 0.9 },
+  ] }));
+  const first = create({ text: '[t-split]\n- build the API\n- use it in the app\n- document it' }).task;
+  const all = await until('split', () => { const l = listBoard().tasks.filter(t => t.group?.id === first.id); return l.length === 2 && l.every(t => t.state === 'ready') && l; });
+  const api = all.find(t => t.project === 'alpha'), app = all.find(t => t.project === 'beta');
+  assert.match(api.text, /build the API[\s\S]*document the API/, 'the two alpha pieces are one task');
+  assert.equal(app.after, api.id, 'the app task waits for the API task');
+  assert.equal(app.group.source, '[t-split]\n- build the API\n- use it in the app\n- document it');
+  for (const t of all) boardAction(t.id, 'delete');
+});
+
+test('one change for several projects waits for the user to confirm them, then fans out', async () => {
+  agent.route('[t-fan]', o => ({ tasks: [{ text: '[t-fan] add a privacy page', project: null, projects: [pn(o, 'alpha'), pn(o, 'beta')], why: 'both are sites' }] }));
+  const t = create({ text: '[t-fan] add a privacy page to all my sites' }).task;
+  const w = await until('targets', () => task(t.id)?.state === 'targets' && task(t.id));
+  assert.deepEqual(w.fan.picks.map(p => p.name).sort(), ['alpha', 'beta']);
+  fanOut(t.id, [P.alpha.pid, P.beta.pid], false);
+  const kids = listBoard().tasks.filter(x => x.group?.id === t.id);
+  assert.deepEqual(kids.map(x => x.project).sort(), ['alpha', 'beta']);
+  assert.ok(kids.every(x => x.group.fan && x.state === 'ready'));
+  for (const x of kids) boardAction(x.id, 'delete');
+});
+
+test('a question about all projects runs once, in a folder of its own', async () => {
+  agent.route('[t-all]', () => ({ tasks: [{ text: '[t-all] which projects have no tests?', project: null, scope: 'all', why: 'a look across all' }] }));
+  const t = create({ text: '[t-all] which projects have no tests?' }).task;
+  const r = await until('across', () => task(t.id)?.state === 'ready' && task(t.id));
+  assert.equal(r.across, true);
+  assert.equal(r.pid, null);
+  assert.equal(r.project, 'All projects');
+  boardAction(t.id, 'delete');
+});
+
+// ---------------------------------------------------------------- running, merging, shipping
+test('a finished task is merged into main and shipped after its checks pass', async () => {
+  agent.task('[t-ship]', { write: { 'src/feature.js': 'export const feature = true;\n' }, summary: 'Added the feature.' });
+  const t = create({ text: '[t-ship] add the feature', pid: P.gamma.pid, autoRun: true }).task;
+  const done = await until('live', () => task(t.id)?.ship?.state === 'live' && task(t.id), 30e3);
+  assert.equal(done.state, 'done');
+  assert.equal(done.wt.merge.state, 'merged');
+  assert.ok(fs.existsSync(path.join(P.gamma.root, 'src/feature.js')), 'the change is in the main folder');
+  assert.match(git(P.gamma.root, 'log', '-1', '--format=%s'), /^Merge task: /);
+  assert.ok(fs.existsSync(path.join(P.gamma.root, 'SHIPPED')), 'the ship step ran');
+  assert.equal(git(P.gamma.root, 'worktree', 'list').split('\n').length, 1, 'the worktree is gone');
+  const run = agent.runs('[t-ship]')[0];
+  assert.ok(norm(run.cwd).includes('/.claude/worktrees/task-') || run.cwd.includes(path.join('.claude', 'worktrees')), 'it ran in its own worktree');
+  assert.equal(run.perm, 'full');
+});
+
+// the gate: a check that fails goes back to the session to fix, and after FIX_TRIES the
+// merge is reverted; the ship steps never run
+test('a failing check never ships: the session gets the output, then the merge is reverted', async () => {
+  agent.task('[t-gate]',
+    { write: { 'src/broken.js': 'export const broken = 1;\n' }, summary: 'Added it.' },
+    { summary: 'Looked at the failure.' },
+    { summary: 'Tried again.' });
+  const t = create({ text: '[t-gate] add a broken thing', pid: P.delta.pid, autoRun: true }).task;
+  const failed = await until('ship to give up', () => task(t.id)?.ship?.state === 'failed' && task(t.id), 40e3);
+  assert.equal(failed.state, 'needs-you');
+  assert.equal(failed.ship.stage, 'check');
+  assert.ok(failed.ship.back?.ok, 'the merge was reverted');
+  assert.ok(!fs.existsSync(path.join(P.delta.root, 'SHIPPED')), 'nothing shipped');
+  assert.ok(!fs.existsSync(path.join(P.delta.root, 'src/broken.js')), 'the change is out of main');
+  const runs = agent.runs('[t-gate]');
+  assert.equal(runs.length, 3, 'the first run and two fixes');
+  assert.match(runs[1].prompt, /Shipping your work failed at the check step[\s\S]*2 tests failed/);
+  assert.equal(runs[1].resume, failed.sid, 'the fix resumes the same session');
+  const ask = failed.asks.find(a => a.shipAsk && a.answer == null);
+  assert.match(ask.question, /Shipping failed/);
+  answer(t.id, ask.id, 'Leave it');
+  assert.equal(task(t.id).state, 'done');
+});
+
+// regression: a run that ended "waiting for" its agents was reported as done
+test('a reply without a report is resumed, then fails; it is never done', async () => {
+  const words = { text: 'I started three agents and am waiting for them.' };
+  agent.task('[t-cut]', words, words, words);
+  const t = create({ text: '[t-cut] research the options', pid: P.plainproj.pid, autoRun: true }).task;
+  const r = await settle(t.id);
+  assert.equal(r.state, 'failed');
+  assert.match(r.error, /without finishing its work/);
+  const runs = agent.runs('[t-cut]');
+  assert.equal(runs.length, 3);
+  assert.match(runs[1].prompt, /ended without the JSON report/);
+  assert.equal(runs[2].resume, runs[1].resume);
+});
+
+test('questions become the user\'s to-do; the answer resumes the session once', async () => {
+  agent.task('[t-ask]',
+    { status: 'needs-you', summary: 'Need a colour.', asks: [{ kind: 'decision', question: 'Blue or green buttons?', options: ['Blue', 'Green'] }] },
+    { summary: 'Made them green.' });
+  const t = create({ text: '[t-ask] restyle the buttons', pid: P.plainproj.pid, autoRun: true }).task;
+  const w = await settle(t.id);
+  assert.equal(w.state, 'needs-you');
+  assert.equal(w.open, 1);
+  answer(t.id, w.asks[0].id, 'Green');
+  const d = await until('done', () => task(t.id)?.state === 'done' && task(t.id));
+  const runs = agent.runs('[t-ask]');
+  assert.equal(runs[1].resume, d.sid);
+  assert.match(runs[1].prompt, /Blue or green buttons\?[\s\S]*answered[^:]*: Green/);
+  assert.equal(answer(t.id, w.asks[0].id, 'Blue').error, 'already answered');
+});
+
+test('blocked commands become Allow/Deny asks, and an answer carries into the next run', async () => {
+  agent.task('[t-perm]',
+    { status: 'done', summary: 'Could not publish.', denials: [
+      { tool_name: 'Bash', tool_input: { command: 'npm publish', description: 'Publish the package' } },
+      { tool_name: 'Bash', tool_input: { command: 'ls -la && cat package.json' } }] },
+    { summary: 'Published.' });
+  const t = create({ text: '[t-perm] publish it', pid: P.plainproj.pid, mode: 'ask', autoRun: true }).task;
+  const w = await settle(t.id);
+  assert.equal(w.state, 'needs-you');
+  assert.deepEqual(w.asks.map(a => a.cmd), ['npm publish'], 'a blocked look-around is not worth a to-do');
+  answer(t.id, w.asks[0].id, 'Allow');
+  await until('done', () => task(t.id)?.state === 'done');
+  const runs = agent.runs('[t-perm]');
+  assert.ok(runs[1].allow.includes('Bash(npm publish)'));
+  assert.equal(runs[1].perm, 'ask');
+});
+
+test('denialAsks: one ask per command, look-arounds skipped, tools by name', () => {
+  const asks = denialAsks([
+    { tool_name: 'Bash', tool_input: { command: 'rm -rf dist' } },
+    { tool_name: 'Bash', tool_input: { command: 'rm -rf dist' } },
+    { tool_name: 'Bash', tool_input: { command: 'git status && ls' } },
+    { tool_name: 'Bash', tool_input: { command: 'cat a > b' } },
+    { tool_name: 'WebFetch', tool_input: { url: 'https://x.dev' } },
+  ], 0);
+  assert.deepEqual(asks.map(a => a.cmd || a.tool), ['rm -rf dist', 'cat a > b', 'WebFetch']);
+  assert.deepEqual(asks[0].rules, ['Bash(rm -rf dist)', 'PowerShell(rm -rf dist)']);
+});
+
+test('a planned task runs one step per turn in the same session', async () => {
+  agent.steps('[t-steps]', [{ title: 'Gather examples', after: [] }, { title: 'Build the page', after: [1] }]);
+  agent.task('[t-steps]', { step: 1, summary: 'Gathered.' }, { step: 2, summary: 'Built.' });
+  const t = create({ text: '[t-steps] collect examples, then build a page', pid: P.plainproj.pid, autoRun: true }).task;
+  const d = await until('done', () => task(t.id)?.state === 'done' && task(t.id));
+  assert.deepEqual(d.steps.map(s => [s.title, s.state]), [['Gather examples', 'done'], ['Build the page', 'done']]);
+  const runs = agent.runs('[t-steps]');
+  assert.match(runs[0].prompt, /Now do step 1: Gather examples/);
+  assert.match(runs[1].prompt, /Now do step 2: Build the page/);
+  assert.equal(runs[1].resume, d.sid);
+});
+
+test('with pause on, a plan stops after each step until the user goes on', async () => {
+  agent.steps('[t-pause]', [{ title: 'Draft', after: [] }, { title: 'Polish', after: [1] }]);
+  agent.task('[t-pause]', { step: 1, summary: 'Drafted.' }, { step: 2, summary: 'Polished.' });
+  const t = create({ text: '[t-pause] draft then polish', pid: P.plainproj.pid, autoRun: true, pause: true }).task;
+  const p = await settle(t.id);
+  assert.equal(p.state, 'paused');
+  assert.equal(agent.runs('[t-pause]').length, 1);
+  boardAction(t.id, 'run', { pause: false });
+  await until('done', () => task(t.id)?.state === 'done');
+  assert.equal(agent.runs('[t-pause]').length, 2);
+});
+
+test('outside git, tasks of one project take turns in the main folder', async () => {
+  agent.task('[t-q1]', { run: () => sleep(150), summary: 'One.' });
+  agent.task('[t-q2]', { summary: 'Two.' });
+  const a = create({ text: '[t-q1] first', pid: P.plainproj.pid }).task, b = create({ text: '[t-q2] second', pid: P.plainproj.pid }).task;
+  start(a.id);
+  await until('first running', () => task(a.id)?.state === 'running');
+  assert.equal(start(b.id).task.state, 'queued');
+  await until('both done', () => task(a.id)?.state === 'done' && task(b.id)?.state === 'done');
+  const [ra] = agent.runs('[t-q1]'), [rb] = agent.runs('[t-q2]');
+  assert.equal(norm(ra.cwd), P.plainproj.root);
+  assert.ok(calls.indexOf(rb) > calls.indexOf(ra));
+});
+
+test('a report after code with braces is still found', async () => {
+  agent.task('[t-braces]', { text: 'Here is the fix:\n```js\nconst o = { status: 1 };\n```\n{"status": "done", "summary": "Fixed with braces around.", "tldr": "Fixed."}' });
+  const t = create({ text: '[t-braces] fix it', pid: P.plainproj.pid, autoRun: true }).task;
+  const d = await settle(t.id);
+  assert.equal(d.state, 'done');
+  assert.equal(d.summary, 'Fixed with braces around.');
+  assert.equal(d.tldr, 'Fixed.');
+});
