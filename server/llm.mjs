@@ -78,6 +78,27 @@ export function provider() {
   return v;
 }
 
+// Every CLI installed here, the default one (provider()) first: a task can pick a model from
+// any of them (the task box's "Anthropic → Opus", "OpenAI → Luna").
+let found = null; // { at, v }
+export function installedProviders() {
+  const def = provider();
+  if (!found || Date.now() - found.at > 60e3) {
+    const v = [];
+    if (claudeFound()) v.push('claude');
+    if (findCodexCli()) v.push('codex');
+    if (findGeminiCli()) v.push('gemini');
+    found = { at: Date.now(), v };
+  }
+  return [def, ...found.v.filter(p => p !== def)];
+}
+export const PROVIDERS = { claude: { label: 'Anthropic', cli: 'Claude Code' }, codex: { label: 'OpenAI', cli: 'Codex' }, gemini: { label: 'Google', cli: 'Gemini CLI' } };
+// the provider whose CLI runs a model id (null: none of them)
+export function providerOf(m) {
+  if (typeof m !== 'string') return null;
+  return isClaudeModel(m) ? 'claude' : isCodexModel(m) ? 'codex' : isGeminiModel(m) ? 'gemini' : null;
+}
+
 // ------------------------------------------------------------------ models
 const CODEX = {
   small: process.env.CODETYCOON_CODEX_SMALL_MODEL || 'gpt-6-luna',
@@ -117,14 +138,26 @@ const CLAUDE_MODELS = ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5
 const GEMINI_MODELS = ['gemini-3.1-pro-preview', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 export function modelChoices(seen = [], prov = provider()) {
   const ok = isModelOf(prov);
-  const base = prov === 'codex' ? [CODEX.def, CODEX.map, CODEX.small] : prov === 'gemini' ? GEMINI_MODELS : CLAUDE_MODELS;
+  const base = prov === 'codex' ? ['gpt-6-astra', CODEX.def, CODEX.map, CODEX.small] : prov === 'gemini' ? GEMINI_MODELS : CLAUDE_MODELS;
   const ids = [...new Set([...base, ...seen.filter(ok)])];
-  return ids.map(id => ({ id, label: prettyModel(id) }));
+  return ids.map(id => ({ id, label: prettyModel(id), prov }));
 }
-// "claude-opus-5-5" → "Opus 5.5", "sonnet" → "Sonnet"
+// The same for every installed CLI, grouped by maker for the task box's nested picker:
+// models [{ id, label, prov }] in group order, groups [{ id, label, cli }].
+export function modelGroups(seen = [], provs = installedProviders()) {
+  return { models: provs.flatMap(p => modelChoices(seen, p)), groups: provs.map(id => ({ id, ...PROVIDERS[id] })) };
+}
+// a model a task may pick: a valid id run by an installed CLI
+export function isPickable(m, provs = installedProviders()) { return isModelFor(m, providerOf(m)) && provs.includes(providerOf(m)); }
+// "claude-opus-5-5" → "Opus 5.5", "sonnet" → "Sonnet", "gpt-6-luna" → "Luna (GPT-6)",
+// "gemini-3.8-flash" → "Gemini 3.8 Flash"
 export function prettyModel(m) {
   const c = m.match(/^claude-([a-z]+)-(\d+)-(\d+)/);
   if (c) return `${c[1][0].toUpperCase()}${c[1].slice(1)} ${c[2]}.${c[3]}`;
+  const g = m.match(/^gpt-([\d.]+)-([a-z]+)$/i);
+  if (g) return `${g[2][0].toUpperCase()}${g[2].slice(1)} (GPT-${g[1]})`;
+  const ge = m.match(/^gemini-([\d.]+)-([a-z-]+)$/i);
+  if (ge) return `Gemini ${ge[1]} ` + ge[2].split('-').map(w => w[0].toUpperCase() + w.slice(1)).join(' ');
   return /^(haiku|sonnet|opus|fable)(\[1m\])?$/i.test(m) ? m[0].toUpperCase() + m.slice(1) : m.replace(/^claude-/, '');
 }
 // The model a job without a model id ends up on: the Codex default, or the `model` in the
@@ -144,8 +177,10 @@ export function isModelFor(m, prov = provider()) { return typeof m === 'string' 
 // ------------------------------------------------------------------ run
 const firstJson = text => { const m = String(text || '').match(/\{[\s\S]*\}/); try { return m ? JSON.parse(m[0]) : {}; } catch { return {}; } };
 
+// o.prov: run on that installed CLI instead of the default one (a task whose model the user
+// picked from another maker)
 export function runAgent(o) {
-  const p = provider();
+  const p = o.prov && o.prov !== provider() && installedProviders().includes(o.prov) ? o.prov : provider();
   // a prompt naming a pasted/uploaded file (attach.mjs): the session may read that folder
   if (mentionsAttachment(o.prompt) && !(o.dirs || []).includes(ATTACH_DIR)) o = { ...o, dirs: [...(o.dirs || []), ATTACH_DIR] };
   if (p === 'claude' && o.tools === 'task' && sdkOn()) {

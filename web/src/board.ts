@@ -234,11 +234,17 @@ export class BoardPanel {
         ...d.projects.map(p => h('option', { value: p.id }, p.name)));
       this.pick.value = want;
     }
-    // model picker: the models this provider offers; the choice is kept per browser
-    const models = d.models || [];
-    if (this.model.options.length !== models.length + 1) {
-      const keep = this.model.options.length > 1 ? this.model.value : lsGet(MODEL_KEY) || '';
-      this.model.replaceChildren(h('option', { value: '' }, 'Project’s model'), ...models.map(m => h('option', { value: m.id }, m.label)));
+    // model picker, nested by maker (Anthropic → Opus 5.5, OpenAI → Luna): one group per CLI
+    // installed here; the task runs on the CLI of the model picked. Kept per browser.
+    const models = d.models || [], sig = models.map(m => m.id).join('|');
+    if (this.model.dataset.sig !== sig) {
+      const keep = this.model.dataset.sig ? this.model.value : lsGet(MODEL_KEY) || '';
+      this.model.dataset.sig = sig;
+      const opt = (m: { id: string; label: string }) => h('option', { value: m.id }, m.label);
+      const groups = d.groups || [];
+      this.model.replaceChildren(h('option', { value: '' }, 'Project’s model'),
+        ...(groups.length ? groups.map(g => h('optgroup', { label: `${g.label} · ${g.cli}` }, ...models.filter(m => (m.prov || groups[0].id) === g.id).map(opt)))
+          : models.map(opt)));
       this.model.value = models.some(m => m.id === keep) ? keep : '';
     }
     this.nameDefault();
