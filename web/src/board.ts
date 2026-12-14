@@ -8,6 +8,7 @@ import { cost as spend, view } from './view';
 import { notify } from './notify';
 import { thinking } from './thinking';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
+import { withoutSessions } from './sessiontasks';
 import './board.css';
 
 const STATE: Record<BoardTask['state'], string> = { routing: 'Finding project', unrouted: 'Pick project', targets: 'Pick projects', ready: 'Ready', queued: 'Queued', running: 'Running',
@@ -51,6 +52,8 @@ export class BoardPanel {
   private addWait: HTMLElement;
   private todoEl: HTMLElement;
   private listEl: HTMLElement;
+  // phone: the open sessions listed beside the board; a task running in one is not listed again
+  private openSids: string[] | null = null;
   private off: () => void;
   private stopTick = () => {}; // every(): rests while the page is hidden
 
@@ -647,8 +650,15 @@ export class BoardPanel {
   }
 
   // ---------------------------------------------------------------- the tasks
-  private list(d: Board) {
-    if (!d.tasks.length) return [h('div', { class: 'bd-empty' }, 'No tasks yet. Write one above: the session runs on its own and lists here whatever it needs from you.')];
+  showSessions(sids: string[]) {
+    if (this.openSids && this.openSids.join() === sids.join()) return;
+    this.openSids = sids;
+    if (this.data) this.render();
+  }
+
+  private list(board: Board) {
+    const d = this.openSids ? { ...board, tasks: withoutSessions(board.tasks, this.openSids, true) } : board;
+    if (!d.tasks.length) return this.openSids ? [] : [h('div', { class: 'bd-empty' }, 'No tasks yet. Write one above: the session runs on its own and lists here whatever it needs from you.')];
     // newest first, with the pieces of one split together and in their order
     const firstOf = new Map<string, number>();
     for (const t of d.tasks) if (t.group) firstOf.set(t.group.id, Math.min(firstOf.get(t.group.id) ?? Infinity, t.created));
