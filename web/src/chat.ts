@@ -8,8 +8,12 @@ import './chat.css';
 import { api, type Conversation, type ConvMsg, type NextMode, type NextPreview } from './api';
 import { h, morph, every, ago, shortTime, autoGrow } from './util';
 import { goBack } from './nav';
+import { thinking } from './thinking';
 
 type Child = Node | string | null | false;
+// a fresh session just started from a Composer: its page shows the wait until the new transcript is indexed
+let freshSent: { sid: string; at: number } | null = null;
+const takeFresh = (sid: string) => { const f = freshSent; if (f?.sid !== sid) return 0; freshSent = null; return f.at; };
 
 export class ChatView {
   root: HTMLElement;
@@ -23,25 +27,29 @@ export class ChatView {
   private busy = false;
   private disposed = false;
   private composer: Composer;
+  // a prompt sent from here, until the session shows as working (the transcript lags a little)
+  private sentAt = 0;
 
   constructor(parent: HTMLElement, public pid: string, public sid: string) {
+    this.sentAt = takeFresh(sid);
     this.scroller = h('div', { class: 'ch-scroll' }, h('div', { class: 'ch-col' }, this.list));
     this.composer = new Composer(this);
     this.root = h('div', { class: 'chat', role: 'main' }, this.head, this.scroller, this.composer.el);
     parent.appendChild(this.root);
-    morph(this.list, h('div', { class: 'ch-empty' }, 'Loading the conversation…'));
+    morph(this.list, this.sentAt ? h('div', { class: 'ch-working' }, thinking(sid, 'Starting the new session')) : h('div', { class: 'ch-empty' }, 'Loading the conversation…'));
     this.load(true);
     this.stop = every(3000, () => this.load(false));
   }
 
   focusWhenReady(sid: string) {
     if (sid === this.sid) return;
-    this.sid = sid; this.data = null; this.limit = 400; this.openTools.clear(); this.composer.reset();
+    this.sid = sid; this.sentAt = takeFresh(sid); this.data = null; this.limit = 400; this.openTools.clear(); this.composer.reset();
     this.load(true);
   }
 
   dispose() { this.disposed = true; this.stop(); this.composer.dispose(); this.root.remove(); }
   get state() { return this.data?.state || null; }
+  sent() { this.sentAt = Date.now(); if (this.data) this.render(); this.scroller.scrollTop = this.scroller.scrollHeight; }
 
   private async load(first: boolean) {
     if (this.busy || this.disposed) return;
@@ -50,14 +58,16 @@ export class ChatView {
     try {
       const r = await api.conversation(sid, this.limit, first || !this.data ? '' : this.data.ver);
       if (this.disposed || sid !== this.sid) return;
-      if ('same' in r) return;
+      if ('same' in r) { if (this.sentAt && Date.now() - this.sentAt > 90e3) { this.sentAt = 0; this.render(); } return; }
       const atEnd = first || this.scroller.scrollHeight - this.scroller.scrollTop - this.scroller.clientHeight < 80;
       this.data = r;
+      if (r.state === 'working' || Date.now() - this.sentAt > 90e3) this.sentAt = 0;
       this.render();
       this.composer.sync();
       if (atEnd) this.scroller.scrollTop = this.scroller.scrollHeight;
     } catch (e: any) {
-      if (!this.data) morph(this.list, h('div', { class: 'ch-empty' }, e.status === 404 ? 'This session is not in Code Tycoon’s index.' : 'Could not load the conversation: ' + e.message));
+      if (!this.data && this.sentAt && e.status === 404 && Date.now() - this.sentAt < 120e3) morph(this.list, h('div', { class: 'ch-working', 'data-key': 'working' }, thinking(sid, 'Starting the new session')));
+      else if (!this.data) morph(this.list, h('div', { class: 'ch-empty' }, e.status === 404 ? 'This session is not in Code Tycoon’s index.' : 'Could not load the conversation: ' + e.message));
     } finally { this.busy = false; }
   }
 
@@ -78,7 +88,7 @@ export class ChatView {
       s.source === 'index' ? h('div', { class: 'ch-note', 'data-key': 'src' }, 'This session’s transcript is not in Claude Code’s format: only your prompts and its tool calls are shown.') : null,
       !d.messages.length ? h('div', { class: 'ch-empty' }, 'Nothing in this session yet.') : null,
       ...d.messages.map((m, i) => this.msg(m, d.total - d.messages.length + i)),
-      d.state === 'working' ? h('div', { class: 'ch-working', 'data-key': 'working' }, h('span', { class: 'ch-dot live' }), 'Working…') : null);
+      d.state === 'working' || this.sentAt ? h('div', { class: 'ch-working', 'data-key': 'working' }, thinking(this.sid, 'Claude is working on it')) : null);
   }
 
   private msg(m: ConvMsg, i: number): HTMLElement {
@@ -202,7 +212,9 @@ class Composer {
     else if (this.mode === 'auto') hint = pv ? `Auto → ${label(pv.mode)}: ${pv.why}${pv.sure || !this.ta.value.trim() ? '' : ' (a quick model check decides when you send)'}` : 'Auto picks Continue or Fresh + brief when you send.';
     else if (this.mode === 'fresh') hint = 'A new session gets a brief of this one and the path of its transcript.';
     else hint = 'One more turn of this session' + (pv?.ctx ? `, with ${Math.round(pv.ctx / 1000)}k tokens of context.` : '.');
-    this.hint.textContent = hint;
+    // sending: the POST can take a while on a slow line (and Fresh writes a brief first)
+    if (this.sending) morph(this.hint, thinking('send:' + this.view.sid, 'Sending your prompt'), this.status ? h('span', { class: 'ch-hint-after' }, ' ' + this.status) : null);
+    else this.hint.textContent = hint;
     this.hint.classList.toggle('warn', !!(blockContinue || (noResume && this.mode === 'continue')));
     this.sendBtn.disabled = this.sending || !this.ta.value.trim() || blockContinue || !!(noResume && this.mode === 'continue');
     this.sendBtn.textContent = this.sending ? 'Sending…' : r ? (r === 'continue' ? 'Continue' : 'Start fresh') : 'Send';
@@ -215,7 +227,8 @@ class Composer {
     try {
       const r = await api.sendNext(this.view.sid, prompt, this.mode);
       this.ta.value = ''; this.ta.dispatchEvent(new Event('input'));
-      if (r.mode === 'fresh' && r.sid) { location.hash = '#/p/' + encodeURIComponent(this.view.pid) + '/chat/' + encodeURIComponent(r.sid); return; }
+      if (r.mode === 'fresh' && r.sid) { freshSent = { sid: r.sid, at: Date.now() }; location.hash = '#/p/' + encodeURIComponent(this.view.pid) + '/chat/' + encodeURIComponent(r.sid); return; }
+      if (r.mode === 'continue') this.view.sent();
       this.status = r.mode === 'continue' ? `Sent to this session (${r.why}).` : 'Started a fresh session with a brief: it shows in the project when it has run.';
     } catch (e: any) {
       this.status = 'Not sent: ' + e.message;

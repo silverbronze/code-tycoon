@@ -6,6 +6,7 @@ import { api, live, type PermRequest, type Reply, type Board, type BoardTask, ty
 import { h, morph, heldBy, ago, dur, autoGrow, every, keepPlace, refit } from './util';
 import { cost as spend, view } from './view';
 import { notify } from './notify';
+import { thinking } from './thinking';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
 import './board.css';
 
@@ -47,6 +48,7 @@ export class BoardPanel {
   private perm: PermMode = permDefault();
   private addBtn: HTMLButtonElement;
   private addErr: HTMLElement;
+  private addWait: HTMLElement;
   private todoEl: HTMLElement;
   private listEl: HTMLElement;
   private off: () => void;
@@ -76,13 +78,14 @@ export class BoardPanel {
       h('option', { value: '' }, 'Project’s model'));
     this.addBtn = h('button', { class: 'chip go', onclick: () => this.add() }, 'Add task');
     this.addErr = h('div', { class: 'bd-err' });
+    this.addWait = h('div', { class: 'bd-wait' });
     this.todoEl = h('div', { class: 'bd-todo' });
     this.listEl = h('div', { class: 'bd-list' });
     const compose = h('div', { class: 'bd-compose' }, this.text,
       h('div', { class: 'bd-row' }, this.pick, opts.phone ? null : this.model,
         permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, scope: 'for the tasks you add here' }),
         opts.phone ? null : h('span', { class: 'bd-hint' }, 'Ctrl+Enter'), this.addBtn),
-      this.addErr);
+      this.addWait, this.addErr);
     this.el = opts.phone
       ? h('section', { class: 'board phone-board' }, this.todoEl, h('h2', { class: 'ov-h' }, 'New task'), compose, this.listEl)
       : h('section', { class: 'board' }, h('h2', { class: 'ov-h' }, 'Tasks, all projects'), compose, this.todoEl, this.listEl);
@@ -160,10 +163,13 @@ export class BoardPanel {
     const text = this.text.value.trim();
     if (!text) { this.text.focus(); return; }
     this.addBtn.disabled = true; this.addErr.textContent = '';
+    // a slow line: the task shows up in the list (with its own words) once the server has it
+    this.addWait.replaceChildren(thinking('add:' + text.length, 'Sending your task'));
     try {
       await api.addTask({ text, pid: this.pick.value || null, mode: this.perm, autoRun: true, pause: false, model: this.model.value || null });
       this.text.value = ''; this.fitText(); this.pick.value = '';
     } catch (e) { this.addErr.textContent = (e as Error).message; }
+    this.addWait.replaceChildren();
     this.addBtn.disabled = false;
   }
 
@@ -292,7 +298,7 @@ export class BoardPanel {
     return h('div', { class: 'bd-item reply' + (running ? ' running' : ''), 'data-key': key },
       h('div', { class: 'bd-ihead' }, h('span', { class: 'bd-tag' + (asks.length ? ' alarm' : '') }, running ? 'Working' : asks.length ? 'Allow?' : 'Reply'), h('span', { class: 'bd-proj' }, r.project),
         h('span', { class: 'bd-task', title: r.prompt }, short(r.prompt, 140)), h('span', { class: 'bd-part', title: new Date(r.at).toLocaleString() }, ago(r.at))),
-      running ? h('div', { class: 'bd-why' }, `Following up in the same session for ${dur(Date.now() - r.follow!.at)}…`) : null,
+      running ? h('div', { class: 'bd-why bd-going' }, thinking('reply:' + r.sid + r.follow!.at, 'The session is working on your follow-up'), h('span', {}, ` · following up in the same session for ${dur(Date.now() - r.follow!.at)}`)) : null,
       r.text ? h('div', { class: 'bd-reply' }, ...mdBlocks(r.text)) : null,
       r.follow?.error ? h('div', { class: 'bd-err' }, r.follow.error) : null,
       ...asks.map(a => h('div', { class: 'bd-perm', 'data-key': key + ':' + a.id },
@@ -756,7 +762,8 @@ export class BoardPanel {
         stuck(t) ? h('span', { class: 'bd-state needs-you', title: mergeLine(t) || '' }, 'Not merged') : h('span', { class: 'bd-state ' + stateOf(t)[0] }, stateOf(t)[1]),
         h('span', { class: 'bd-proj' }, t.project || '—'),
         h('div', { class: 'bd-body' }, h('div', { class: 'bd-text-1' },
-          t.group && !t.group.fan ? h('span', { class: 'bd-part', title: 'Split from: ' + short(t.group.source, 300) }, `${t.group.i + 1}/${t.group.n}`) : null, short(t.text, 160)), line ? h('div', { class: 'bd-line' }, short(line, 240)) : null,
+          t.group && !t.group.fan ? h('span', { class: 'bd-part', title: 'Split from: ' + short(t.group.source, 300) }, `${t.group.i + 1}/${t.group.n}`) : null, short(t.text, 160)), working(t) ? h('div', { class: 'bd-line bd-going' }, thinking(t.id + ':' + t.runs.length, t.state === 'routing' ? 'Finding the project' : 'Claude is working on it'), line ? h('span', {}, ' · ' + short(line, 220)) : null)
+            : line ? h('div', { class: 'bd-line' }, short(line, 240)) : null,
           t.state === 'running' && t.live?.log.length && !isOpen ? h('div', { class: 'bd-now' }, workRow(t.live.log.at(-1)!)) : null),
         h('span', { class: 'bd-meta' }, N ? h('span', { class: 'bd-dots', title: t.steps.map(s => `${MARK[s.state]} ${s.n}. ${s.title}`).join('\n') }, t.steps.map(s => MARK[s.state]).join('')) : null,
           t.cost ? spend(t.cost) : '', h('i', {}, ago(t.updated))),
@@ -857,6 +864,8 @@ const SHIP_BUSY = ['queued', 'checking', 'shipping', 'restarting', 'verifying'];
 const shipBusy = (t: BoardTask) => !!t.ship && SHIP_BUSY.includes(t.ship.state);
 // not finished yet: still merging, shipping, being fixed, or waiting for its project's recipe
 const shipPending = (t: BoardTask) => unmerged(t) || shipBusy(t) || t.ship?.state === 'fixing' || t.ship?.state === 'unconfirmed';
+// a prompt of yours waiting for its answer: being routed, or a session running on it
+const working = (t: BoardTask) => t.state === 'routing' || t.state === 'running';
 const canShip = (t: BoardTask) => !!t.ship && ['failed', 'stopped'].includes(t.ship.state) && t.state !== 'running';
 // the state chip: a done task reads as shipping, live or not shipped
 function stateOf(t: BoardTask): [string, string] {

@@ -8,6 +8,7 @@
 import './phone.css';
 import { api, live, type LiveSession, type OpenSession, type Alert, type BoardTask, type Project, type Digest, type Changes } from './api';
 import { h, morph, heldBy, ago, dur, tail, money, every } from './util';
+import { thinking } from './thinking';
 import { BoardPanel } from './board';
 import { Pulse } from './pulse';
 import { settingsButton } from './settings';
@@ -161,7 +162,7 @@ export class PhoneProject {
 
   private async add() {
     const text = this.text.value.trim(); if (!text) { this.text.focus(); return; }
-    this.addBtn.disabled = true; this.addBtn.textContent = 'Adding…'; this.addMsg.textContent = '';
+    this.addBtn.disabled = true; this.addBtn.textContent = 'Adding…'; this.addMsg.replaceChildren(thinking('add:' + text.length, 'Sending your task'));
     try {
       const r = await api.addTask({ text, pid: this.pid, mode: this.perm, autoRun: true, pause: false, model: null });
       this.text.value = ''; this.text.blur(); this.addMsg.textContent = 'Added. It runs on its own; questions land in your to-do.';
@@ -283,7 +284,8 @@ export class PhoneProject {
     return h('div', { class: 'ph-task ' + t.state, 'data-key': 't:' + t.id, onclick: t.state === 'needs-you' ? () => { location.hash = '#/'; } : null },
       h('div', { class: 'ph-row' }, h('span', { class: 'ph-tstate ' + t.state }, TASK[t.state] || t.state), h('span', { class: 'ph-age' }, ago(t.updated))),
       h('div', { class: 'ph-title' }, t.text.split('\n')[0].slice(0, 140)),
-      line ? h('div', { class: 'ph-act' }, line) : null);
+      t.state === 'routing' || t.state === 'running' ? h('div', { class: 'ph-act' }, thinking(t.id, 'Claude is working on it'))
+        : line ? h('div', { class: 'ph-act' }, line) : null);
   }
 
   private lastDay() {
