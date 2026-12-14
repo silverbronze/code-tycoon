@@ -58,8 +58,7 @@ export class PhoneHome {
     this.root = h('div', { class: 'phone home', role: 'main' },
       h('header', { class: 'ph-top' }, logo, h('span', { class: 'ph-grow' }), h('span', { class: 'vc-slot' }), settingsButton(false)),
       this.board.el, this.sessionsEl, this.projectsEl,
-      h('section', { class: 'ph-sect ph-pc' }, h('h2', { class: 'ph-h' }, 'This PC'), this.pulse.el),
-      h('p', { class: 'ph-foot' }, 'The city and domain maps are on the desktop.'));
+      h('section', { class: 'ph-sect ph-pc' }, h('h2', { class: 'ph-h' }, 'This PC'), this.pulse.el));
     parent.appendChild(this.root);
     live.subscribe(null, true);
     // busy sessions send a message every few seconds: the list only needs to follow at this pace
@@ -126,8 +125,7 @@ export class PhoneProject {
     const back = h('button', { class: 'ph-back', 'aria-label': 'All projects', onclick: () => { location.hash = '#/'; } }, '←');
     this.body = h('div', { class: 'ph-body' });
     this.root.append(h('header', { class: 'ph-top' }, back, h('h1', { class: 'ph-name' }, tail(pid, 1)), h('span', { class: 'ph-grow' }), h('span', { class: 'vc-slot' })),
-      this.taskBox(), this.body,
-      h('p', { class: 'ph-foot' }, 'The city and domain maps are on the desktop.'));
+      this.taskBox(), this.body);
     parent.appendChild(this.root);
     live.subscribe(pid, true);
     this.tick = refresher(() => this.refresh(), 1500);
