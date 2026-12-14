@@ -1,9 +1,11 @@
 import './fonts';
 import './styles.css';
 import './notify';
+import { installBusy, busyWhile } from './busy';
 import { Voice } from './voice';
 import { PhoneHome, PhoneProject, PHONE_MQ, isPhone } from './phone';
 
+installBusy(); // spinner on any clicked control while its request runs (busy.ts)
 const app = document.getElementById('app')!;
 type View = { dispose(): void; focusWhenReady?(sid: string): void };
 let view: View | null = null;
@@ -29,7 +31,7 @@ async function route() {
   if (pid && pid === viewPid && key === viewKind) { if (sid) view?.focusWhenReady?.(sid); return; }
   if (!pid && viewPid === null && key === viewKind && view) return;
   const my = ++seq;
-  const Kind: any = key === 'chat' ? await chatView() : key === 'city' ? await desktopCity() : key === 'overview' ? await desktopOverview() : key;
+  const Kind: any = key === 'chat' ? await busyWhile(chatView()) : key === 'city' ? await busyWhile(desktopCity()) : key === 'overview' ? await busyWhile(desktopOverview()) : key;
   if (my !== seq) return; // another route started while this one loaded
   view?.dispose();
   viewPid = pid; viewKind = key;
