@@ -10,7 +10,27 @@ const inflight = new Map(); // key + stamp -> Promise
 
 const clip = (s, n, tail = false) => { s = String(s || '').trim(); return s.length <= n ? s : tail ? '…' + s.slice(-n) : s.slice(0, n) + '…'; };
 
-function promptFor({ project, prompt, text }) {
+// question: the session stopped to ask the developer something (a board task's ask); the
+// suggestion is then the developer's most likely answer to it
+export function promptFor({ project, prompt, text, question }) {
+  if (question) return `A developer asked a coding agent (Claude Code) to do something in the project ${project || 'unknown'}. The agent stopped and is waiting for the developer's answer before it goes on. Suggest the answer the developer would most likely give.
+
+What the developer asked:
+"""${clip(prompt, 3000)}"""
+
+What the agent said:
+"""${clip(text, 8000, true)}"""
+
+The agent's question (${question.kind}): ${clip(question.question, 1500)}${question.why ? `\nWhy it asks: ${clip(question.why, 800)}` : ''}${question.options?.length ? `\nOptions it offered: ${question.options.map(o => `"${clip(o, 200)}"`).join(', ')}` : ''}
+
+Rules:
+- Write it as the developer would type it: a direct answer to the agent, in the same language the developer wrote in.
+- If it offered options or recommended one, pick the best one (usually its recommendation) and say why in a few words only if that helps the agent.
+- If it asks for a fact only the developer knows, give the most likely answer from what you read, and keep it short so the developer can correct it.
+- If it asks for approval, approve what it proposed unless the reply shows a real risk.
+- One sentence, at most 30 words. Concrete: name the option, file or value. No greetings, no "please", no quotes around it.
+
+Reply with JSON only: {"next": "..."}`;
   return `A developer asked a coding agent (Claude Code) to do something in the project ${project || 'unknown'}. The agent has finished its turn. Suggest the one follow-up message the developer would most likely send next to the same session.
 
 What the developer asked:

@@ -31,6 +31,7 @@ kvSet('ship:' + P.delta.pid, recipe(fail, shipCmd));
 const board = await import('../server/board.mjs');
 await new Promise(r => setImmediate(r)); // the module re-routes saved tasks right after load
 const { create, start, answer, fanOut, boardAction, listBoard, denialAsks } = board;
+const { promptFor } = await import('../server/suggest.mjs');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const task = id => listBoard().tasks.find(t => t.id === id);
@@ -181,7 +182,17 @@ test('questions become the user\'s to-do; the answer resumes the session once', 
   const w = await settle(t.id);
   assert.equal(w.state, 'needs-you');
   assert.equal(w.open, 1);
+  // regression: a question waiting for you had no suggested answer, only finished replies did
+  const ctx = board.askContext(t.id, w.asks[0].id);
+  assert.equal(ctx.question.question, 'Blue or green buttons?');
+  assert.deepEqual(ctx.question.options, ['Blue', 'Green']);
+  assert.equal(ctx.prompt, '[t-ask] restyle the buttons');
+  assert.ok(ctx.text);
+  const p = promptFor(ctx);
+  assert.match(p, /waiting for the developer's answer/);
+  assert.match(p, /Blue or green buttons\?[\s\S]*"Blue", "Green"/);
   answer(t.id, w.asks[0].id, 'Green');
+  assert.equal(board.askContext(t.id, w.asks[0].id), null, 'an answered question needs no suggestion');
   const d = await until('done', () => task(t.id)?.state === 'done' && task(t.id));
   const runs = agent.runs('[t-ask]');
   assert.equal(runs[1].resume, d.sid);

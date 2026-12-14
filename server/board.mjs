@@ -447,6 +447,19 @@ export function taskContext(id) {
   return { key: 'task:' + id, stamp: `${t.runs.length}:${last?.ended || 0}:${t.state}`, project: t.project, prompt: t.text, text: text || null };
 }
 
+// What suggest.mjs reads to propose your answer to a question a task asked you (a decision,
+// a fact, an approval): the task, what its session said, and the question with its options.
+// Secrets and manual actions are yours alone, and permissions have their own buttons.
+export const SUGGESTABLE_ASK = new Set(['decision', 'info', 'approval']);
+export function askContext(id, askId) {
+  const t = tasks.get(id);
+  const a = t?.asks.find(x => x.id === askId);
+  if (!t || !a || a.answer != null || !SUGGESTABLE_ASK.has(a.kind) || t.state === 'running') return null;
+  const o = t.sid ? taskOutput(id) : {};
+  return { key: 'ask:' + id + ':' + askId, stamp: `${a.id}:${t.runs.length}`, project: t.project, prompt: t.text,
+    text: o.text || t.summary || a.question, question: { kind: a.kind, question: a.question, why: a.why || '', options: a.options || [] } };
+}
+
 function report(text) {
   const s = String(text || '');
   for (let k = s.lastIndexOf('"status"'); k >= 0; k = s.lastIndexOf('"status"', k - 1)) {

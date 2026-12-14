@@ -72,7 +72,7 @@ export class BoardPanel {
   private sugs = new Map<string, { stamp: string; state: 'loading' | 'ok' | 'err'; text: string; fill: boolean }>();
   // to-do cards that need no answer (a finished reply or task) propose their follow-up by
   // themselves: candidates collected during a render, fetched after it (autosug.ts)
-  private autoCands: (SugCand & { kind: 'reply' | 'task'; id: string })[] = [];
+  private autoCands: (SugCand & { kind: 'reply' | 'task' | 'ask'; id: string })[] = [];
   private autoTried = new Set<string>();
 
   // phone: the to-do first, then a short task box without the model picker (the project's
@@ -424,7 +424,7 @@ export class BoardPanel {
   // and on a chip under it on touch screens. Returns the chip.
   // auto: a to-do card that needs no answer; its suggestion is fetched without a focus or tap
   // and shown on the card, desktop too (autoSug)
-  private suggestable(note: HTMLTextAreaElement, key: string, kind: 'reply' | 'task', id: string, stamp: string, base: string, auto = false) {
+  private suggestable(note: HTMLTextAreaElement, key: string, kind: 'reply' | 'task' | 'ask', id: string, stamp: string, base: string, auto = false) {
     if (auto) this.autoCands.push({ key, stamp, quiet: true, kind, id });
     const s = this.sugs.get(key), cur = s && s.stamp === stamp ? s : null;
     const touch = !!this.opts.phone || matchMedia('(pointer: coarse)').matches;
@@ -453,7 +453,7 @@ export class BoardPanel {
     for (const c of picks) this.autoTried.add(c.key + '@' + c.stamp);
     setTimeout(() => { for (const c of picks) this.wantSug(c.key, c.kind, c.id, c.stamp, false); }, 0);
   }
-  private wantSug(key: string, kind: 'reply' | 'task', id: string, stamp: string, fill: boolean) {
+  private wantSug(key: string, kind: 'reply' | 'task' | 'ask', id: string, stamp: string, fill: boolean) {
     const s = this.sugs.get(key);
     if (s && s.stamp === stamp && s.state === 'ok') { if (fill) this.fillSug(key, s.text); return; }
     if (s && s.stamp === stamp && s.state === 'loading') { s.fill ||= fill; return; }
@@ -622,6 +622,9 @@ export class BoardPanel {
       onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && box.value.trim()) { e.preventDefault(); send(box.value); } } });
     box.value = this.drafts.get(key) || ''; autoGrow(box);
     const manual = a.kind === 'secret' || a.kind === 'action';
+    // a decision, a fact or an approval: the card proposes your likely answer by itself (never
+    // for secrets or things only you can do); Tab or a tap on the chip puts it in the box
+    const sug = !manual && t.state !== 'running' ? this.suggestable(box, key, 'ask', t.id + '/' + a.id, `${a.id}:${t.runs.length}`, 'Your answer', true) : null;
     return h('div', { class: 'bd-item', 'data-key': key },
       this.head(t, tag(KIND[a.kind]), a.kind === 'approval' || a.kind === 'secret' ? 'alarm' : '', a.step, proj),
       reply,
@@ -630,7 +633,7 @@ export class BoardPanel {
       a.options.length ? h('div', { class: 'bd-opts' }, ...a.options.map(o => h('button', { class: 'chip', disabled: busy, onclick: () => send(o) }, o))) : null,
       h('div', { class: 'bd-answer' }, box,
         manual ? h('button', { class: 'chip go', disabled: busy, title: 'You did it yourself', onclick: () => send(box.value.trim() ? 'Done. ' + box.value.trim() : 'Done') }, 'Done') : null,
-        h('button', { class: 'chip' + (manual ? '' : ' go'), disabled: busy, onclick: () => { if (box.value.trim()) send(box.value); else box.focus(); } }, many ? `Send to all ${all.length}` : 'Send')),
+        h('button', { class: 'chip' + (manual ? '' : ' go'), disabled: busy, onclick: () => { if (box.value.trim()) send(box.value); else box.focus(); } }, many ? `Send to all ${all.length}` : 'Send'), sug),
       apart ? h('div', { class: 'bd-opts' }, apart) : null,
       this.err(key));
   }
