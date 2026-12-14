@@ -5,7 +5,8 @@
 // Below the conversation, a box for the next prompt (Composer): continue this session, or start a
 // fresh one with a handoff brief (server/handoff.mjs); Auto picks, and says why before you send.
 import './chat.css';
-import { api, type Conversation, type ConvMsg, type NextMode, type NextPreview } from './api';
+import { replyBar } from './phonelist';
+import { api, type Reply, type Conversation, type ConvMsg, type NextMode, type NextPreview } from './api';
 import { h, morph, every, ago, shortTime, autoGrow } from './util';
 import { goBack } from './nav';
 import { thinking } from './thinking';
@@ -17,11 +18,24 @@ const takeFresh = (sid: string) => { const f = freshSent; if (f?.sid !== sid) re
 
 export class ChatView {
   root: HTMLElement;
-  private head = h('div', { class: 'ch-head' });
+  // the header's content is redrawn; the mic's spot (voice.ts docks it there) sits outside it,
+  // or each redraw would take the mic out and it would blink back a second later
+  private head = h('div', { class: 'ch-hmain' });
+  // a finished turn's reply, with the to-do card's OK and Commit / Merge (replies.mjs)
+  private replyEl = h('div', { class: 'ch-reply' });
+  private reply: Reply | null = null;
+  private replyMsg = '';
+  private replyBusy = false;
+  private replyAt = 0;
   private list = h('div', { class: 'ch-list' });
   private scroller: HTMLElement;
   private data: Conversation | null = null;
-  private limit = 400;
+  // a phone (often on a slow line through the relay) gets the last 80 messages first; "Show
+  // earlier" brings the rest
+  private first = matchMedia('(max-width: 760px)').matches ? 80 : 400;
+  private limit = this.first;
+  private slowTimer = 0;
+  private offViewport = () => {};
   private openTools = new Set<string>();
   private stop: () => void;
   private busy = false;
@@ -34,20 +48,39 @@ export class ChatView {
     this.sentAt = takeFresh(sid);
     this.scroller = h('div', { class: 'ch-scroll' }, h('div', { class: 'ch-col' }, this.list));
     this.composer = new Composer(this);
-    this.root = h('div', { class: 'chat', role: 'main' }, this.head, this.scroller, this.composer.el);
+    this.root = h('div', { class: 'chat', role: 'main' }, h('div', { class: 'ch-head' }, this.head, h('span', { class: 'vc-slot' })), this.scroller, this.replyEl, this.composer.el);
     parent.appendChild(this.root);
-    morph(this.list, this.sentAt ? h('div', { class: 'ch-working' }, thinking(sid, 'Starting the new session')) : h('div', { class: 'ch-empty' }, 'Loading the conversation…'));
+    this.waiting();
     this.load(true);
+    this.offViewport = fitKeyboard(this.root);
+    this.loadReply();
     this.stop = every(3000, () => this.load(false));
   }
 
   focusWhenReady(sid: string) {
     if (sid === this.sid) return;
-    this.sid = sid; this.sentAt = takeFresh(sid); this.data = null; this.limit = 400; this.openTools.clear(); this.composer.reset();
+    this.sid = sid; this.sentAt = takeFresh(sid); this.data = null; this.limit = this.first; this.openTools.clear(); this.composer.reset();
+    this.waiting();
     this.load(true);
+    this.reply = null; this.replyMsg = ''; this.drawReply(); this.loadReply();
   }
 
-  dispose() { this.disposed = true; this.stop(); this.composer.dispose(); this.root.remove(); }
+  dispose() { this.disposed = true; this.stop(); clearTimeout(this.slowTimer); this.offViewport(); this.composer.dispose(); this.root.remove(); }
+
+  // Until the conversation arrives: the header with its back button and a moving "loading" line,
+  // never a blank page. A slow answer says so after a while and offers to try again.
+  private waiting() {
+    clearTimeout(this.slowTimer);
+    morph(this.head, this.back(), h('div', { class: 'ch-ttl' }, h('h1', {}, 'Session'), h('div', { class: 'ch-sub' }, 'Loading…')));
+    morph(this.list, h('div', { class: 'ch-working ch-loading', 'data-key': 'working' }, thinking(this.sid, this.sentAt ? 'Starting the new session' : 'Loading the conversation')));
+    this.slowTimer = window.setTimeout(() => {
+      if (this.data || this.disposed || this.sentAt) return;
+      morph(this.list, h('div', { class: 'ch-working ch-loading', 'data-key': 'working' }, thinking(this.sid, 'Loading the conversation')),
+        h('div', { class: 'ch-empty', 'data-key': 'slow' }, 'This is taking a while: the line to your PC is slow, or the session is long.', h('br', {}), this.retry()));
+    }, 8000);
+  }
+  private retry() { return h('button', { class: 'chip ch-retry', onclick: () => { this.busy = false; this.waiting(); this.load(true); } }, 'Try again'); }
+  private back() { return h('a', { class: 'back', href: '#/p/' + encodeURIComponent(this.pid), title: 'Back', 'aria-label': 'Back', onclick: goBack }, '←'); }
   get state() { return this.data?.state || null; }
   sent() { this.sentAt = Date.now(); if (this.data) this.render(); this.scroller.scrollTop = this.scroller.scrollHeight; }
 
@@ -58,24 +91,59 @@ export class ChatView {
     try {
       const r = await api.conversation(sid, this.limit, first || !this.data ? '' : this.data.ver);
       if (this.disposed || sid !== this.sid) return;
+      clearTimeout(this.slowTimer);
       if ('same' in r) { if (this.sentAt && Date.now() - this.sentAt > 90e3) { this.sentAt = 0; this.render(); } return; }
       const atEnd = first || this.scroller.scrollHeight - this.scroller.scrollTop - this.scroller.clientHeight < 80;
       this.data = r;
       if (r.state === 'working' || Date.now() - this.sentAt > 90e3) this.sentAt = 0;
       this.render();
       this.composer.sync();
+      if (r.state !== 'working' && r.state !== 'needs-you') this.loadReply();
       if (atEnd) this.scroller.scrollTop = this.scroller.scrollHeight;
     } catch (e: any) {
       if (!this.data && this.sentAt && e.status === 404 && Date.now() - this.sentAt < 120e3) morph(this.list, h('div', { class: 'ch-working', 'data-key': 'working' }, thinking(sid, 'Starting the new session')));
-      else if (!this.data) morph(this.list, h('div', { class: 'ch-empty' }, e.status === 404 ? 'This session is not in Code Tycoon’s index.' : 'Could not load the conversation: ' + e.message));
+      else if (!this.data) { clearTimeout(this.slowTimer); morph(this.list, h('div', { class: 'ch-empty' }, e.status === 404 ? 'This session is not in Code Tycoon’s index.' : 'Could not load the conversation: ' + e.message, e.status === 404 ? null : h('br', {}), e.status === 404 ? null : this.retry())); }
     } finally { this.busy = false; }
+  }
+
+  // the reply waiting on this session, if any (the conversation changed: it may have just finished)
+  private async loadReply() {
+    if (Date.now() - this.replyAt < 2000) return;
+    this.replyAt = Date.now();
+    const sid = this.sid;
+    try {
+      const list = (await api.replies()).replies;
+      if (this.disposed || sid !== this.sid) return;
+      this.reply = list.find(r => r.sid === sid) || null;
+    } catch { return; }
+    this.drawReply();
+  }
+  private drawReply() {
+    const r = this.reply;
+    if (!r) { morph(this.replyEl, this.replyMsg ? h('div', { class: 'ch-rline' }, this.replyMsg) : null); return; }
+    const bar = replyBar(r.merge);
+    const act = async (action: 'ok' | 'merge') => {
+      if (this.replyBusy) return;
+      this.replyBusy = true; this.replyMsg = ''; this.drawReply();
+      try {
+        const res = await api.replyAction(r.sid, action);
+        if (action === 'ok') { this.reply = null; this.replyMsg = 'Marked as seen.'; }
+        else this.replyMsg = res.done || 'Done.';
+      } catch (e) { this.replyMsg = 'Not done: ' + (e as Error).message; }
+      this.replyBusy = false; this.replyAt = 0;
+      this.drawReply(); this.loadReply();
+    };
+    morph(this.replyEl, h('div', { class: 'ch-rcol' },
+      h('span', { class: 'ch-rline', title: bar.line }, this.replyMsg || 'Finished · ' + bar.line),
+      bar.merge ? h('button', { class: 'chip', disabled: this.replyBusy || r.merging, onclick: () => act('merge') }, r.merging ? 'Merging…' : bar.merge) : null,
+      h('button', { class: 'chip go', disabled: this.replyBusy, title: 'Seen: take it off your to-do', onclick: () => act('ok') }, 'OK')));
   }
 
   private render() {
     const d = this.data!, s = d.session;
     const state = d.state === 'needs-you' ? 'Needs you' : d.state === 'working' ? 'Working' : d.state === 'waiting' ? 'Your turn' : d.state === 'idle' ? 'Idle' : null;
     morph(this.head,
-      h('a', { class: 'back', href: '#/p/' + encodeURIComponent(this.pid), title: 'Back', onclick: goBack }, '←'),
+      this.back(),
       h('div', { class: 'ch-ttl' },
         h('h1', { title: s.title || '' }, s.title || 'Session'),
         h('div', { class: 'ch-sub' }, [s.project, s.branch, s.model?.replace(/^claude-/, ''), s.last ? 'last active ' + ago(s.last) : null].filter(Boolean).join(' · '))),
@@ -138,6 +206,10 @@ class Composer {
   private ta: HTMLTextAreaElement;
   private sendBtn: HTMLButtonElement;
   private modes: HTMLElement;
+  // phone: the three modes hide behind one button that names the current one
+  private modeBtn: HTMLButtonElement;
+  private modesOpen = false;
+  private meta: HTMLElement;
   private hint: HTMLElement;
   private mode: NextMode = (localStorage.getItem(MODE_KEY) as NextMode) || 'auto';
   private pv: NextPreview | null = null;
@@ -149,13 +221,14 @@ class Composer {
   private seq = 0;
 
   constructor(private view: ChatView) {
-    this.ta = h('textarea', { class: 'ch-input', rows: 1, placeholder: 'Next prompt…  (Enter sends, Shift+Enter for a new line)' }) as HTMLTextAreaElement;
+    this.ta = h('textarea', { class: 'ch-input', rows: 1, placeholder: matchMedia('(pointer: coarse)').matches ? 'Next prompt…' : 'Next prompt…  (Enter sends, Shift+Enter for a new line)' }) as HTMLTextAreaElement;
     this.sendBtn = h('button', { class: 'ch-send', onclick: () => this.send(), title: 'Send' }, 'Send') as HTMLButtonElement;
     this.modes = h('div', { class: 'ch-modes', role: 'radiogroup', 'aria-label': 'How to send it' });
     this.hint = h('div', { class: 'ch-hint' });
+    this.modeBtn = h('button', { class: 'ch-modebtn', 'aria-haspopup': 'true', 'aria-expanded': 'false', title: 'How to send it', onclick: () => { this.modesOpen = !this.modesOpen; this.draw(); } }) as HTMLButtonElement;
+    this.meta = h('div', { class: 'ch-cmeta' }, this.modeBtn, this.modes, this.hint);
     this.el = h('div', { class: 'ch-compose' }, h('div', { class: 'ch-ccol' },
-      h('div', { class: 'ch-cbox' }, this.ta, this.sendBtn),
-      h('div', { class: 'ch-cmeta' }, this.modes, this.hint)));
+      h('div', { class: 'ch-cbox' }, this.ta, this.sendBtn), this.meta));
     autoGrow(this.ta);
     this.ta.addEventListener('keydown', e => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); this.send(); }
@@ -188,7 +261,7 @@ class Composer {
     } catch { /* a session that isn't indexed yet: no hint */ }
   }
 
-  private setMode(m: NextMode) { this.mode = m; localStorage.setItem(MODE_KEY, m); this.draw(); }
+  private setMode(m: NextMode) { this.mode = m; this.modesOpen = false; localStorage.setItem(MODE_KEY, m); this.draw(); }
 
   // what pressing Send would do now
   private resolved(): 'continue' | 'fresh' | null {
@@ -204,6 +277,9 @@ class Composer {
       class: 'ch-mode' + (this.mode === m ? ' on' : ''), role: 'radio', 'aria-checked': String(this.mode === m), title: t,
       disabled: m === 'continue' && !!noResume, onclick: () => this.setMode(m),
     }, l)));
+    this.modeBtn.textContent = (MODES.find(([m]) => m === this.mode)?.[1] || 'Auto') + (this.modesOpen ? ' ▴' : ' ▾');
+    this.modeBtn.setAttribute('aria-expanded', String(this.modesOpen));
+    this.meta.classList.toggle('open', this.modesOpen);
     const blockContinue = r === 'continue' && (working || running);
     let hint: string;
     if (this.status) hint = this.status;
@@ -237,6 +313,22 @@ class Composer {
       this.preview();
     }
   }
+}
+
+// Phones: when the keyboard opens, iOS keeps the layout the same height and scrolls the whole
+// page up under it (the header goes off screen, the page jumps). Size the page to what is
+// visible instead, so the prompt box sits right above the keyboard and nothing else moves.
+function fitKeyboard(root: HTMLElement) {
+  const vv = window.visualViewport;
+  if (!vv || !matchMedia('(pointer: coarse)').matches) return () => {};
+  const fit = () => {
+    const kb = innerHeight - vv.height > 80; // a keyboard, not just the address bar
+    root.style.height = kb ? vv.height + 'px' : '';
+    root.style.bottom = kb ? 'auto' : '';
+    root.style.transform = kb && vv.offsetTop ? `translateY(${vv.offsetTop}px)` : '';
+  };
+  vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
+  return () => { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); };
 }
 
 const firstLine = (s: string) => { const l = s.split('\n').find(x => x.trim()) || ''; return l.length > 140 ? l.slice(0, 140) + '…' : l; };

@@ -14,6 +14,7 @@ import { Pulse } from './pulse';
 import { settingsButton } from './settings';
 import { view, pctOfWeek } from './view';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
+import { phoneSessions, chatHash, pickTab, tabBadge, TABS, TAB_KEY, type Tab } from './phonelist';
 
 // phones in portrait, and phones on their side (short and touch-only); tablets keep the maps
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
@@ -21,17 +22,22 @@ export const isPhone = () => matchMedia(PHONE_MQ).matches;
 
 const VERB: Record<string, string> = { write: 'Editing', read: 'Reading', search: 'Searching', touch: 'Touching', cmd: 'Running', remote: 'Calling', skill: 'Using skill', spawn: 'Spawning agent', ask: 'Asking you', other: 'Using' };
 const STATE: Record<LiveSession['state'], string> = { 'needs-you': 'Needs you', working: 'Working', waiting: 'Your turn', idle: 'Idle', ended: 'Ended' };
-const ORDER: LiveSession['state'][] = ['needs-you', 'working', 'waiting', 'idle'];
 const TASK: Partial<Record<BoardTask['state'], string>> = { 'needs-you': 'Needs you', running: 'Running', queued: 'Queued', ready: 'Ready', paused: 'Paused', routing: 'Routing', targets: 'Pick projects', unrouted: 'No project', failed: 'Failed', stopped: 'Stopped', done: 'Done' };
 const ACTIVE = new Set<BoardTask['state']>(['needs-you', 'running', 'queued', 'ready', 'paused', 'routing', 'targets', 'unrouted']);
 const DAY = 24 * 3600e3;
 const FALLBACK = 30e3; // live messages do the refreshing; this only catches what they missed
 
-const byState = <T extends LiveSession>(list: T[]) => list.filter(s => s.state !== 'ended')
-  .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || b.since - a.since);
 const actLine = (s: LiveSession) => s.action ? `${VERB[s.action.kind] || 'Using'} ${s.action.path ? tail(s.action.path, 2) : s.action.target || s.action.detail || s.action.tool}` : '';
 const sect = (title: string, n: number, ...kids: any[]) =>
   h('section', { class: 'ph-sect', 'data-key': 'sect:' + title }, h('h2', { class: 'ph-h' }, title, n ? h('span', {}, n) : null), ...kids);
+// idle sessions: one quiet line that unfolds, not a card each
+const idleLine = (idle: { title?: string | null; prompt?: string | null; id: string; pid?: string; project?: string | null }[], pid: string | null) => idle.length
+  ? h('details', { class: 'ph-more', 'data-key': 'idle' }, h('summary', {}, `${idle.length} idle session${idle.length > 1 ? 's' : ''}`),
+    ...idle.map(s => h('a', { class: 'ph-line ph-idle', href: chatHash(s.pid || pid!, s.id), 'data-key': 'i:' + s.id },
+      h('span', { class: 'ph-ltext' }, (s.project && !pid ? s.project + ' · ' : '') + (s.title || s.prompt?.slice(0, 80) || s.id.slice(0, 8))))))
+  : null;
+// the conversation page's code, fetched while the list sits idle, so a tap opens it at once
+const warmChat = () => { const go = () => { import('./chat').catch(() => {}); }; if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 3000 }); else setTimeout(go, 1500); };
 
 // Refresh on live messages, at most once per `gap`, plus the fallback timer.
 function refresher(run: () => void, gap: number) {
@@ -46,41 +52,84 @@ function refresher(run: () => void, gap: number) {
 // ------------------------------------------------------------------ home
 export class PhoneHome {
   root: HTMLDivElement;
-  private board = new BoardPanel({ phone: true });
+  // the to-do's reply cards and tasks are sessions too: the list below leaves those out
+  private board = new BoardPanel({ phone: true, onChange: () => this.draw() });
+  private res: Awaited<ReturnType<typeof api.projects>> | null = null;
   private pulse = new Pulse('big');
   private sessionsEl = h('div', { class: 'ph-slot' });
   private projectsEl = h('div', { class: 'ph-slot' });
+  // three tabs instead of one long page; each keeps its own scroll position
+  private tab: Tab = pickTab(sessionStorage.getItem(TAB_KEY));
+  private panes: Record<Tab, HTMLElement>;
+  private tabsEl = h('nav', { class: 'ph-tabs', 'aria-label': 'Sections' });
+  private scrollOf: Partial<Record<Tab, number>> = {};
+  private counts = { todo: 0, sessions: 0, needs: false };
   private off: () => void;
   private tick: ReturnType<typeof refresher>;
 
   constructor(parent: HTMLElement) {
     const logo = h('img', { class: 'ph-logo', src: '/logo-light.svg', alt: 'Code Tycoon' });
-    this.root = h('div', { class: 'phone home', role: 'main' },
+    this.panes = {
+      todo: h('div', { class: 'ph-pane' }, this.board.el),
+      sessions: h('div', { class: 'ph-pane' }, this.sessionsEl),
+      // this PC's load is a glance, not a section of its own: under the projects
+      projects: h('div', { class: 'ph-pane' }, this.projectsEl,
+        h('section', { class: 'ph-sect ph-pc' }, h('h2', { class: 'ph-h' }, 'This PC'), this.pulse.el),
+        h('p', { class: 'ph-foot' }, 'The city and domain maps are on the desktop.')),
+    };
+    this.root = h('div', { class: 'phone home tabbed', role: 'main' },
       h('header', { class: 'ph-top' }, logo, h('span', { class: 'ph-grow' }), h('span', { class: 'vc-slot' }), settingsButton(false)),
-      this.board.el, this.sessionsEl, this.projectsEl,
-      h('section', { class: 'ph-sect ph-pc' }, h('h2', { class: 'ph-h' }, 'This PC'), this.pulse.el),
-      h('p', { class: 'ph-foot' }, 'The city and domain maps are on the desktop.'));
+      ...TABS.map(t => this.panes[t]), this.tabsEl);
+    this.show(this.tab);
     parent.appendChild(this.root);
     live.subscribe(null, true);
     // busy sessions send a message every few seconds: the list only needs to follow at this pace
     this.tick = refresher(() => this.render(), 2000);
     this.off = live.on(m => { if (m.type === 'session' || m.type === 'indexed' || m.type === 'sync' || m.type === 'connected') this.tick.poke(); });
     this.render();
+    warmChat();
+  }
+
+  private show(t: Tab) {
+    if (t !== this.tab) { this.scrollOf[this.tab] = this.root.scrollTop; sessionStorage.setItem(TAB_KEY, t); }
+    this.tab = t;
+    for (const k of TABS) this.panes[k].hidden = k !== t;
+    this.root.scrollTop = this.scrollOf[t] || 0;
+    this.drawTabs();
+  }
+  private drawTabs() {
+    const LABEL: Record<Tab, string> = { todo: 'To-do', sessions: 'Sessions', projects: 'Projects' };
+    morph(this.tabsEl, ...TABS.map(t => {
+      const n = tabBadge(t, this.counts);
+      const alarm = t === 'todo' || (t === 'sessions' && this.counts.needs);
+      return h('button', { class: 'ph-tab' + (t === this.tab ? ' on' : ''), 'data-key': 'tab:' + t, 'aria-current': t === this.tab ? 'page' : null,
+        onclick: () => { if (t === this.tab) this.root.scrollTo({ top: 0, behavior: 'smooth' }); else this.show(t); } },
+        LABEL[t], n ? h('span', { class: 'ph-badge' + (alarm ? ' alarm' : '') }, n) : null);
+    }));
   }
 
   async render() {
-    let res;
-    try { res = await api.projects(false, true); } catch { return; }
-    if (heldBy(this.root, () => this.render())) return;
-    const sessions = byState(res.sessions);
-    morph(this.sessionsEl, sect('Open sessions', sessions.length,
-      sessions.length ? h('div', { class: 'ph-list' }, ...sessions.map(s => this.session(s))) : h('p', { class: 'ph-none' }, 'Nothing running right now.')));
+    try { this.res = await api.projects(false, true); } catch { return; }
+    this.draw();
+  }
+
+  private draw() {
+    const res = this.res;
+    if (!res || !this.board) return;
+    if (heldBy(this.root, () => this.draw())) return;
+    // only below the to-do, so nothing above a box being typed in moves
+    const { cards, idle } = phoneSessions(res.sessions, this.board.sids());
+    this.counts = { todo: Number(this.board.el.querySelector('.bd-todo-h > span')?.textContent) || 0, sessions: cards.length, needs: cards.some(c => c.state === 'needs-you') };
+    this.drawTabs();
+    morph(this.sessionsEl, sect('Open sessions', cards.length,
+      cards.length ? h('div', { class: 'ph-list' }, ...cards.map(s => this.session(s))) : idle.length ? null : h('p', { class: 'ph-none' }, 'Nothing running right now. Finished turns wait in your to-do.'),
+      idleLine(idle.filter(s => s.tracked), null)));
     const tracked = res.projects.filter(p => p.tracked);
     morph(this.projectsEl, tracked.length ? sect('Projects', 0, h('div', { class: 'ph-list ph-rows' }, ...tracked.map(p => this.project(p)))) : null);
   }
 
   private session(s: OpenSession) {
-    const go = s.tracked ? () => { location.hash = '#/p/' + encodeURIComponent(s.pid) + '/s/' + encodeURIComponent(s.id); } : null;
+    const go = s.tracked ? () => { location.hash = chatHash(s.pid, s.id); } : null;
     return h('div', { class: 'ph-card ' + s.state + (go ? ' link' : ''), 'data-key': 's:' + s.id, onclick: go },
       h('div', { class: 'ph-row' }, h('span', { class: 'state ' + s.state }, STATE[s.state]),
         h('span', { class: 'ph-proj' }, s.project || '—'), h('span', { class: 'ph-age' }, dur(Date.now() - s.since))),
@@ -112,7 +161,6 @@ export class PhoneProject {
   private off: (() => void) | null = null;
   private tick: ReturnType<typeof refresher>;
   private stopSlow: () => void;
-  private open = new Set<string>();      // session cards opened to show their prompt
   private snap: Snap | null = null;
   private tasks: BoardTask[] | null = null;
   private slow: { digest: Digest | null; changes: Changes | null } = { digest: null, changes: null };
@@ -122,7 +170,6 @@ export class PhoneProject {
 
   constructor(parent: HTMLElement, private pid: string, private sid: string | null) {
     this.root = h('div', { class: 'phone', role: 'main' });
-    if (sid) this.open.add(sid);
     const back = h('button', { class: 'ph-back', 'aria-label': 'All projects', onclick: () => { location.hash = '#/'; } }, '←');
     this.body = h('div', { class: 'ph-body' });
     this.root.append(h('header', { class: 'ph-top' }, back, h('h1', { class: 'ph-name' }, tail(pid, 1)), h('span', { class: 'ph-grow' }), h('span', { class: 'vc-slot' })),
@@ -147,9 +194,10 @@ export class PhoneProject {
     // the last day and the uncommitted files change slowly: once a minute is plenty
     this.stopSlow = every(60e3, () => this.loadSlow());
     this.loadSlow(); this.loadTasks(); this.refresh();
+    warmChat();
   }
 
-  focusWhenReady(sid: string) { this.sid = sid; this.open.add(sid); this.scrolled = false; this.draw(); }
+  focusWhenReady(sid: string) { this.sid = sid; this.scrolled = false; this.draw(); }
 
   // the task box is built once, so typing survives every refresh
   private taskBox() {
@@ -196,16 +244,17 @@ export class PhoneProject {
     if (heldBy(this.root, () => this.draw())) return;
     const p = d.p;
     const name = this.root.querySelector('.ph-name'); if (name && p) name.textContent = p.name;
-    const sessions = byState(d.sessions);
+    const tasks = this.tasks || [];
+    // a board task's session shows once: as the task
+    const { cards: sessions, idle } = phoneSessions(d.sessions, new Set(tasks.flatMap(t => [t.sid, ...(t.runs || []).map(r => r.sid)]).filter((x): x is string => !!x)));
     const alerts = d.alerts.filter(a => !this.gone.has(a.id));
     const total = d.alertTotal - (d.alerts.length - alerts.length);
-    const tasks = this.tasks || [];
     const active = tasks.filter(t => ACTIVE.has(t.state)).sort((a, b) => b.updated - a.updated);
     const done = tasks.filter(t => !ACTIVE.has(t.state) && t.updated > Date.now() - DAY).sort((a, b) => b.updated - a.updated).slice(0, 5);
     morph(this.body,
       p ? this.status(p, sessions) : null,
       this.alertsSect(alerts, total),
-      sect('Open sessions', sessions.length, sessions.length ? h('div', { class: 'ph-list' }, ...sessions.map(s => this.session(s))) : h('p', { class: 'ph-none' }, 'Nothing running right now.')),
+      sect('Open sessions', sessions.length, sessions.length ? h('div', { class: 'ph-list' }, ...sessions.map(s => this.session(s))) : idle.length ? null : h('p', { class: 'ph-none' }, 'Nothing running right now.'), idleLine(idle, this.pid)),
       active.length || done.length ? sect('Tasks', active.length, h('div', { class: 'ph-list' }, ...active.map(t => this.task(t)), ...done.map(t => this.task(t)))) : null,
       this.lastDay(),
       this.uncommitted());
@@ -262,10 +311,10 @@ export class PhoneProject {
 
   private session(s: LiveSession) {
     const act = actLine(s);
-    const opened = this.open.has(s.id);
     const fails = Object.entries(s.health?.checks || {}).filter(([, c]) => c && !c.ok).map(([k]) => k);
-    const toggle = () => { if (opened) this.open.delete(s.id); else this.open.add(s.id); this.draw(); };
-    return h('div', { class: 'ph-card ' + s.state + (s.id === this.sid ? ' focus' : ''), 'data-key': 's:' + s.id, onclick: toggle },
+    // a tap opens the conversation, as everywhere else a session is listed
+    const go = () => { location.hash = chatHash(this.pid, s.id); };
+    return h('div', { class: 'ph-card link ' + s.state + (s.id === this.sid ? ' focus' : ''), 'data-key': 's:' + s.id, onclick: go },
       h('div', { class: 'ph-row' }, h('span', { class: 'state ' + s.state }, STATE[s.state]), h('span', { class: 'ph-age' }, dur(Date.now() - s.since))),
       h('div', { class: 'ph-title' }, s.where ? h('span', { class: 'where' }, s.where) : null, s.title || s.prompt?.slice(0, 80) || s.id.slice(0, 8)),
       s.needs?.msg ? h('div', { class: 'ph-needs' }, s.needs.msg) : act ? h('div', { class: 'ph-act' }, act) : null,
@@ -273,15 +322,14 @@ export class PhoneProject {
         fails.length ? h('span', { class: 'bad' }, 'failing: ', fails.join(', ')) : null,
         s.health?.loop ? h('span', { class: 'bad' }, `going in circles on ${tail(s.health.loop.path, 1)}`) : null,
         s.agents.length ? h('span', {}, `${s.agents.length} agent${s.agents.length > 1 ? 's' : ''}`) : null,
-        s.health?.cost ? h('span', {}, money(s.health.cost), ' this task') : null) : null,
-      opened && s.prompt ? h('div', { class: 'ph-prompt' }, '“', s.prompt.slice(0, 600), s.prompt.length > 600 ? '…' : '', '”') : null);
+        s.health?.cost ? h('span', {}, money(s.health.cost), ' this task') : null) : null);
   }
 
   private task(t: BoardTask) {
     const asks = t.open ?? t.asks.filter(a => a.answer == null).length;
     const line = t.state === 'needs-you' ? `${asks || 'A'} question${asks === 1 || !asks ? '' : 's'} in your to-do, tap to answer`
       : t.tldr || t.summary || t.error || '';
-    return h('div', { class: 'ph-task ' + t.state, 'data-key': 't:' + t.id, onclick: t.state === 'needs-you' ? () => { location.hash = '#/'; } : null },
+    return h('div', { class: 'ph-task ' + t.state + (t.sid ? ' link' : ''), 'data-key': 't:' + t.id, onclick: t.state === 'needs-you' ? () => { sessionStorage.setItem(TAB_KEY, 'todo'); location.hash = '#/'; } : t.sid ? () => { location.hash = chatHash(this.pid, t.sid!); } : null },
       h('div', { class: 'ph-row' }, h('span', { class: 'ph-tstate ' + t.state }, TASK[t.state] || t.state), h('span', { class: 'ph-age' }, ago(t.updated))),
       h('div', { class: 'ph-title' }, t.text.split('\n')[0].slice(0, 140)),
       t.state === 'routing' || t.state === 'running' ? h('div', { class: 'ph-act' }, thinking(t.id, 'Claude is working on it'))
