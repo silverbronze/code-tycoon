@@ -139,11 +139,39 @@ button{font:inherit;cursor:pointer;color:inherit}
 .hero__sub{margin-top:18px;font-size:1.25rem;line-height:1.5;color:var(--text-2)}
 .hero .ctas,.hero .micro{justify-content:center}
 .hero__art{width:100%;max-width:1040px;margin-top:40px;text-align:left}
-/* the laptop-lid meme, above the tour video */
-.meme{position:relative;width:100%;max-width:561px;margin:72px auto 0}
-.meme img{width:100%;border-radius:var(--r-lg);border:1px solid var(--border);box-shadow:var(--shadow-lg)}
-.meme__quip{position:absolute;left:50%;top:0;transform:translate(-50%,-55%) rotate(-2deg);width:max-content;max-width:92%;padding:10px 18px;border-radius:var(--r-md);background:var(--gold);color:var(--ink);font-family:var(--font-h);font-size:clamp(1rem,2.4vw,1.25rem);font-weight:600;line-height:1.25;text-align:center;text-wrap:balance;box-shadow:var(--shadow-md)}
-.meme figcaption{margin-top:12px;font-size:.875rem;color:var(--muted);text-align:center}
+/* the laptop-lid meme, above the tour video: Cormac's original post on X, our line on top */
+.meme{position:relative;width:100%;max-width:520px;margin:64px auto 0;display:flex;flex-direction:column;align-items:center}
+.meme__quip{position:relative;z-index:1;transform:rotate(-2deg);max-width:92%;margin-bottom:-12px;padding:10px 18px;border-radius:var(--r-md);background:var(--gold);color:var(--ink);font-family:var(--font-h);font-size:clamp(1rem,2.4vw,1.25rem);font-weight:600;line-height:1.25;text-align:center;text-wrap:balance;box-shadow:var(--shadow-md)}
+.tweet{display:block;width:100%;text-align:left;padding:22px 16px 14px;border:1px solid #cfd9de;border-radius:16px;background:#fff;color:#0f1419;text-decoration:none;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;box-shadow:var(--shadow-lg);transition:background .15s ease}
+.tweet:hover{background:#f7f9f9}
+.tweet__head{display:flex;align-items:center;gap:10px}
+.tweet__avatar{width:44px;height:44px;border-radius:50%;flex:none}
+.tweet__who{display:flex;flex-direction:column;min-width:0;line-height:1.25;font-size:15px}
+.tweet__who b{display:flex;align-items:center;gap:3px;font-weight:700}
+.tweet__who b svg{width:18px;height:18px;fill:#1d9bf0}
+.tweet__who span{color:#536471}
+.tweet__x{width:22px;height:22px;margin-left:auto;align-self:flex-start;fill:#0f1419;flex:none}
+.tweet__text{display:block;margin:12px 0;font-size:17px;line-height:1.4}
+.tweet__media{display:grid;grid-template-columns:1fr 1fr;gap:2px;aspect-ratio:16/10;border:1px solid #cfd9de;border-radius:16px;overflow:hidden}
+.tweet__media img{width:100%;height:100%;object-fit:cover;display:block}
+.tweet__foot{display:block;margin-top:12px;color:#536471;font-size:14px}
+.tweet__foot b{color:#0f1419;font-weight:700}
+/* sign-in: a small dialog with the providers' own buttons, no separate page */
+.signin{width:min(380px,calc(100vw - 32px));margin:auto;padding:28px 24px 22px;border:0;border-radius:var(--r-lg);background:var(--bg);color:var(--text);box-shadow:0 24px 64px -12px rgba(0,0,0,.35)}
+.signin::backdrop{background:rgba(11,15,26,.45);backdrop-filter:blur(2px)}
+.signin h2{font-family:var(--font-h);font-size:1.375rem;font-weight:600;margin:0 0 6px}
+.signin p{color:var(--text-2);font-size:.9375rem;line-height:1.45;margin:0 0 20px}
+.signin__x{position:absolute;top:10px;right:10px;width:36px;height:36px;border:0;border-radius:var(--r-full);background:none;color:var(--muted);font-size:22px;line-height:1}
+.signin__x:hover{background:var(--hover);color:var(--text)}
+.oauth{display:flex;align-items:center;justify-content:center;gap:12px;width:100%;height:44px;border-radius:var(--r-full);font-family:Roboto,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;font-size:15px;font-weight:500;text-decoration:none;transition:background .15s ease,box-shadow .15s ease}
+.oauth + .oauth{margin-top:10px}
+.oauth svg{width:20px;height:20px;flex:none}
+.oauth--github{background:#24292f;color:#fff;border:1px solid #24292f}
+.oauth--github:hover{background:#32383f}
+.oauth--github svg{fill:#fff}
+.oauth--google{background:#fff;color:#1f1f1f;border:1px solid #747775}
+.oauth--google:hover{background:#f8faff;box-shadow:0 1px 3px rgba(60,64,67,.3)}
+.signin__fine{margin:16px 0 0!important;font-size:.8125rem!important;color:var(--muted)!important;text-align:center}
 .meme + .hero__art{margin-top:48px}
 .ask{border:1px solid #f3c6cf;background:var(--signal-wash);border-radius:10px;padding:10px}
 .ask b{display:block;font-size:.6875rem;letter-spacing:.06em;text-transform:uppercase;color:var(--signal);margin-bottom:4px}
@@ -434,7 +462,7 @@ button{font:inherit;cursor:pointer;color:inherit}
       <a class="nav__link" href="#tasks">How it works</a>
       <a class="nav__link" href="#get">Pricing</a>
       <a class="nav__link nav__gh" href="https://github.com/silverbronze/code-tycoon" rel="noopener" aria-label="Code Tycoon on GitHub"><svg aria-hidden="true"><use href="#i-github"/></svg><span>GitHub</span></a>
-      <a class="btn-dark" href="https://app.codetycoon.dev/_/welcome">Start free</a>
+      <a class="btn-dark" href="https://app.codetycoon.dev/_/welcome" data-signin>Start free</a>
     </div>
   </div>
 </header>
@@ -447,11 +475,11 @@ button{font:inherit;cursor:pointer;color:inherit}
     <h1 class="hero__title"><span>Manage your coding agents</span> <span>from anywhere, anytime</span></h1>
     <p class="hero__sub">Start free with the PC you already work on. Move to your own server when you want agents working with the PC off.</p>
     <div class="ctas">
-      <a class="start" href="https://app.codetycoon.dev/_/welcome">Start free<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a>
+      <a class="start" href="https://app.codetycoon.dev/_/welcome" data-signin>Start free<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a>
       <button class="link" type="button" data-tour-open>Watch the 1-minute tour</button>
     </div>
     <div class="micro">
-      <span><svg><use href="#i-check"/></svg>Free, sign in with GitHub</span>
+      <span><svg><use href="#i-check"/></svg>Free, sign in with GitHub or Google</span>
       <span><svg><use href="#i-check"/></svg>No open ports, no VPN</span>
       <span><svg><use href="#i-check"/></svg>Claude Code, Codex and Gemini CLI</span>
       <span><svg><use href="#i-check"/></svg>Servers from $39/month when you want one</span>
@@ -459,8 +487,19 @@ button{font:inherit;cursor:pointer;color:inherit}
   </div>
   <figure class="meme">
     <p class="meme__quip">We built Code Tycoon, so Cormac can take a walk without his laptop and still run his agents.</p>
-    <img src="media/meme-lid.jpg" width="561" height="347" alt="Two photos of a hand carrying a laptop on a lawn: shut before agents, held half open after agents so it does not go to sleep." loading="eager">
-    <figcaption>&ldquo;software engineers before vs after agents&rdquo; &middot; Cormac (@cormachdn)</figcaption>
+    <a class="tweet" href="https://x.com/cormachdn/status/2050773588521992642" target="_blank" rel="noopener" aria-label="Cormac (@cormachdn) on X: software engineers before vs after agents">
+      <span class="tweet__head">
+        <img class="tweet__avatar" src="media/cormac-avatar.jpg" width="44" height="44" alt="">
+        <span class="tweet__who"><b>Cormac <svg viewBox="0 0 22 22" aria-label="Verified account"><path d="M20.4 11c0-1.3-.8-2.4-2-3 .4-1.3.2-2.6-.7-3.6s-2.3-1.1-3.6-.7c-.6-1.2-1.7-2-3-2s-2.4.8-3 2c-1.3-.4-2.6-.2-3.6.7s-1.1 2.3-.7 3.6c-1.2.6-2 1.7-2 3s.8 2.4 2 3c-.4 1.3-.2 2.6.7 3.6s2.3 1.1 3.6.7c.6 1.2 1.7 2 3 2s2.4-.8 3-2c1.3.4 2.6.2 3.6-.7s1.1-2.3.7-3.6c1.2-.6 2-1.7 2-3zm-10.7 3.9L6.3 11.4l1.3-1.3 2.1 2.1 4.4-4.8 1.4 1.3-5.8 6.2z"/></svg></b><span>@cormachdn</span></span>
+        <svg class="tweet__x" viewBox="0 0 24 24" aria-label="X"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+      </span>
+      <span class="tweet__text">software engineers before vs after agents</span>
+      <span class="tweet__media">
+        <img src="media/cormac-before.jpg" width="640" height="809" alt="Before agents: a hand carries a laptop on a lawn, lid shut." loading="eager">
+        <img src="media/cormac-after.jpg" width="640" height="798" alt="After agents: the same laptop held half open so it doesn't go to sleep." loading="eager">
+      </span>
+      <span class="tweet__foot">May 3, 2026 &middot; <b>19.6K</b> likes</span>
+    </a>
   </figure>
   <div class="hero__art" id="tour">
     <div class="window">
@@ -558,7 +597,7 @@ button{font:inherit;cursor:pointer;color:inherit}
         <li class="rule"><svg><use href="#i-check"/></svg><div><b>"Needs you" is your to-do list</b><p>Decisions, a secret to put somewhere, a manual step, or a command it was not allowed to run. Answer it and the same session picks up where it stopped.</p></div></li>
         <li class="rule"><svg><use href="#i-check"/></svg><div><b>A report for every finished task</b><p>What changed, what was checked, and anything left for you, in a few lines.</p></div></li>
       </ul>
-      <div class="cta-row"><a class="start" href="https://app.codetycoon.dev/_/welcome">Start free<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a><span class="cta-note">The task manager is in the free plan.</span></div>
+      <div class="cta-row"><a class="start" href="https://app.codetycoon.dev/_/welcome" data-signin>Start free<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a><span class="cta-note">The task manager is in the free plan.</span></div>
     </div>
     <div class="window">
       <div class="window__bar"><span class="wdot"></span><span class="wdot"></span><span class="wdot"></span><span class="window__title">Tasks · all projects</span></div>
@@ -721,7 +760,7 @@ button{font:inherit;cursor:pointer;color:inherit}
       </div>
     </div>
   </div>
-  <div class="cta-row"><a class="start" href="https://app.codetycoon.dev/_/welcome">Start free<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a><span class="cta-note">Every view is in the free plan.</span></div>
+  <div class="cta-row"><a class="start" href="https://app.codetycoon.dev/_/welcome" data-signin>Start free<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a><span class="cta-note">Every view is in the free plan.</span></div>
 </section>
 
 <!-- PRICING -->
@@ -741,7 +780,7 @@ button{font:inherit;cursor:pointer;color:inherit}
         <li><svg><use href="#i-check"/></svg>Claude Code, Codex and Gemini CLI sessions in one list</li>
         <li><svg><use href="#i-check"/></svg>Open source, AGPL-3.0</li>
       </ul>
-      <div class="plan__cta"><a class="start" href="https://app.codetycoon.dev/_/welcome">Start free<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a></div>
+      <div class="plan__cta"><a class="start" href="https://app.codetycoon.dev/_/welcome" data-signin>Start free<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a></div>
       <p class="plan__alt" id="local">Rather keep everything offline? <code>npx code-tycoon</code> runs it on your PC only, with no account. <a href="https://github.com/silverbronze/code-tycoon" rel="noopener">Source on GitHub</a>.</p>
     </div>
     <div class="plan">
@@ -854,7 +893,7 @@ button{font:inherit;cursor:pointer;color:inherit}
   <img class="closing__mark" src="mark.svg" alt="" width="64" height="105">
   <h2 class="h2 h2--center">Every project and every agent, from your phone</h2>
   <p class="lead lead--center">Start free with a tunnel to your own PC. Reports when agents finish, a question only when they need you. Move to a server when you want them working with the PC off.</p>
-  <div class="ctas"><a class="start" href="https://app.codetycoon.dev/_/welcome">Start free<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a><a class="link" href="#get">See server plans</a></div>
+  <div class="ctas"><a class="start" href="https://app.codetycoon.dev/_/welcome" data-signin>Start free<span class="start__arrow"><svg width="18" height="18"><use href="#i-arrow"/></svg></span></a><a class="link" href="#get">See server plans</a></div>
   <p class="cta-note">Free. No credit card. Your own Claude Code does the setup.</p>
 </section>
 
@@ -879,8 +918,25 @@ button{font:inherit;cursor:pointer;color:inherit}
 
 </div>
 
+<dialog class="signin" id="signin" aria-labelledby="signin-t">
+  <form method="dialog"><button class="signin__x" aria-label="Close">&times;</button></form>
+  <h2 id="signin-t">Start free</h2>
+  <p>Sign in, then connect your PC with one command. No card needed.</p>
+  <a class="oauth oauth--github" href="https://app.codetycoon.dev/oauth2/start/github?rd=%2F_%2Fwelcome"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>Continue with GitHub</a>
+  <a class="oauth oauth--google" href="https://app.codetycoon.dev/oauth2/start/google?rd=%2F_%2Fwelcome"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>Continue with Google</a>
+  <p class="signin__fine">Signed in on both with the same email? They join into one account.</p>
+</dialog>
+
 <script>
 (function(){
+  // Start free: the sign-in dialog (the link still works without JS, or with Ctrl/Cmd-click)
+  var signin = document.getElementById('signin');
+  document.addEventListener('click', function(e){
+    var a = e.target.closest('[data-signin]');
+    if (!a || !signin.showModal || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+    e.preventDefault(); signin.showModal();
+  });
+  signin.addEventListener('click', function(e){ if (e.target === signin) signin.close(); }); // the backdrop
   document.addEventListener('click', function(e){
     var b = e.target.closest('.copy'); if(!b) return;
     var text = b.dataset.copy || '';
