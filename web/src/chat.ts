@@ -10,6 +10,7 @@ import { api, type Reply, type Conversation, type ConvMsg, type NextMode, type N
 import { h, morph, every, ago, shortTime, autoGrow } from './util';
 import { goBack } from './nav';
 import { thinking } from './thinking';
+import { attachable, attachButton, pending as uploading } from './attach';
 
 type Child = Node | string | null | false;
 // a fresh session just started from a Composer: its page shows the wait until the new transcript is indexed
@@ -228,7 +229,8 @@ class Composer {
     this.modeBtn = h('button', { class: 'ch-modebtn', 'aria-haspopup': 'true', 'aria-expanded': 'false', title: 'How to send it', onclick: () => { this.modesOpen = !this.modesOpen; this.draw(); } }) as HTMLButtonElement;
     this.meta = h('div', { class: 'ch-cmeta' }, this.modeBtn, this.modes, this.hint);
     this.el = h('div', { class: 'ch-compose' }, h('div', { class: 'ch-ccol' },
-      h('div', { class: 'ch-cbox' }, this.ta, this.sendBtn), this.meta));
+      h('div', { class: 'ch-cbox' }, this.ta, attachButton(() => this.ta, 'ch-attach'), this.sendBtn), this.meta));
+    attachable(this.el);
     autoGrow(this.ta);
     this.ta.addEventListener('keydown', e => {
       // touch keyboards too: their Enter key says "send" (enterkeyhint), so it must not add a line
@@ -300,6 +302,7 @@ class Composer {
   private async send() {
     const prompt = this.ta.value.trim();
     if (!prompt || this.sending || this.sendBtn.disabled) return;
+    if (uploading(prompt)) { this.status = 'Wait a moment: a file is still uploading.'; this.draw(); return; }
     this.sending = true; this.status = this.mode === 'continue' ? '' : 'Writing the handoff brief and starting the new session…'; this.draw();
     try {
       const r = await api.sendNext(this.view.sid, prompt, this.mode);

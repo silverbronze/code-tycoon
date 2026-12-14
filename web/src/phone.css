@@ -130,3 +130,7 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .phone.desk .ph-logo { height: 28px; }
 .ph-analytics { height: 40px; padding: 0 16px; font-size: 14px; text-decoration: none; }
 .phone.desk .setup { margin: 18px 0 0; }
+/* the Attach button sits between the text and Add */
+.phone-board .bd-compose .bd-text { grid-column: 1; }
+.phone-board .bd-compose .bd-row .attach-btn { grid-row: 1; grid-column: 2; height: 44px; padding: 0 12px; }
+.ph-addrow .attach-btn { height: 44px; padding: 0 12px; font-size: 14px; }

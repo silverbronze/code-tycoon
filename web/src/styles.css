@@ -934,3 +934,8 @@ button:disabled { cursor: default; }
   .th-lamps circle:first-child, .th-win rect { opacity: 1; }
   .th-draw { stroke-dasharray: none; }
 }
+
+/* attachments (attach.ts): a box that files are dragged over, and the Attach button */
+textarea.drop-on { outline: 2px dashed var(--text); outline-offset: -2px; }
+.attach { display: contents; }
+.attach-btn { cursor: pointer; color: var(--text); }
