@@ -33,7 +33,9 @@ export class Pulse {
   private freed = 0;
   private nStopped = 0;
 
-  constructor(private variant: 'big' | 'strip') {
+  // head: false drops the "N sessions open · N waiting on you · N projects tracked" line
+  // from the 'big' variant (the overview doesn't want it; the phone home keeps it)
+  constructor(private variant: 'big' | 'strip', private head = true) {
     this.el = h('div', { class: 'pulse ' + variant + (variant === 'strip' ? ' glass' : '') });
     this.refresh();
     this.stopTick = every(5000, () => this.refresh());
@@ -53,7 +55,7 @@ export class Pulse {
     if (this.variant === 'strip') morph(this.el, ...its.map(it => btn(it, 'pu', h('b', {}, it.value), ' ', it.short ?? it.label)));
     else morph(this.el,
       // the numbers you act on, as one line
-      h('div', { class: 'pu-head' }, its.filter(it => WORK.has(it.key)).map((it, i) => [
+      !this.head ? null : h('div', { class: 'pu-head' }, its.filter(it => WORK.has(it.key)).map((it, i) => [
         i ? h('span', { class: 'pu-sep' }, '·') : null,
         btn(it, 'pu-w' + (it.value ? '' : ' zero'), h('b', {}, it.value), ' ', it.label)])),
       // the machine and the plan, as meters on a fixed grid

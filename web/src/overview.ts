@@ -7,8 +7,8 @@ import { SetupAuditPanel } from './setupaudit';
 import { settings, settingsButton } from './settings';
 import { view, cost, pctOfWeek, customizeButton } from './view';
 
-// The open sessions of every project are behind "N sessions open" in the pulse strip (pulse.ts),
-// so the overview no longer lists them a second time.
+// The pulse block here shows only the machine/plan meters: the user didn't want the
+// "N sessions open · N waiting on you · N projects tracked" line on the main page.
 export class Overview {
   root: HTMLDivElement;
   private stopTick = () => {}; // every(): rests while the page is hidden
@@ -19,7 +19,7 @@ export class Overview {
   private foldersOpen = false;
   private confirmUntrack: string | null = null;
   private opening = new Set<string>();
-  private pulse = new Pulse('big');
+  private pulse = new Pulse('big', false);
   private coach = new CoachPanel();
   private board = new BoardPanel();
   private setupAudit = new SetupAuditPanel();
