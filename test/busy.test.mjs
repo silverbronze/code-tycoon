@@ -2,7 +2,7 @@
 // when its spinner shows, clears and reports a failure. The DOM part is not loaded here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-const { Tracker, CLAIM_MS, SHOW_AFTER } = await import('../web/src/busy.ts');
+const { Tracker, CLAIM_MS, SHOW_AFTER, READ_SHOW_AFTER } = await import('../web/src/busy.ts');
 
 function setup() {
   let t = 0;
@@ -21,11 +21,11 @@ test('a request started right after a click belongs to that control; a later one
 
 test('quick work shows nothing; slow work shows a spinner until every request of the click settles', () => {
   const { tr, log, at } = setup();
-  tr.clicked('a'); tr.begin('a'); at(SHOW_AFTER - 1); tr.tick(); tr.end('a', true);
+  tr.clicked('a'); tr.begin('a', true); at(SHOW_AFTER - 1); tr.tick(); tr.end('a', true);
   assert.deepEqual(log.filter(l => l[0] !== 'idle'), [], 'no spinner, no ✓ for a fast request');
 
   log.length = 0;
-  at(0); tr.clicked('b'); tr.begin('b'); tr.begin('b');
+  at(0); tr.clicked('b'); tr.begin('b', true); tr.begin('b');
   at(SHOW_AFTER); tr.tick();
   assert.deepEqual(log.at(-2), ['show', 'b']);
   assert.deepEqual(log.at(-1), ['idle', true], 'the top bar runs');
@@ -35,4 +35,27 @@ test('quick work shows nothing; slow work shows a spinner until every request of
   assert.deepEqual(log.at(-2), ['done', 'b', false], 'one failed request marks the click as failed');
   assert.deepEqual(log.at(-1), ['idle', false]);
   assert.equal(tr.jobs.size, 0);
+});
+
+// regression: opening a process row under RAM flashed a ✓ — the pulse poll (a GET) started
+// right after the click and was credited to it, though nothing changed
+test('a read shows no ✓ or ✕, and a spinner only when it is really slow; a write still reports', () => {
+  const { tr, log, at } = setup();
+  at(0); tr.clicked('row'); tr.begin('row');
+  at(SHOW_AFTER); tr.tick();
+  assert.ok(!log.some(l => l[0] === 'show'), 'no spinner for an ordinary read');
+  tr.end('row', true);
+  assert.ok(!log.some(l => l[0] === 'done' && l[2] !== null), 'no ✓ for a read');
+
+  log.length = 0;
+  at(0); tr.clicked('load'); tr.begin('load');
+  at(READ_SHOW_AFTER); tr.tick();
+  assert.deepEqual(log.find(l => l[0] === 'show'), ['show', 'load'], 'a slow read gets a spinner');
+  tr.end('load', false);
+  assert.deepEqual(log.find(l => l[0] === 'done'), ['done', 'load', null], 'it just goes away, even when it failed');
+
+  log.length = 0;
+  at(0); tr.clicked('save'); tr.begin('save', true);
+  at(SHOW_AFTER); tr.tick(); tr.end('save', true);
+  assert.deepEqual(log.find(l => l[0] === 'done'), ['done', 'save', true], 'a write gets its ✓');
 });
