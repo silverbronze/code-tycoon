@@ -4,6 +4,7 @@ import './notify';
 import { installBusy, busyWhile } from './busy';
 import { Voice } from './voice';
 import { PhoneHome, PhoneProject, PHONE_MQ, isPhone } from './phone';
+import { markEntry } from './nav';
 
 installBusy(); // spinner on any clicked control while its request runs (busy.ts)
 const app = document.getElementById('app')!;
@@ -39,7 +40,7 @@ async function route() {
   (window as any).__view = view; // handy for debugging from the console
   dispatchEvent(new Event('vz-view')); // the mic docks into the new page's header (voice.ts)
 }
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', () => { markEntry(); route(); }); // back buttons return here (nav.ts)
 // turning a phone, or resizing a desktop window past the line, swaps the view
 matchMedia(PHONE_MQ).addEventListener('change', () => { viewKind = null; route(); });
 route();

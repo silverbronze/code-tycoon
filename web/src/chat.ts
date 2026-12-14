@@ -7,6 +7,7 @@
 import './chat.css';
 import { api, type Conversation, type ConvMsg, type NextMode, type NextPreview } from './api';
 import { h, morph, every, ago, shortTime, autoGrow } from './util';
+import { goBack } from './nav';
 
 type Child = Node | string | null | false;
 
@@ -64,7 +65,7 @@ export class ChatView {
     const d = this.data!, s = d.session;
     const state = d.state === 'needs-you' ? 'Needs you' : d.state === 'working' ? 'Working' : d.state === 'waiting' ? 'Your turn' : d.state === 'idle' ? 'Idle' : null;
     morph(this.head,
-      h('a', { class: 'back', href: '#/p/' + encodeURIComponent(this.pid), title: 'Back to the project' }, '←'),
+      h('a', { class: 'back', href: '#/p/' + encodeURIComponent(this.pid), title: 'Back', onclick: goBack }, '←'),
       h('div', { class: 'ch-ttl' },
         h('h1', { title: s.title || '' }, s.title || 'Session'),
         h('div', { class: 'ch-sub' }, [s.project, s.branch, s.model?.replace(/^claude-/, ''), s.last ? 'last active ' + ago(s.last) : null].filter(Boolean).join(' · '))),
