@@ -2,9 +2,10 @@
 //
 // A click (or Enter in a box, or a changed select/checkbox) opens a short claim window. Any
 // fetch() started inside it, and any promise handed to busyWhile() (a lazy page load), belongs
-// to that control: if the work is still running after SHOW_AFTER ms, a spinner badge sits on
-// the control and a thin bar runs along the top of the page until all of it settles, then a
-// ✓ (or a red ✕ when a response failed) flashes on it.
+// to that control: if the work is still running after SHOW_AFTER ms, a soft light sweeps across
+// the control (the app is working on it, no spinner, no page bar) until all of it settles, then
+// a ✓ (or a red ✕ when a response failed) pops on it. Every press also gets an instant ripple
+// from the finger/pointer (press()), so a tap answers before any network does.
 //
 // Only work that changes something (a POST/PUT/PATCH/DELETE) gets the ✓ / ✕. Reads (GETs, lazy
 // page loads) show a spinner only when really slow and then just go away: a timer poll that
@@ -89,7 +90,6 @@ function find(s: Spot): Element | null {
 }
 
 let tracker: Tracker<Spot> | null = null;
-let bar: HTMLElement | null = null;
 let raf = 0;
 const flashing = new Set<Spot>();
 
@@ -100,7 +100,7 @@ function place(s: Spot) {
   for (const node of [s.ring, s.badge]) if (node) node.style.display = visible ? 'block' : 'none';
   if (!visible || !r || !el) return;
   if (s.ring) {
-    Object.assign(s.ring.style, { left: r.left - 2 + 'px', top: r.top - 2 + 'px', width: r.width + 4 + 'px', height: r.height + 4 + 'px', borderRadius: getComputedStyle(el).borderRadius });
+    Object.assign(s.ring.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', borderRadius: getComputedStyle(el).borderRadius });
   }
   if (s.badge) { s.badge.style.left = r.right - 8 + 'px'; s.badge.style.top = r.top - 8 + 'px'; }
 }
@@ -116,24 +116,49 @@ function drop(s: Spot) { s.badge?.remove(); s.ring?.remove(); s.badge = s.ring =
 
 function show(s: Spot) {
   flashing.delete(s); drop(s);
+  // the sweep takes the control's own text colour, so it shows on light and dark buttons alike
+  const el = find(s);
   s.ring = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'vz-busy-ring' }));
-  s.badge = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'vz-busy-badge' }));
+  if (el) s.ring.style.setProperty('--c', getComputedStyle(el).color);
   place(s); kick();
 }
 function done(s: Spot, ok: boolean | null) {
-  if (!s.badge) return;
+  if (!s.ring) return;
   if (ok === null) { flashing.delete(s); drop(s); return; }
-  s.ring?.remove(); s.ring = undefined;
+  s.ring.remove(); s.ring = undefined;
+  s.badge = document.body.appendChild(document.createElement('div'));
   s.badge.className = 'vz-busy-badge ' + (ok ? 'ok' : 'bad');
   s.badge.textContent = ok ? '✓' : '✕';
   if (!ok) s.badge.title = 'That did not work';
-  flashing.add(s); kick();
+  flashing.add(s); place(s); kick();
   setTimeout(() => { flashing.delete(s); drop(s); }, ok ? DONE_MS : DONE_MS * 3);
 }
-function idle(busy: boolean) {
-  document.documentElement.classList.toggle('vz-busy', busy);
-  if (busy && !bar) bar = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'vz-busy-bar' }));
-  if (!busy && bar) { bar.remove(); bar = null; }
+// no page-wide bar or progress cursor: the work shows on the control that started it
+function idle(busy: boolean) { document.documentElement.classList.toggle('vz-busy', busy); }
+
+// The instant answer to a press: a ripple spreading from where the pointer went down, drawn in
+// an overlay clipped to the control (never inside it, see morph() above), in its text colour.
+const PRESS = CONTROL + ', summary, [data-key][tabindex], .ph-card, .ph-task.link, .ph-prow';
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function press(e: PointerEvent) {
+  if (e.button !== 0 || !(e.target instanceof Element)) return;
+  const el = e.target.closest(PRESS);
+  if (!el || (el as HTMLButtonElement).disabled || el.matches('input[type=text], textarea, select')) return;
+  const r = el.getBoundingClientRect();
+  if (r.width < 4 || r.height < 4 || r.width * r.height > 600 * 400) return; // not a whole panel
+  const cs = getComputedStyle(el);
+  const box = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'vz-press' }));
+  Object.assign(box.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', borderRadius: cs.borderRadius });
+  box.style.setProperty('--c', cs.color);
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  const d = 2 * Math.hypot(Math.max(x, r.width - x), Math.max(y, r.height - y));
+  const dot = box.appendChild(document.createElement('i'));
+  Object.assign(dot.style, { left: x - d / 2 + 'px', top: y - d / 2 + 'px', width: d + 'px', height: d + 'px' });
+  if (still()) dot.style.animation = 'none';
+  // the ripple holds while the finger is down, then fades out
+  const up = () => { removeEventListener('pointerup', up, true); removeEventListener('pointercancel', up, true); box.classList.add('out'); setTimeout(() => box.remove(), 400); };
+  addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true);
+  setTimeout(up, 2000); // a lost pointerup never leaves one behind
 }
 
 function own<T>(p: Promise<T>, okOf: (v: T) => boolean = () => true, write = false): Promise<T> {
@@ -158,6 +183,7 @@ export function installBusy() {
     const el = target instanceof Element ? target.closest(CONTROL) : null;
     if (el && !(el as HTMLButtonElement).disabled) t.clicked(spotOf(el));
   };
+  addEventListener('pointerdown', press, true);
   addEventListener('click', e => note(e.target), true);
   addEventListener('change', e => note(e.target), true);
   // Enter / Ctrl+Enter in a box sends it: the box is the control

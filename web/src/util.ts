@@ -105,6 +105,14 @@ const release = () => {
 addEventListener('pointerup', release, true);
 addEventListener('pointercancel', release, true);
 addEventListener('blur', release);
+// A placeholder while content is on its way: shimmering grey lines shaped like text, never a
+// "Loading…" word (styles.css .vz-skel). The lines differ in width so it reads as a paragraph.
+export function skeleton(lines = 3, label = 'Loading') {
+  const w = [92, 78, 85, 60, 70];
+  return h('div', { class: 'vz-skel', role: 'status', 'aria-label': label, 'aria-busy': 'true' },
+    ...Array.from({ length: lines }, (_, i) => h('i', { style: { width: (i === lines - 1 && lines > 1 ? 45 : w[i % w.length]) + '%' } })));
+}
+
 export function heldBy(root: Element, redo: () => void) {
   if (!pressed || !root.contains(pressed)) return false;
   const left = 2000 - (Date.now() - pressedAt);

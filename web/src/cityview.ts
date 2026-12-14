@@ -13,7 +13,7 @@ import { DomainMap } from './domain';
 import { applyLayout, hasLayout, resetLayout } from './city/layout';
 import { Pulse } from './pulse';
 import { HealthChip } from './health';
-import { h, put, morph, heldBy, ago, dur, clock, shortTime, bytes, tail } from './util';
+import { h, skeleton, put, morph, heldBy, ago, dur, clock, shortTime, bytes, tail } from './util';
 import { cost as spend, costLabel, costTip } from './view';
 import { settingsButton } from './settings';
 import { openHistory } from './history';
@@ -1393,7 +1393,7 @@ export class CityView {
     const e = this.els.inspect;
     const si = this.sIndex.get(t.s) ?? -1;
     e.innerHTML = '';
-    e.appendChild(h('div', { class: 'loading-sm' }, 'Loading task…'));
+    e.appendChild(skeleton(4, 'Loading task'));
     const d = await api.task(this.pid, t.id);
     const root = this.city.project.root.toLowerCase() + '/';
     const relp = (p: string) => p.toLowerCase().startsWith(root) ? p.slice(root.length) : p;
@@ -1428,7 +1428,7 @@ export class CityView {
     this.tab('inspect');
     const e = this.els.inspect;
     e.innerHTML = '';
-    e.appendChild(h('div', { class: 'loading-sm' }, 'Loading commit…'));
+    e.appendChild(skeleton(4, 'Loading commit'));
     const d = await api.commit(this.pid, hash).catch(() => null);
     e.innerHTML = '';
     if (!d || !d.files) { e.appendChild(h('div', { class: 'empty' }, 'Commit not found in the scanned history.')); return; }
@@ -1455,7 +1455,7 @@ export class CityView {
   private async loadDigest(summarize = false, error?: string) {
     const e = this.els.digest;
     const from = this.digestDay, to = from + DAY - 1;
-    if (!this.digestData || this.digestData.from !== from) morph(e, h('div', { class: 'loading-sm' }, 'Loading…'));
+    if (!this.digestData || this.digestData.from !== from) morph(e, skeleton(5));
     const d = await api.digest(this.pid, from, to, summarize).catch(() => null);
     if (!d || this.disposed || from !== this.digestDay) return;
     this.digestData = d;
