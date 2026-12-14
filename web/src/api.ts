@@ -427,6 +427,12 @@ export const api = {
   track: (id: string) => post(`/api/projects/${enc(id)}/track`),
   untrack: (id: string) => post(`/api/projects/${enc(id)}/untrack`),
   trends: (days: number) => get<Trends>(`/api/trends?days=${days}`),
+  // a question about the analytics, answered by one model call (server/askanalytics.mjs)
+  askAnalytics: async (q: string, mode: 'plan' | 'api') => {
+    const r = await post('/api/analytics/ask', { q, mode }), d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.answer) throw new Error(d.error || String(r.status));
+    return d.answer as string;
+  },
   coach: (days: number, pid?: string | null) => get<Coach>(`/api/coach?days=${days}${pid ? '&pid=' + enc(pid) : ''}`),
   coachSession: (sid: string) => get<CoachSession>(`/api/coach/session/${enc(sid)}`),
   alerts: (pid?: string) => get<{ alerts: Alert[] }>(`/api/alerts${pid ? '?pid=' + enc(pid) : ''}`),

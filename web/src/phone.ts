@@ -20,7 +20,6 @@ import { settingsButton } from './settings';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
 import { phoneSessions, chatHash, limitWarning, phoneTab, tabHash, type PhoneTab } from './phonelist';
 import { SetupBanner } from './setupbanner';
-import { cityHash } from './routes';
 import { attachable, attachButton, pending } from './attach';
 
 // phones in portrait, and phones on their side (short and touch-only); tablets keep the maps
@@ -182,15 +181,14 @@ export class PhoneProject {
   private scrolled = false;
 
   constructor(parent: HTMLElement, private pid: string, private sid: string | null) {
-    // on a desktop this is the project page too (as plain as the phone's); its city and maps,
-    // and every number, are one click away
+    // on a desktop this is the project page too (as plain as the phone's); its city and maps
+    // live in Analytics (Projects & cities tab), with every number, one click away
     const desk = !isPhone();
     this.root = h('div', { class: 'phone' + (desk ? ' desk' : ''), role: 'main' });
     const back = h('button', { class: 'ph-back', 'aria-label': 'Home', onclick: () => { location.hash = '#/'; } }, '←');
     this.body = h('div', { class: 'ph-body' });
     this.root.append(h('header', { class: 'ph-top' }, back, h('h1', { class: 'ph-name' }, tail(pid, 1)), h('span', { class: 'ph-grow' }),
-      desk ? h('a', { class: 'chip ph-analytics', href: cityHash(pid), title: 'This project as a city, with its schematic and domain maps' }, 'City & maps') : null,
-      desk ? h('a', { class: 'chip ph-analytics', href: '#/analytics', title: 'Usage, sessions, how the models work, every project' }, 'Analytics') : null,
+      desk ? h('a', { class: 'chip ph-analytics', href: '#/analytics/projects', title: 'Usage, sessions, how the models work, every project with its city and maps' }, 'Analytics') : null,
       h('span', { class: 'vc-slot' })),
       this.taskBox(), this.body);
     parent.appendChild(this.root);

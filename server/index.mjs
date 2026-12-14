@@ -22,6 +22,7 @@ import { systemLoad, processBreakdown } from './system.mjs';
 import { scanIdle, idleSummary, stopIdle, sessionOfPid } from './idle.mjs';
 import { coach, sessionCoach, onPrompt, checkCoach, resetCoach } from './coach.mjs';
 import { trends } from './trends.mjs';
+import { askAnalytics } from './askanalytics.mjs';
 import { onOptimize, getJob, projectModel, survey, apply, stop as stopOptimize, undo as undoOptimize, solveDrift, driftPrompt } from './optimize.mjs';
 import { allHooksInstalled, setAllHooks } from './hooks-install.mjs';
 import { modelFor } from './llm.mjs';
@@ -514,6 +515,12 @@ const server = http.createServer(async (req, res) => {
       }
       // the Analytics page's charts over the last ?days= (trends.mjs)
       if (parts[1] === 'trends') return send(res, 200, trends({ days: Number(u.searchParams.get('days')) || 30 }), req);
+      // the Analytics page's question box: one tool-less model call over its numbers (askanalytics.mjs)
+      if (parts[1] === 'analytics' && parts[2] === 'ask' && req.method === 'POST') {
+        const b = JSON.parse(await readBody(req) || '{}');
+        const r = await askAnalytics(b);
+        return send(res, r.error ? 400 : 200, r, req);
+      }
       // how sessions use context and cache, machine-wide or for one project (?pid=)
       if (parts[1] === 'coach') {
         if (parts[2] === 'session' && parts[3]) return send(res, 200, sessionCoach(parts[3]) || { error: 'not found' }, req);

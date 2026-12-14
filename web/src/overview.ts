@@ -5,9 +5,9 @@ import { CoachPanel } from './coach';
 import { SetupAuditPanel } from './setupaudit';
 import { settingsButton } from './settings';
 import { view, cost, pctOfWeek, customizeButton, unitNote } from './view';
-import { goBack } from './nav';
 import { TABS, tabOf, type Tab } from './analytics';
 import { cityHash } from './routes';
+import { AskBox } from './askbox';
 import { barsSvg, dayTicks, tickPos, shares, compact, mins } from './charts';
 
 // Analytics (#/analytics/<tab>): every number and every project, so the home page can stay as
@@ -30,6 +30,7 @@ export class Overview {
   private pulse = new Pulse('big', false);
   private coach = new CoachPanel(true);
   private setupAudit = new SetupAuditPanel();
+  private ask = new AskBox();
   private tab: Tab;
 
   constructor(parent: HTMLElement, tab?: string | null) {
@@ -70,7 +71,10 @@ export class Overview {
     if (!this.slots) {
       const slot = () => h('div', { class: 'ov-slot' });
       this.slots = { head: slot(), usage: slot(), sessions: slot(), llm: slot(), projects: slot() };
-      put(this.root, this.slots.head, this.pulse.el, this.slots.usage, this.slots.sessions, this.slots.llm, this.coach.el, this.slots.projects, this.setupAudit.el);
+      put(this.root, this.slots.head, this.ask.el, this.pulse.el, this.slots.usage, this.slots.sessions, this.slots.llm, this.coach.el, this.slots.projects, this.setupAudit.el);
+      // the header goes in before keepPlace: filled inside it, it pushed what was on screen down
+      // and the page opened scrolled past the header (and its Home button)
+      morph(this.slots.head, this.head());
     }
     // morph(): unchanged cards and rows stay the same elements (util.ts), so a refresh doesn't
     // reset hover, focus or an open menu; keepPlace(): what is on screen stays where it was
@@ -94,7 +98,7 @@ export class Overview {
     const about = TABS.find(t => t[0] === this.tab)![2];
     return h('div', { class: 'an-head', 'data-key': 'an-head' },
       h('div', { class: 'an-top' },
-        h('a', { class: 'back an-back', href: '#/', title: 'Home', 'aria-label': 'Home', onclick: goBack }, '←'),
+        h('a', { class: 'chip an-home', href: '#/', title: 'Back to the main page: the task box and what runs' }, '← Home'),
         h('h1', { class: 'an-title' }, 'Analytics'),
         h('span', { class: 'an-grow' }),
         h('div', { class: 'ov-switches' }, customizeButton(), settingsButton(true))),
