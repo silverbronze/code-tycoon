@@ -1,0 +1,19 @@
+// A project's addresses (pure: tested in test/). The project page itself is plain on every
+// screen (phone.ts PhoneProject): the task box and what runs. Its city and maps are a page of
+// their own, reached from Analytics and the "City & maps" button.
+//   #/p/<pid>              the project page
+//   #/p/<pid>/city         its city and maps (desktop; a phone shows the project page)
+//   #/p/<pid>/s/<sid>      the city, following one session
+//   #/p/<pid>/chat/<sid>   one session as a conversation
+export type ProjectRoute = { pid: string; sid: string | null; page: 'project' | 'city' | 'chat' };
+
+export function projectRoute(hash: string): ProjectRoute | null {
+  const m = /^#\/p\/([^/]+)(?:\/(city)\/?|\/(s|chat)\/(.+))?$/.exec(hash);
+  if (!m) return null;
+  let pid: string, sid: string | null;
+  try { pid = decodeURIComponent(m[1]); sid = m[4] ? decodeURIComponent(m[4]) : null; } catch { return null; }
+  return { pid, sid, page: m[3] === 'chat' ? 'chat' : m[2] || m[3] === 's' ? 'city' : 'project' };
+}
+
+export const projectHash = (pid: string) => '#/p/' + encodeURIComponent(pid);
+export const cityHash = (pid: string, sid?: string | null) => projectHash(pid) + (sid ? '/s/' + encodeURIComponent(sid) : '/city');

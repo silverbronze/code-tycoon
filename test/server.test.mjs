@@ -44,6 +44,14 @@ test('/api/projects answers with a list in an empty home', async () => {
 });
 
 // regression: hook posts must carry the token, or anyone on the machine could feed fake sessions
+test('/api/trends answers the Analytics charts in an empty home', async () => {
+  const r = await (await fetch(base + '/api/trends?days=14')).json();
+  assert.equal(r.days, 14);
+  assert.equal(r.daily.length, 14);
+  assert.deepEqual(r.models, []);
+  assert.equal(r.sessions.n, 0);
+});
+
 test('/hook refuses posts without the token', async () => {
   const r = await fetch(base + '/hook', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   assert.equal(r.status, 403);

@@ -95,6 +95,19 @@ export interface CoachRoll {
   sessions: number; cost: number; calls: number; hit: number; save: number; lost: number; compactions: number; coldResumes: number; coldLost: number;
   fitSave: number; bigShare: number; base: number; per10k: number; peak: number; habits: CoachHabit[];
 }
+// the Analytics page's charts (server/trends.mjs)
+export interface TrendSession { id: string; title: string | null; pid: string; project: string | null; prompts: number; mins: number; cost: number; last: number }
+export interface Trends {
+  at: number; days: number; from: number;
+  total: { cost: number; calls: number; prompts: number; sessions: number };
+  daily: { day: string; cost: number; calls: number; tout: number; prompts: number; sessions: number }[];
+  models: { model: string; cost: number; calls: number; tout: number }[];
+  tokens: { tin: number; tout: number; tcr: number; tcw: number; cacheHit: number | null };
+  tools: { tool: string; kind: string; n: number; fail: number }[]; toolCalls: number; toolFails: number;
+  hours: number[]; weekdays: number[];
+  sessions: { n: number; medianMins: number | null; p90Mins: number | null; medianCost: number | null; p90Cost: number | null; promptsPer: number | null;
+    buckets: { label: string; n: number }[]; priciest: TrendSession[] };
+}
 export interface Coach { days: number; pid: string | null; since: number; totals: CoachRoll; projects: (CoachRoll & { id: string; name: string })[]; sessions: CoachSession[]; at: number }
 export interface OpenSession extends LiveSession { project: string | null; tracked: boolean }
 export interface ProcGroup { n: number; mem: number; cpu: number }
@@ -413,6 +426,7 @@ export const api = {
   detectShip: async (pid: string) => { const r = await post(`/api/board/ship/${enc(pid)}/detect`, {}), d = await r.json(); if (!r.ok) throw new Error(d.error || String(r.status)); return d as ShipInfo; },
   track: (id: string) => post(`/api/projects/${enc(id)}/track`),
   untrack: (id: string) => post(`/api/projects/${enc(id)}/untrack`),
+  trends: (days: number) => get<Trends>(`/api/trends?days=${days}`),
   coach: (days: number, pid?: string | null) => get<Coach>(`/api/coach?days=${days}${pid ? '&pid=' + enc(pid) : ''}`),
   coachSession: (sid: string) => get<CoachSession>(`/api/coach/session/${enc(sid)}`),
   alerts: (pid?: string) => get<{ alerts: Alert[] }>(`/api/alerts${pid ? '?pid=' + enc(pid) : ''}`),

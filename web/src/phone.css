@@ -122,3 +122,11 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .ph-limit { margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--red); border-radius: 12px; color: var(--red); font-size: 14px; line-height: 1.5; }
 .ph-limit b { font-weight: 700; }
 .ph-quiet { margin-top: 20px; text-align: center; }
+
+/* the desktop home (phone.ts PhoneHome on a wide screen): the same page in a centred column,
+   the header still full width; Analytics holds everything else (overview.ts) */
+.phone.desk { --px: max(24px, calc((100vw - 760px) / 2)); }
+.phone.desk .ph-top { padding-top: 10px; padding-bottom: 10px; }
+.phone.desk .ph-logo { height: 28px; }
+.ph-analytics { height: 40px; padding: 0 16px; font-size: 14px; text-decoration: none; }
+.phone.desk .setup { margin: 18px 0 0; }

@@ -1,14 +1,22 @@
-import { api, live, type Project, type Weekly, type Setup, type SyncStatus } from './api';
-import { h, put, morph, heldBy, ago, bytes, dur, money, every, keepPlace } from './util';
+import { api, live, type Project, type Weekly, type SyncStatus, type OpenSession, type Trends } from './api';
+import { h, put, morph, heldBy, ago, bytes, dur, money, every, keepPlace, skeleton } from './util';
 import { Pulse } from './pulse';
 import { CoachPanel } from './coach';
-import { BoardPanel } from './board';
 import { SetupAuditPanel } from './setupaudit';
-import { settings, settingsButton } from './settings';
-import { view, cost, pctOfWeek, customizeButton } from './view';
+import { settingsButton } from './settings';
+import { view, cost, pctOfWeek, customizeButton, unitNote } from './view';
+import { goBack } from './nav';
+import { TABS, tabOf, type Tab } from './analytics';
+import { cityHash } from './routes';
+import { barsSvg, dayTicks, tickPos, shares, compact, mins } from './charts';
 
-// The pulse block here shows only the machine/plan meters: the user didn't want the
-// "N sessions open · N waiting on you · N projects tracked" line on the main page.
+// Analytics (#/analytics/<tab>): every number and every project, so the home page can stay as
+// plain as the phone's (the task box, what needs you, what runs: phone.ts PhoneHome). One tab
+// shows at a time; the panels with their own state (pulse, coaching, backup) are built once and
+// only hidden, so an open menu or a picked range survives a tab switch.
+const STATE: Record<OpenSession['state'], string> = { 'needs-you': 'Needs you', working: 'Working', waiting: 'Your turn', idle: 'Idle', ended: 'Ended' };
+const STATE_ORDER: OpenSession['state'][] = ['needs-you', 'working', 'waiting', 'idle', 'ended'];
+
 export class Overview {
   root: HTMLDivElement;
   private stopTick = () => {}; // every(): rests while the page is hidden
@@ -20,111 +28,285 @@ export class Overview {
   private confirmUntrack: string | null = null;
   private opening = new Set<string>();
   private pulse = new Pulse('big', false);
-  private coach = new CoachPanel();
-  private board = new BoardPanel();
+  private coach = new CoachPanel(true);
   private setupAudit = new SetupAuditPanel();
-  private setup: Setup | null = null;
-  private setupBusy = false;
-  private setupError = '';
+  private tab: Tab;
 
-  constructor(parent: HTMLElement) {
-    this.root = h('div', { class: 'overview', role: 'main' });
+  constructor(parent: HTMLElement, tab?: string | null) {
+    this.tab = tabOf(tab);
+    this.root = h('div', { class: 'overview analytics', role: 'main' });
     parent.appendChild(this.root);
     this.render();
-    api.setup().then(s => { this.setup = s; this.render(); }).catch(() => {});
     this.stopTick = every(5000, () => this.render());
-    live.subscribe(null, true); // no map events on the overview
+    live.subscribe(null, true); // no map events here
     // live messages come in bursts while sessions work: one rebuild per burst
     this.off = live.on(m => { if ((m.type === 'session' || m.type === 'indexed' || m.type === 'sync') && !this.soon) this.soon = window.setTimeout(() => { this.soon = 0; this.render(); }, 400); });
-    settings.onSetupChange.push(this.onSetup);
     view.load();
-    this.offView = view.on(() => this.render());
+    this.offView = view.on(() => this.draw());
   }
 
-  // a switch flipped in Settings: the setup box follows at once
-  private onSetup = (s: Setup) => { this.setup = s; this.render(); };
+  // main.ts: #/analytics/<tab> changed while this page is open
+  showTab(tab: string | null) {
+    const t = tabOf(tab);
+    if (t === this.tab) return;
+    this.tab = t; this.root.scrollTop = 0; this.draw();
+  }
 
+  // fetch, then draw; a tab switch or a week's numbers arriving only draw again from what is here
+  // (the full project list can take a while on a busy machine)
+  private data: { ps: (Project & { spark: number[] | null })[]; sessions: OpenSession[] } | null = null;
   async render() {
     let res;
     try { res = await api.projects(this.showAll); } catch { return; }
-    if (heldBy(this.root, () => this.render())) return; // a click in progress
     view.setPlan(res.plan);
-    const sec = view.prefs.sections;
-    const ps = res.projects as (Project & { spark: number[] | null })[];
+    this.data = { ps: res.projects as (Project & { spark: number[] | null })[], sessions: res.sessions || [] };
+    this.draw();
+  }
+
+  private draw() {
+    if (!this.data) return;
+    if (heldBy(this.root, () => this.draw())) return; // a click in progress
+    const { ps, sessions } = this.data;
+    if (!this.slots) {
+      const slot = () => h('div', { class: 'ov-slot' });
+      this.slots = { head: slot(), usage: slot(), sessions: slot(), llm: slot(), projects: slot() };
+      put(this.root, this.slots.head, this.pulse.el, this.slots.usage, this.slots.sessions, this.slots.llm, this.coach.el, this.slots.projects, this.setupAudit.el);
+    }
+    // morph(): unchanged cards and rows stay the same elements (util.ts), so a refresh doesn't
+    // reset hover, focus or an open menu; keepPlace(): what is on screen stays where it was
+    const s = this.slots, tab = this.tab;
+    keepPlace(this.root, () => {
+      morph(s.head, this.head());
+      // only the open tab is built: the Sessions tab fetches each project's week, the others needn't
+      if (tab === 'usage' || tab === 'sessions' || tab === 'llm') this.loadTrends();
+      morph(s.usage, tab === 'usage' ? [this.usageTrends(), this.usage(ps)] : null);
+      morph(s.sessions, tab === 'sessions' ? [this.sessions(ps, sessions), this.sessionTrends()] : null);
+      morph(s.llm, tab === 'llm' ? this.llmTrends() : null);
+      morph(s.projects, tab === 'projects' ? this.projects(ps) : null);
+      this.pulse.el.style.display = tab === 'usage' ? '' : 'none';
+      this.coach.el.style.display = tab === 'llm' ? '' : 'none';
+      this.setupAudit.el.style.display = tab === 'backup' ? '' : 'none';
+    });
+  }
+  private slots: Record<'head' | 'usage' | 'sessions' | 'llm' | 'projects', HTMLElement> | null = null;
+
+  private head() {
+    const about = TABS.find(t => t[0] === this.tab)![2];
+    return h('div', { class: 'an-head', 'data-key': 'an-head' },
+      h('div', { class: 'an-top' },
+        h('a', { class: 'back an-back', href: '#/', title: 'Home', 'aria-label': 'Home', onclick: goBack }, '←'),
+        h('h1', { class: 'an-title' }, 'Analytics'),
+        h('span', { class: 'an-grow' }),
+        h('div', { class: 'ov-switches' }, customizeButton(), settingsButton(true))),
+      h('nav', { class: 'an-tabs', role: 'tablist' },
+        ...TABS.map(([id, label, tip]) => h('a', { class: 'an-tab' + (id === this.tab ? ' on' : ''), role: 'tab', 'aria-selected': String(id === this.tab),
+          href: '#/analytics/' + id, title: tip, 'data-key': 'tab:' + id }, label))),
+      h('p', { class: 'an-about' }, about));
+  }
+
+  // ---------------------------------------------------------------- Usage
+  // Below the pulse meters: where this week's usage went, project by project.
+  private usage(ps: (Project & { spark: number[] | null })[]) {
+    const plan = view.mode() === 'plan';
+    const share = (p: Project) => plan ? view.plan?.projects?.[p.id]?.pct || 0 : p.cost14 || 0;
+    const rows = ps.filter(p => p.tracked || share(p) > 0).sort((a, b) => share(b) - share(a) || (b.last_ts || 0) - (a.last_ts || 0));
+    if (!rows.length) return h('p', { class: 'an-none', 'data-key': 'u-none' }, 'No usage yet.');
+    const top = Math.max(1e-9, ...rows.map(share));
+    const total = rows.reduce((n, p) => n + share(p), 0);
+    return [
+      h('h2', { class: 'ov-h', 'data-key': 'u-h' }, plan ? 'This week, by project' : 'Last 14 days, by project',
+        h('span', { class: 'an-sum' }, plan ? `≈${pctOfWeek(total)} of the week` : money(total))),
+      h('div', { class: 'an-table', 'data-key': 'u-table' },
+        h('div', { class: 'an-tr an-th' }, h('span', {}, 'Project'), h('span', {}, plan ? 'Share of week' : 'API dollars'), h('span', { title: 'Prompts per day over the last 14 days' }, 'Prompts / day'), h('span', {}, 'Conversations'), h('span', {}, 'Prompts')),
+        ...rows.map(p => h('a', { class: 'an-tr', href: cityHash(p.id), 'data-key': 'u:' + p.id, title: 'Open its city' },
+          h('span', { class: 'an-name' }, p.name),
+          h('span', { class: 'an-barcell' }, h('i', { class: 'an-bar', style: `width:${Math.round(share(p) / top * 100)}%` }),
+            h('b', {}, plan ? (share(p) ? '≈' + pctOfWeek(share(p)) : '0%') : money(share(p)))),
+          h('span', {}, p.spark ? spark(p.spark) : '–'),
+          h('span', { class: 'num' }, p.tracked ? String(p.sessions) : '–'),
+          h('span', { class: 'num' }, p.tracked ? String(p.prompts) : '–')))),
+      h('p', { class: 'an-note', 'data-key': 'u-note' }, unitNote()),
+    ];
+  }
+
+  // ---------------------------------------------------------------- Sessions
+  private sessions(ps: Project[], open: OpenSession[]) {
+    const by = new Map<string, number>();
+    for (const s of open) by.set(s.state, (by.get(s.state) || 0) + 1);
+    const list = [...open].sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || b.since - a.since);
+    const tracked = ps.filter(p => p.tracked);
+    return [
+      h('div', { class: 'an-stats', 'data-key': 's-stats' },
+        stat(String(open.length), 'open sessions'),
+        ...STATE_ORDER.filter(k => by.get(k)).map(k => stat(String(by.get(k)), STATE[k].toLowerCase(), k === 'needs-you' ? 'alarm' : ''))),
+      h('h2', { class: 'ov-h', 'data-key': 's-open-h' }, 'Open now'),
+      list.length ? h('div', { class: 'an-table an-sess', 'data-key': 's-open' },
+        h('div', { class: 'an-tr an-th' }, h('span', {}, 'State'), h('span', {}, 'Project'), h('span', {}, 'Session'), h('span', {}, 'Since')),
+        ...list.map(s => {
+          const href = s.tracked !== false && s.pid ? '#/p/' + encodeURIComponent(s.pid) + '/chat/' + encodeURIComponent(s.id) : null;
+          return h('a', { class: 'an-tr', href, 'data-key': 'os:' + s.id, title: href ? 'Open the conversation' : null },
+            h('span', {}, h('span', { class: 'an-state ' + s.state }, STATE[s.state])),
+            h('span', { class: 'an-name' }, s.project || '—'),
+            h('span', { class: 'an-ttl' }, s.title || s.prompt?.slice(0, 120) || s.id.slice(0, 8)),
+            h('span', { class: 'num' }, ago(s.since)));
+        })) : h('p', { class: 'an-none', 'data-key': 's-none' }, 'No session is open.'),
+      tracked.length ? h('h2', { class: 'ov-h', 'data-key': 's-week-h' }, 'This week vs last, by project') : null,
+      tracked.length ? h('div', { class: 'an-weeks', 'data-key': 's-weeks' },
+        ...tracked.map(p => h('div', { class: 'an-week', 'data-key': 'w:' + p.id }, h('span', { class: 'an-name' }, p.name), this.weekRow(p.id) || h('span', { class: 'an-dim' }, '…')))) : null,
+    ];
+  }
+
+  // ---------------------------------------------------------------- trends (server/trends.mjs)
+  // One fetch serves the Usage, Sessions and LLM workings tabs; kept 5 minutes, or until the range changes.
+  private trend: Trends | null = null;
+  private trendDays = 30;
+  private trendAt = 0;
+  private trendBusy = false;
+  private trendTried = { days: 0, at: 0 };
+  private loadTrends(force = false) {
+    if (this.trendBusy) return;
+    if (!force && this.trend && this.trend.days === this.trendDays && Date.now() - this.trendAt < 5 * 60e3) return;
+    // a failed fetch is tried again after 30 s, not on every redraw
+    if (!force && this.trendTried.days === this.trendDays && Date.now() - this.trendTried.at < 30e3) return;
+    this.trendTried = { days: this.trendDays, at: Date.now() };
+    this.trendBusy = true;
+    api.trends(this.trendDays).then(t => { this.trend = t; this.trendAt = Date.now(); })
+      .catch(() => {}).finally(() => { this.trendBusy = false; this.draw(); });
+  }
+  private range(key: string) {
+    return h('span', { class: 'an-range', 'data-key': 'range:' + key + ':' + this.trendDays },
+      ...[7, 30, 90].map(d => h('button', { class: d === this.trendDays ? 'on' : '', 'aria-pressed': String(d === this.trendDays),
+        onclick: () => { if (d === this.trendDays) return; this.trendDays = d; this.loadTrends(true); this.draw(); } }, `${d} days`)));
+  }
+  // the trend sections stay as a skeleton until the numbers are here (or for the range just picked)
+  private trendOr(key: string, build: (t: Trends) => any) {
+    const t = this.trend;
+    if (!t) return h('div', { class: 'an-sec', 'data-key': key + ':wait' }, skeleton(4, 'Loading the charts'));
+    return build(t);
+  }
+  private chart(key: string, svg: string, ticks?: (string | null)[]) {
+    const plot = h('div', { class: 'an-plot' }); plot.innerHTML = svg;
+    return h('div', { class: 'an-chart', 'data-key': key + ':' + svg.length }, plot,
+      ticks ? h('div', { class: 'an-ticks' }, ...tickPos(ticks).map(t => h('span', { style: `left:${t.left.toFixed(2)}%` }, t.text))) : null);
+  }
+
+  // Usage: every day of the range, and which models it went to
+  private usageTrends() {
+    return this.trendOr('ut', t => {
+      const busiest = t.daily.reduce((a, d) => d.cost > a.cost ? d : a, t.daily[0]);
+      const active = t.daily.filter(d => d.calls > 0).length;
+      const topModel = Math.max(1e-9, ...t.models.map(m => m.cost));
+      return h('section', { class: 'an-sec', 'data-key': 'ut' },
+        h('div', { class: 'an-sech' }, h('h2', { class: 'ov-h' }, 'Every day'), this.range('u')),
+        h('div', { class: 'an-stats' },
+          stat(cost(t.total.cost), `in ${t.days} days`),
+          stat(active ? cost(t.total.cost / active) : '–', 'per active day'),
+          stat(String(active), `active days of ${t.days}`),
+          busiest && busiest.cost > 0 ? stat(cost(busiest.cost), 'busiest day, ' + niceDay(busiest.day)) : null),
+        this.chart('u-daily', barsSvg({ values: t.daily.map(d => d.cost), labels: t.daily.map(d => niceDay(d.day)),
+          tip: (v, i) => `${cost(v)} · ${t.daily[i].calls} calls · ${t.daily[i].prompts} prompts · ${t.daily[i].sessions} sessions` }), dayTicks(t.daily.map(d => d.day))),
+        t.models.length ? h('h2', { class: 'ov-h' }, 'By model') : null,
+        t.models.length ? h('div', { class: 'an-table an-models' },
+          h('div', { class: 'an-tr an-th' }, h('span', {}, 'Model'), h('span', {}, 'Share'), h('span', {}, 'Calls'), h('span', {}, 'Output tokens')),
+          ...t.models.map(m => h('div', { class: 'an-tr', 'data-key': 'm:' + m.model },
+            h('span', { class: 'an-name' }, m.model),
+            h('span', { class: 'an-barcell' }, h('i', { class: 'an-bar', style: `width:${Math.round(m.cost / topModel * 100)}%` }), h('b', {}, cost(m.cost))),
+            h('span', { class: 'num' }, compact(m.calls)),
+            h('span', { class: 'num' }, compact(m.tout))))) : null);
+    });
+  }
+
+  // Sessions: how long and how costly they are, when you work, and the priciest ones
+  private sessionTrends() {
+    return this.trendOr('st', t => {
+      const s = t.sessions;
+      const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+      return h('section', { class: 'an-sec', 'data-key': 'st' },
+        h('div', { class: 'an-sech' }, h('h2', { class: 'ov-h' }, `Sessions in ${t.days} days`), this.range('s')),
+        h('div', { class: 'an-stats' },
+          stat(String(s.n), 'sessions with work'),
+          stat(mins(s.medianMins), 'typical active time', '', `Median time spent working (model calls less than 15 minutes apart). 1 in 10 runs longer than ${mins(s.p90Mins)}.`),
+          stat(s.medianCost == null ? '–' : cost(s.medianCost), 'typical session', '', s.p90Cost == null ? '' : `Median cost. 1 in 10 costs more than ${cost(s.p90Cost)}.`),
+          stat(s.promptsPer == null ? '–' : String(s.promptsPer), 'prompts per session')),
+        h('div', { class: 'an-two' },
+          h('div', {}, h('h3', { class: 'an-h3' }, 'How long they run'),
+            this.chart('s-len', barsSvg({ values: s.buckets.map(b => b.n), labels: s.buckets.map(b => b.label), w: 360, h: 130, tip: v => `${v} sessions` }), s.buckets.map(b => b.label))),
+          h('div', {}, h('h3', { class: 'an-h3' }, 'When you prompt'),
+            this.chart('s-hours', barsSvg({ values: t.hours, labels: t.hours.map((_, i) => `${i}:00–${i + 1}:00`), w: 360, h: 130, tip: v => `${v} prompts` }), t.hours.map((_, i) => i % 6 === 0 ? `${i}:00` : null)),
+            this.chart('s-wd', barsSvg({ values: t.weekdays, labels: WD, w: 360, h: 90, tip: v => `${v} prompts` }), WD))),
+        s.priciest.length ? h('h2', { class: 'ov-h' }, 'Priciest sessions') : null,
+        s.priciest.length ? h('div', { class: 'an-table an-pricey' },
+          h('div', { class: 'an-tr an-th' }, h('span', {}, 'Session'), h('span', {}, 'Project'), h('span', {}, 'Cost'), h('span', {}, 'Active'), h('span', {}, 'Prompts')),
+          ...s.priciest.map(x => h('a', { class: 'an-tr', href: '#/p/' + encodeURIComponent(x.pid) + '/chat/' + encodeURIComponent(x.id), 'data-key': 'px:' + x.id, title: 'Open the conversation' },
+            h('span', { class: 'an-ttl' }, x.title || x.id.slice(0, 8)),
+            h('span', { class: 'an-name' }, x.project || '—'),
+            h('span', { class: 'num' }, cost(x.cost)),
+            h('span', { class: 'num' }, mins(x.mins)),
+            h('span', { class: 'num' }, String(x.prompts))))) : null);
+    });
+  }
+
+  // LLM workings: where the tokens go, how much the cache saves re-reading, and the tools models use
+  private llmTrends() {
+    return this.trendOr('lt', t => {
+      const k = t.tokens;
+      const parts: [string, number, string][] = [
+        ['Cache reads', k.tcr, 'Context the model re-read from the prompt cache (about a tenth of the price)'],
+        ['Cache writes', k.tcw, 'Context written to the cache, to be re-read on the next turns'],
+        ['Fresh input', k.tin, 'Input read at full price'],
+        ['Output', k.tout, 'What the models wrote: replies, code, tool calls']];
+      const pct = shares(parts.map(p => p[1]));
+      const topTool = Math.max(1, ...t.tools.map(x => x.n));
+      const failRate = t.toolCalls ? t.toolFails / t.toolCalls : null;
+      return h('section', { class: 'an-sec', 'data-key': 'lt' },
+        h('div', { class: 'an-sech' }, h('h2', { class: 'ov-h' }, `Tokens and tools in ${t.days} days`), this.range('l')),
+        h('div', { class: 'an-stats' },
+          stat(k.cacheHit == null ? '–' : `${Math.round(k.cacheHit * 100)}%`, 'of input from cache', '', 'Share of everything the models read that came from the prompt cache. Higher is cheaper.'),
+          stat(compact(k.tout), 'output tokens'),
+          stat(compact(t.total.calls), 'model calls'),
+          stat(compact(t.toolCalls), 'tool calls'),
+          stat(failRate == null ? '–' : `${(failRate * 100).toFixed(1)}%`, 'tool calls failed', failRate != null && failRate > 0.05 ? 'alarm' : '')),
+        h('h3', { class: 'an-h3' }, 'Where the tokens go'),
+        h('div', { class: 'an-mix', role: 'img', 'aria-label': parts.map((p, i) => `${p[0]} ${pct[i]}%`).join(', ') },
+          ...parts.map((p, i) => pct[i] ? h('i', { class: 'mx' + i, style: `width:${pct[i]}%`, title: `${p[0]}: ${compact(p[1])} tokens (${pct[i]}%). ${p[2]}` }) : null)),
+        h('div', { class: 'an-mixkey' }, ...parts.map((p, i) => h('span', { title: p[2] }, h('i', { class: 'mx' + i }), `${p[0]} `, h('b', {}, `${pct[i]}%`), ` · ${compact(p[1])}`))),
+        t.tools.length ? h('h3', { class: 'an-h3' }, 'Tools the models used') : null,
+        t.tools.length ? h('div', { class: 'an-table an-tools' },
+          h('div', { class: 'an-tr an-th' }, h('span', {}, 'Tool'), h('span', {}, 'Calls'), h('span', {}, 'Failed')),
+          ...t.tools.map(x => {
+            const f = x.n ? x.fail / x.n : 0;
+            return h('div', { class: 'an-tr', 'data-key': 'tl:' + x.tool },
+              h('span', { class: 'an-name' }, x.tool),
+              h('span', { class: 'an-barcell' }, h('i', { class: 'an-bar', style: `width:${Math.round(x.n / topTool * 100)}%` }), h('b', {}, compact(x.n))),
+              h('span', { class: 'num' + (f > 0.05 ? ' bad' : ''), title: `${x.fail} of ${x.n} calls returned an error` }, x.fail ? `${(f * 100).toFixed(1)}%` : '–'));
+          })) : null);
+    });
+  }
+
+  // ---------------------------------------------------------------- Projects & cities
+  private projects(ps: (Project & { spark: number[] | null })[]) {
     const tracked = ps.filter(p => p.tracked);
     // untracked: real projects (projectkind.mjs) apart from folders some session merely ran in
     const other = ps.filter(p => !p.tracked && p.kind !== 'folder'), folders = ps.filter(p => !p.tracked && p.kind === 'folder');
-    const others = sec.projects && other.length ? [
-      h('h2', { class: 'ov-h', 'data-key': 'others-h' }, 'Other projects with Claude Code history'),
-      h('div', { class: 'grid small' }, ...other.map(p => this.card(p))),
-    ] : [];
+    const sec = view.prefs.sections;
     const folderBox = sec.folders && (folders.length || this.showAll) ? h('section', { class: 'ov-folders', 'data-key': 'folders' },
       h('div', { class: 'ov-h2row' },
-        h('button', { class: 'ov-fold', 'aria-expanded': String(this.foldersOpen), onclick: () => { this.foldersOpen = !this.foldersOpen; this.render(); } },
+        h('button', { class: 'ov-fold', 'aria-expanded': String(this.foldersOpen), onclick: () => { this.foldersOpen = !this.foldersOpen; this.draw(); } },
           h('i', {}, this.foldersOpen ? '▾' : '▸'), `Other folders (${folders.length})`,
           h('span', {}, 'Sessions ran here, but they don’t look like projects: scripted runs, folders inside a project, your home folder…')),
         this.foldersOpen ? h('label', { class: 'showall' }, h('input', { type: 'checkbox', checked: this.showAll, onchange: (e: Event) => { this.showAll = (e.target as HTMLInputElement).checked; this.render(); } }), 'include temp folders') : null),
       this.foldersOpen ? h('div', { class: 'grid small' }, ...folders.map(p => this.card(p))) : null) : null;
-    // The panels with their own state (pulse, board, setup audit, coaching) are built once and
-    // never leave the page: taking one out and putting it back closed an open dropdown (the
-    // board's model picker) and dropped the caret. Only the slots between them are rebuilt.
-    if (!this.slots) {
-      const slot = () => h('div', { class: 'ov-slot' });
-      this.slots = { hero: slot(), setup: slot(), projects: slot() };
-      // Tasks for any project, and the to-do of what their sessions need from you; then the
-      // projects, tracked and untracked together, so the ones still to open are on screen
-      // without scrolling past backup and coaching.
-      put(this.root, this.slots.hero, this.pulse.el, this.slots.setup, this.board.el,
-        this.slots.projects, this.setupAudit.el, this.coach.el);
-    }
-    // morph(): unchanged cards and rows stay the same elements (util.ts), so a refresh
-    // doesn't reset hover, focus or an open menu. keepPlace(): what is on screen stays where it
-    // was (putting back the raw scrollTop undid the browser's own anchoring every 5 s, and the
-    // box being typed in jumped whenever something above it changed height)
-    const s = this.slots;
-    keepPlace(this.root, () => {
-      morph(s.hero, h('div', { class: 'ov-hero', 'data-key': 'hero' },
-        h('div', { class: 'brand' }, h('div', {}, h('h1', {}, h('img', { src: '/logo-light.svg', alt: 'Code Tycoon' })))),
-        // the account and every switch live in Settings (settings.ts)
-        h('div', { class: 'ov-switches' }, customizeButton(), settingsButton(true))));
-      morph(s.setup, this.setupBanner());
-      morph(s.projects, sec.projects && tracked.length ? [h('h2', { class: 'ov-h', 'data-key': 'tracked-h' }, 'Tracked'), h('div', { class: 'grid' }, ...tracked.map(p => this.card(p)))] : null, others, folderBox);
-      // panels with their own state stay in the page; hidden ones are only not displayed
-      this.board.el.style.display = sec.board ? '' : 'none';
-      this.setupAudit.el.style.display = sec.backup ? '' : 'none';
-      this.coach.el.style.display = sec.coach && tracked.length ? '' : 'none';
-    });
-  }
-  private slots: Record<'hero' | 'setup' | 'projects', HTMLElement> | null = null;
-
-  private async changeSetup(change: Partial<Record<'hooks' | 'autostart', boolean>>) {
-    this.setupBusy = true; this.setupError = ''; this.render();
-    try { this.setup = await api.setSetup(change); } catch (e) { this.setupError = (e as Error).message; }
-    this.setupBusy = false; this.render();
-  }
-
-  // First run: both switches in one place, until they are on or put off for later.
-  private setupBanner() {
-    const s = this.setup;
-    let later = false;
-    try { later = localStorage.getItem('vz-setup-later') === '1'; } catch {}
-    if (!s || (s.hooks && s.autostart !== false) || (later && !this.setupError)) return null;
-    const missing = { hooks: !s.hooks, autostart: s.autostart === false };
-    return h('section', { class: 'setup' },
-      h('div', { class: 'setup-text' },
-        h('b', {}, 'Finish setting up'),
-        h('ul', {},
-          missing.hooks ? h('li', {}, h('em', {}, 'Live updates'), ': see each session read, write and run commands the moment it happens.') : null,
-          missing.autostart ? h('li', {}, h('em', {}, 'Start at login'), ': keep Code Tycoon running in the background, so this page is always ready.') : null),
-        this.setupError ? h('p', { class: 'setup-err' }, 'Could not finish: ', this.setupError) : null),
-      h('div', { class: 'setup-acts' },
-        h('button', { class: 'chip go', disabled: this.setupBusy, onclick: () => this.changeSetup({ ...(missing.hooks ? { hooks: true } : {}), ...(missing.autostart ? { autostart: true } : {}) }) },
-          this.setupBusy ? 'Setting up…' : 'Turn on'),
-        h('button', { class: 'chip', onclick: () => { try { localStorage.setItem('vz-setup-later', '1'); } catch {} this.setupError = ''; this.render(); } }, 'Not now')));
+    return [
+      tracked.length ? h('h2', { class: 'ov-h', 'data-key': 'tracked-h' }, 'Tracked · click one to open its city') : null,
+      tracked.length ? h('div', { class: 'grid', 'data-key': 'tracked' }, ...tracked.map(p => this.card(p))) : null,
+      other.length ? h('h2', { class: 'ov-h', 'data-key': 'others-h' }, 'Other projects with Claude Code history') : null,
+      other.length ? h('div', { class: 'grid small', 'data-key': 'others' }, ...other.map(p => this.card(p))) : null,
+      folderBox,
+    ];
   }
 
   private card(p: Project & { spark: number[] | null }) {
-    const go = () => { location.hash = '#/p/' + encodeURIComponent(p.id); };
+    const go = () => { location.hash = cityHash(p.id); };
     const indexing = p.indexing;
     const confirming = this.confirmUntrack === p.id;
     const show = view.prefs.card;
@@ -147,7 +329,7 @@ export class Overview {
         p.tracked ? h('button', { class: 'untrack' + (confirming ? ' confirm' : ''), title: 'Stop tracking (history stays in the database)',
           onclick: async (e: Event) => {
             e.stopPropagation();
-            if (!confirming) { this.confirmUntrack = p.id; this.render(); setTimeout(() => { if (this.confirmUntrack === p.id) { this.confirmUntrack = null; this.render(); } }, 4000); return; }
+            if (!confirming) { this.confirmUntrack = p.id; this.draw(); setTimeout(() => { if (this.confirmUntrack === p.id) { this.confirmUntrack = null; this.draw(); } }, 4000); return; }
             this.confirmUntrack = null; await api.untrack(p.id); this.render();
           } }, confirming ? 'Untrack?' : '×') : null),
       show.path ? h('div', { class: 'path' }, p.root) : null,
@@ -190,7 +372,7 @@ export class Overview {
     const on = s.pull || s.push, busy = this.syncBusy.has(pid) || s.running;
     const act = (fn: () => Promise<unknown>) => async (e: Event) => {
       e.stopPropagation();
-      this.syncBusy.add(pid); this.syncErr.delete(pid); this.render();
+      this.syncBusy.add(pid); this.syncErr.delete(pid); this.draw();
       try { await fn(); } catch (err) { this.syncErr.set(pid, (err as Error).message); }
       this.syncBusy.delete(pid); this.render();
     };
@@ -223,7 +405,7 @@ export class Overview {
     const hit = this.weeks.get(pid);
     if (!hit || Date.now() - hit.at > 5 * 60e3) {
       this.weeks.set(pid, { at: Date.now(), d: hit?.d ?? null });
-      api.weekly(pid).then(d => { this.weeks.set(pid, { at: Date.now(), d }); this.render(); }).catch(() => {});
+      api.weekly(pid).then(d => { this.weeks.set(pid, { at: Date.now(), d }); this.draw(); }).catch(() => {});
     }
     const d = hit?.d; if (!d) return null;
     const w = d.week, p = d.prev;
@@ -241,8 +423,12 @@ export class Overview {
       cell('wait', w.waitMedian ? dur(w.waitMedian) : '–', w.waitMedian, p.waitMedian, 'down', 'Median time a finished reply waited for your next prompt. Shorter means sessions spend less time idle.'));
   }
 
-  dispose() { this.stopTick(); settings.onSetupChange = settings.onSetupChange.filter(f => f !== this.onSetup); this.off?.(); this.offView?.(); this.pulse.dispose(); this.coach.dispose(); this.board.dispose(); this.setupAudit.dispose(); this.root.remove(); }
+  dispose() { this.stopTick(); clearTimeout(this.soon); this.off?.(); this.offView?.(); this.pulse.dispose(); this.coach.dispose(); this.setupAudit.dispose(); this.root.remove(); }
 }
+
+const stat = (n: string, label: string, cls = '', tip = '') => h('div', { class: 'an-stat ' + cls, title: tip || null }, h('b', {}, n), h('span', {}, label));
+// 2026-12-14 → Dec 14
+const niceDay = (d: string) => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd).toLocaleDateString(undefined, { month: 'short', day: 'numeric', weekday: 'short' }); };
 
 const badSync = (s: SyncStatus) => ['diverged', 'error', 'no-repo', 'no-upstream', 'detached'].includes(s.state);
 

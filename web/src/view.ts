@@ -101,11 +101,7 @@ export function unitNote() {
 // ------------------------------------------------------------------ Customize menu
 
 const SECTION_LABEL: [keyof Prefs['sections'], string, string][] = [
-  ['board', 'Tasks', 'The task box and the to-do of what sessions need from you'],
-  ['projects', 'Projects', 'Your tracked projects and other projects with Claude Code history'],
   ['folders', 'Other folders', 'Folders sessions ran in that aren’t projects (scripted runs, folders inside a project, …)'],
-  ['backup', 'Backup', 'What would be lost if this disk died'],
-  ['coach', 'Working with Claude', 'How sessions use context and cache, and what other habits would save'],
 ];
 const CARD_LABEL: [keyof Prefs['card'], string, string][] = [
   ['usage', 'Usage', 'Share of your weekly limit this week (dollars with an API key)'],
@@ -133,7 +129,7 @@ function renderMenu(anchor: HTMLElement) {
     h('div', { class: 'vw-seg' }, ...([['auto', plan ? 'Auto (% of plan)' : 'Auto (dollars)'], ['plan', '% of plan'], ['api', 'API dollars']] as [Prefs['usage'], string][])
       .map(([v, l]) => h('button', { class: p.usage === v ? 'on' : '', disabled: v === 'plan' && !plan, title: v === 'plan' && !plan ? 'No subscription login found: Claude Code here runs on an API key' : '',
         onclick: () => { view.set(x => { x.usage = v; }); renderMenu(anchor); } }, l))),
-    h('div', { class: 'vw-h' }, 'Sections'),
+    h('div', { class: 'vw-h' }, 'Projects & cities'),
     ...SECTION_LABEL.map(([k, l, t]) => check(p.sections[k], l, t, x => { x.sections[k] = !x.sections[k]; })),
     h('div', { class: 'vw-h' }, 'On each project card'),
     ...CARD_LABEL.map(([k, l, t]) => check(p.card[k], l, t, x => { x.card[k] = !x.card[k]; })),
@@ -141,11 +137,11 @@ function renderMenu(anchor: HTMLElement) {
 }
 
 export function customizeButton() {
-  const b = h('button', { class: 'chip st-open vw-open', 'aria-haspopup': 'true', title: 'Choose what the overview shows',
+  const b = h('button', { class: 'chip st-open vw-open', 'aria-haspopup': 'true', title: 'Choose what Analytics shows',
     onclick: () => {
       if (menu) return closeMenu();
       view.load();
-      menu = h('div', { class: 'vw-menu', role: 'dialog', 'aria-label': 'Customize the overview' });
+      menu = h('div', { class: 'vw-menu', role: 'dialog', 'aria-label': 'Customize Analytics' });
       document.body.appendChild(menu);
       const r = b.getBoundingClientRect();
       menu.style.top = `${Math.max(8, r.bottom + 6)}px`;

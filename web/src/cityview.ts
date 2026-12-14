@@ -14,6 +14,7 @@ import { applyLayout, hasLayout, resetLayout } from './city/layout';
 import { Pulse } from './pulse';
 import { HealthChip } from './health';
 import { h, skeleton, put, morph, heldBy, ago, dur, clock, shortTime, bytes, tail } from './util';
+import { goBack } from './nav';
 import { cost as spend, costLabel, costTip } from './view';
 import { settingsButton } from './settings';
 import { openHistory } from './history';
@@ -264,7 +265,7 @@ export class CityView {
     e.modeBadge = h('span', { class: 'mode live' }, 'LIVE');
     const totalCost = this.data.sessions.reduce((s, x) => s + (x.cost || 0), 0);
     const header = h('header', { class: 'topbar glass' },
-      h('a', { class: 'back', href: '#/', 'aria-label': 'All projects', title: 'All projects' }, '←'),
+      h('a', { class: 'back', href: '#/analytics/projects', 'aria-label': 'Back', title: 'Back', onclick: goBack }, '←'),
       h('div', { class: 'ttl' }, h('h1', {}, c.project.name), h('div', { class: 'path' }, c.project.root)),
       h('div', { class: 'chips' },
         (this.health = new HealthChip(this.pid, { onData: (d, prev) => this.onHealth(d, prev), onFactor: k => this.openFactor(k) })).el,

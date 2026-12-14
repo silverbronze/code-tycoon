@@ -5,6 +5,8 @@ import { installBusy, busyWhile } from './busy';
 import { Voice } from './voice';
 import { PhoneHome, PhoneProject, PHONE_MQ, isPhone } from './phone';
 import { markEntry } from './nav';
+import { analyticsHash } from './analytics';
+import { projectRoute } from './routes';
 
 installBusy(); // press ripple + working sweep + ✓/✕ on any clicked control (busy.ts)
 const app = document.getElementById('app')!;
@@ -21,22 +23,35 @@ const desktopCity = () => import('./cityview').then(m => m.CityView);
 // one session as a conversation: plain DOM, so phones get it too
 const chatView = () => import('./chat').then(m => m.ChatView);
 
-// #/p/<project>[/s/<session to follow>] · #/p/<project>/chat/<session> (the session as a conversation)
-// On a phone both pages are plain lists (phone.ts): the city and the maps are desktop views.
+// The addresses: routes.ts (projects) and analytics.ts. The city and the maps are desktop views.
 async function route() {
-  const m = /^#\/p\/([^/]+)(?:\/(s|chat)\/(.+))?$/.exec(location.hash);
-  const pid = m ? decodeURIComponent(m[1]) : null, sid = m?.[3] ? decodeURIComponent(m[3]) : null;
-  const chat = m?.[2] === 'chat' && !!sid;
+  // #/analytics[/<tab>]: every number, project and city (overview.ts); a phone stays on its home
+  const tab = analyticsHash(location.hash);
+  if (tab && !isPhone()) {
+    if (viewKind === 'analytics' && view) { (view as any).showTab?.(tab); return; }
+    const my = ++seq;
+    const Kind: any = await busyWhile(desktopOverview());
+    if (my !== seq) return;
+    show(new Kind(app, tab), null, 'analytics');
+    return;
+  }
+  const r = projectRoute(location.hash);
+  const pid = r?.pid ?? null, sid = r?.sid ?? null;
   const phone = isPhone();
-  const key = chat ? 'chat' : pid ? (phone ? PhoneProject : 'city') : (phone ? PhoneHome : 'overview');
+  // the home and the project page are the same plain pages on every screen (phone.ts); the
+  // numbers are in Analytics, and a project's city and maps have their own address (routes.ts)
+  const key = r?.page === 'chat' ? 'chat' : r?.page === 'city' && !phone ? 'city' : pid ? PhoneProject : PhoneHome;
   if (pid && pid === viewPid && key === viewKind) { if (sid) view?.focusWhenReady?.(sid); return; }
   if (!pid && viewPid === null && key === viewKind && view) return;
   const my = ++seq;
-  const Kind: any = key === 'chat' ? await busyWhile(chatView()) : key === 'city' ? await busyWhile(desktopCity()) : key === 'overview' ? await busyWhile(desktopOverview()) : key;
+  const Kind: any = key === 'chat' ? await busyWhile(chatView()) : key === 'city' ? await busyWhile(desktopCity()) : key;
   if (my !== seq) return; // another route started while this one loaded
+  show(pid ? new Kind(app, pid, sid) : new Kind(app), pid, key);
+}
+function show(next: View, pid: string | null, key: unknown) {
   view?.dispose();
   viewPid = pid; viewKind = key;
-  view = pid ? new Kind(app, pid, sid) : new Kind(app);
+  view = next;
   // the new page fades in rather than popping (opacity only: a transform here would become the
   // containing block of every position:fixed panel inside the page)
   app.classList.remove('vz-enter'); void app.offsetWidth; app.classList.add('vz-enter');
@@ -49,7 +64,7 @@ matchMedia(PHONE_MQ).addEventListener('change', () => { viewKind = null; route()
 route();
 new Voice(() => view);
 
-// on the desktop, fetch the city's code while the overview sits idle, so opening a project stays quick
+// on the desktop, fetch the city's code while the home sits idle, so opening a project stays quick
 if (!isPhone()) {
   const warm = () => { desktopCity().catch(() => {}); };
   if ('requestIdleCallback' in window) requestIdleCallback(warm, { timeout: 4000 }); else setTimeout(warm, 2000);
