@@ -308,7 +308,7 @@ export interface BoardTree {
   dir: string; branch: string; base: string; top: string;
   merge?: { state: 'working' | 'waiting' | 'resolving' | 'conflict' | 'merged' | 'nothing' | 'failed'; why?: string; files?: string[]; sha?: string; into?: string; at?: number };
 }
-export interface Board { tasks: BoardTask[]; projects: { id: string; name: string; root: string; tracked: boolean; model?: { id: string | null; label: string } }[]; ships: Record<string, ShipInfo>; models?: { id: string; label: string }[] }
+export interface Board { tasks: BoardTask[]; projects: { id: string; name: string; root: string; tracked: boolean; model?: { id: string | null; label: string } }[]; ships: Record<string, ShipInfo>; models?: { id: string; label: string; prov?: string }[]; groups?: { id: string; label: string; cli: string }[] }
 
 const enc = encodeURIComponent;
 const post = (url: string, body?: unknown) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
