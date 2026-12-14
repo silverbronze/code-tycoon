@@ -60,16 +60,26 @@ test('a reply that only reports work done is not a question', () => {
   assert.equal(needsAnswer(null), false);
 });
 
+// regression: "Done. Want me to also do X?" sat in the phone's Needs you; an offer to do more is a finished job
+test('a reply that only offers more work is not a question', () => {
+  assert.equal(needsAnswer('Fixed the parser.\n\nShould I also update the docs?'), false);
+  assert.equal(needsAnswer('Deployed.\n\nWant me to merge it?'), false);
+  assert.equal(needsAnswer('All done. Let me know if you want the README updated too.'), false);
+  assert.equal(needsAnswer('Done. Would you like me to ship it?'), false);
+});
+
 test('a reply that asks the user something is a question', () => {
-  assert.equal(needsAnswer('Fixed the parser.\n\nShould I also update the docs?'), true);
+  assert.equal(needsAnswer('Fixed the parser.\n\nWhich port should the server use?'), true);
   assert.equal(needsAnswer('Two ways to go.\n\nLet me know which one you prefer.'), true);
+  assert.equal(needsAnswer('Done. Should I keep the old API, or drop it? Your call.'), true);
   assert.equal(needsAnswer('Built it.\n\n## Open questions\n- the port\n\nThat is all.'), true);
 });
 
 test('a phone shows a reply card only when it needs a decision', () => {
   const q = { text: 'Done.', asks: 0, running: false, failed: false, draft: false, error: false };
   assert.equal(phoneReply(q), false);
-  assert.equal(phoneReply({ ...q, text: 'Want me to merge it?' }), true);
+  assert.equal(phoneReply({ ...q, text: 'Want me to merge it?' }), false);
+  assert.equal(phoneReply({ ...q, text: 'Which branch should it go to?' }), true);
   for (const k of ['asks', 'running', 'failed', 'draft', 'error']) assert.equal(phoneReply({ ...q, [k]: k === 'asks' ? 1 : true }), true, k);
 });
 

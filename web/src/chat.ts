@@ -221,7 +221,7 @@ class Composer {
   private seq = 0;
 
   constructor(private view: ChatView) {
-    this.ta = h('textarea', { class: 'ch-input', rows: 1, placeholder: matchMedia('(pointer: coarse)').matches ? 'Next prompt…' : 'Next prompt…  (Enter sends, Shift+Enter for a new line)' }) as HTMLTextAreaElement;
+    this.ta = h('textarea', { class: 'ch-input', rows: 1, enterkeyhint: 'send', placeholder: matchMedia('(pointer: coarse)').matches ? 'Next prompt…' : 'Next prompt…  (Enter sends, Shift+Enter for a new line)' }) as HTMLTextAreaElement;
     this.sendBtn = h('button', { class: 'ch-send', onclick: () => this.send(), title: 'Send' }, 'Send') as HTMLButtonElement;
     this.modes = h('div', { class: 'ch-modes', role: 'radiogroup', 'aria-label': 'How to send it' });
     this.hint = h('div', { class: 'ch-hint' });
@@ -231,7 +231,8 @@ class Composer {
       h('div', { class: 'ch-cbox' }, this.ta, this.sendBtn), this.meta));
     autoGrow(this.ta);
     this.ta.addEventListener('keydown', e => {
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); this.send(); }
+      // touch keyboards too: their Enter key says "send" (enterkeyhint), so it must not add a line
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.send(); }
     });
     this.ta.addEventListener('input', () => this.typed());
     this.draw();

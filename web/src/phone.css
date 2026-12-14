@@ -69,18 +69,21 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .ph-addrow { display: flex; gap: 8px; align-items: center; flex: 1 1 100%; }
 .ph-addrow .chip.go { flex: 1 1 auto; }
 .ph-addrow .perm-sw { height: 44px; font-size: 14px; }
-/* to-do reply cards start folded on a phone (board.ts replyItem): who and when, what you asked,
-   two lines of the reply, OK / Open. A tap on the text unfolds the full card. */
+/* lists on a phone show titles only (board.ts replyItem, row): the project and what you asked.
+   A tap unfolds the full card with its buttons. */
 .phone-board .bd-item.folded { padding: 0; overflow: hidden; }
-.bd-fold { display: block; width: 100%; padding: 12px 14px 0; border: 0; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
-.bd-fold:active { background: rgba(0, 0, 0, 0.05); }
-.bd-fold .bd-ihead { justify-content: space-between; }
-.bd-fold .bd-ihead .bd-proj { max-width: 70%; }
-.bd-fask { display: block; margin-top: 6px; font-size: 15px; font-weight: 500; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bd-fprev { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 4px; font-size: 14px; line-height: 1.4; color: var(--muted); }
-.phone-board .bd-item.folded .bd-opts { padding: 0 14px 12px; margin-top: 10px; }
-.phone-board .bd-item.folded .bd-opts .chip { height: 40px; min-width: 72px; justify-content: center; }
+.bd-fold { display: block; width: 100%; min-height: 44px; padding: 10px 14px; border: 0; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
+.bd-fold:active, .phone-board .bd-task-row.lean .bd-main:active { background: rgba(0, 0, 0, 0.05); }
+.bd-fold .bd-proj { display: block; font-size: 12px; color: var(--muted); }
+.bd-fask { display: block; margin-top: 3px; font-size: 15px; font-weight: 500; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .phone-board .bd-item.folded .bd-err { padding: 0 14px 10px; }
+.phone-board .bd-task-row.lean .bd-text-1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* "Finished tasks": one line, folded by default; a tap lists the done tasks and finished replies */
+.ph-fin { margin-top: 18px; display: flex; flex-direction: column; gap: 8px; }
+.ph-fin-h { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-solid); font: 600 16px var(--ui); color: var(--text); text-align: left; cursor: pointer; }
+.ph-fin-h:active { background: rgba(0, 0, 0, 0.05); }
+.ph-fin-arrow { width: 14px; color: var(--muted); }
+.ph-fin-n { margin-left: auto; font: 13px var(--mono); color: var(--dim); }
 /* home: a plan limit nearly used up (the only number a phone shows) */
 .ph-limit { margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--red); border-radius: 12px; color: var(--red); font-size: 14px; line-height: 1.5; }
 .ph-limit b { font-weight: 700; }

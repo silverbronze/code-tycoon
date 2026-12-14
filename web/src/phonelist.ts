@@ -1,5 +1,5 @@
 // What a phone shows (pure: tested in test/). A phone is for two things: giving a task, and
-// seeing what runs or waits on you. Finished work, idle sessions, costs and stats stay on the desktop.
+// seeing what runs or waits on you. Finished work sits folded under "Finished tasks"; idle sessions, costs and stats stay on the desktop.
 
 // Sessions on a phone: only those that wait on you or are working, each once.
 // - ended, idle and "your turn" (finished a turn) sessions never show: a finished turn that asks
@@ -14,8 +14,11 @@ export function phoneSessions<T extends S>(list: T[], shownElsewhere: Set<string
 }
 
 // Does a finished turn's last message ask the user something? Its last paragraph has a question
-// or a request for a choice, or the message has a "Questions" heading. "X is done" does not.
-const ASKING = /\b(should I|shall I|want me to|would you like|do you want|let me know|your call|up to you|which (one|option|of these)|please (confirm|choose|pick|decide|approve)|need(s)? (you|your))\b/i;
+// or a request for a choice, or the message has a "Questions" heading. "X is done" does not, and
+// neither does "X is done. Want me to also do Y?": an offer to do more is a finished job, not a
+// decision (the phone lists those under Finished tasks).
+const ASKING = /\b(let me know which|your call|up to you|which (one|option|of these)|please (confirm|choose|pick|decide|approve)|need(s)? (you|your))\b/i;
+const OFFER = /^(and |also |or |if so,? )?(should I|shall I|want me to|do you want me to|would you like me to|if you('d| would)? like|if you want|let me know if|i can also|happy to|ready to)\b/i;
 export function needsAnswer(md: string | null | undefined) {
   if (!md) return false;
   // code (fenced or inline) is not the session talking: `a?.b` or `x ? y : z` asks nothing
@@ -23,7 +26,8 @@ export function needsAnswer(md: string | null | undefined) {
   if (/^\s*#{1,6}\s*(open\s+)?questions?\b/im.test(text)) return true;
   const paras = text.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
   const last = paras[paras.length - 1] || '';
-  return /\?/.test(last) || ASKING.test(last);
+  return last.split(/(?<=[.!?])\s+/).map(s => s.replace(/^[\s*_>-]+/, '').trim())
+    .some(s => !OFFER.test(s) && (/\?/.test(s) || ASKING.test(s)));
 }
 
 // A reply card on a phone shows only when it needs a decision: the session asked something,
