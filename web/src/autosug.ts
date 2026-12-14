@@ -1,6 +1,7 @@
 // Which to-do cards get a suggested follow-up fetched by themselves, without a focus or a tap.
-// Only cards that need no answer from you (a finished reply or task, nothing blocked, nothing
-// running): those ask for nothing, so the card proposes the natural next step instead.
+// Cards that need no answer from you (a finished reply or task, nothing blocked, nothing
+// running) propose the natural next step; a task's question (a decision, a fact, an approval)
+// proposes your likely answer. Not Allow/Deny cards, secrets or things only you can do.
 // Each suggestion is one small-model call (cached per finished turn on the server), so at most
 // `max` cards are fetched at a time, newest first, and a card is tried once per turn.
 

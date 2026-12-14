@@ -401,9 +401,10 @@ export const api = {
     if (!r.ok) throw new Error(d.error || String(r.status));
     return d as { ok: boolean; done?: string };
   },
-  // a suggested next follow-up for a reply card or a finished task (server/suggest.mjs)
-  suggest: async (kind: 'reply' | 'task', id: string) => {
-    const r = await fetch(`/api/suggest/${kind}/${enc(id)}`), d = await r.json().catch(() => ({}));
+  // a suggested next follow-up for a reply card or a finished task, or an answer to a task's
+  // question (id: <task id>/<ask id>) (server/suggest.mjs)
+  suggest: async (kind: 'reply' | 'task' | 'ask', id: string) => {
+    const r = await fetch(`/api/suggest/${kind}/${kind === 'ask' ? id.split('/').map(enc).join('/') : enc(id)}`), d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || String(r.status));
     return d as { text: string };
   },
