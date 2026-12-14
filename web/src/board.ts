@@ -82,6 +82,8 @@ export class BoardPanel {
   // phone: reply cards opened from their folded two-line form
   private unfolded = new Set<string>();
   private touch: boolean;
+  // how many cards the to-do holds (the phone's To-do tab shows it)
+  needN = 0;
 
   constructor(private opts: { phone?: boolean; onChange?: () => void } = {}) {
     this.touch = !!opts.phone || matchMedia('(pointer: coarse)').matches;
@@ -166,7 +168,7 @@ export class BoardPanel {
   private alert(t: BoardTask) {
     if (!notify.on || (document.visibilityState === 'visible' && document.hasFocus())) return;
     const n = new Notification(t.state === 'unrouted' ? 'Which project is this task for?' : t.state === 'targets' ? 'Which projects should this task run in?' : t.state === 'paused' ? 'A step is done: check it' : 'A task needs you', { body: short(t.text, 120), tag: 'vz-board-' + t.id });
-    n.onclick = () => { window.focus(); location.hash = '#/'; n.close(); };
+    n.onclick = () => { window.focus(); location.hash = this.opts.phone ? '#/todo' : '#/'; n.close(); };
   }
 
   // The overview rebuilds the page around this panel; keep the caret where it was.
@@ -315,8 +317,8 @@ export class BoardPanel {
     // requests Claude is waiting on right now come first: the session is paused until answered
     items.unshift(...this.permsList.filter(p => p.until > Date.now()).map(p => this.permItem(p)));
     const fl = this.flash && this.flash.until > Date.now() ? h('div', { class: 'bd-flash', 'data-key': 'flash' }, this.flash.text) : null;
+    const n = this.needN = items.length + reps.length;
     if (!items.length && !finished.length && !reps.length) return fl ? [fl] : [];
-    const n = items.length + reps.length;
     return [h('div', { class: 'bd-todo-h' }, h('b', {}, this.opts.phone ? 'Needs you' : 'Your to-do'), n ? h('span', {}, n) : null,
       h('em', {}, items.length ? 'What the sessions can’t do without you. Answering a task’s last question sends the answers back and the session carries on.'
         : reps.length ? 'What your sessions said when they finished. OK, merge their work, or send a follow-up to the same session.' : 'Finished tasks, in one line each.'),
