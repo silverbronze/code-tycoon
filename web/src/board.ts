@@ -8,6 +8,7 @@ import { cost as spend, view } from './view';
 import { notify } from './notify';
 import { thinking } from './thinking';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
+import { foldReply, plainPreview } from './phonelist';
 import { withoutSessions } from './sessiontasks';
 import './board.css';
 
@@ -71,7 +72,14 @@ export class BoardPanel {
 
   // phone: the to-do first, then a short task box without the model picker (the project's
   // model is the default), then the task list; the desktop keeps the box on top
-  constructor(private opts: { phone?: boolean } = {}) {
+  // a redraw that waited for the user to finish typing (touch screens: see render())
+  private held = false;
+  // phone: reply cards opened from their folded two-line form
+  private unfolded = new Set<string>();
+  private touch: boolean;
+
+  constructor(private opts: { phone?: boolean; onChange?: () => void } = {}) {
+    this.touch = !!opts.phone || matchMedia('(pointer: coarse)').matches;
     this.text = h('textarea', { class: 'bd-text', rows: 2, 'data-k': 'new', 'aria-label': 'New task', placeholder: opts.phone ? 'A task for any project, or a list of them' : 'Describe a task, or paste a list. Each runs in its project.',
       onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this.add(); } } });
     this.fitText = autoGrow(this.text);
@@ -92,6 +100,14 @@ export class BoardPanel {
     this.el = opts.phone
       ? h('section', { class: 'board phone-board' }, this.todoEl, h('h2', { class: 'ov-h' }, 'New task'), compose, this.listEl)
       : h('section', { class: 'board' }, h('h2', { class: 'ov-h' }, 'Tasks, all projects'), compose, this.todoEl, this.listEl);
+    // touch: the held redraw runs once focus leaves the boxes; a tap on a button (Send, OK)
+    // first closes the keyboard, so what the tap changed shows at once
+    this.el.addEventListener('focusout', (e: FocusEvent) => {
+      if (this.held && !this.typingIn(e.relatedTarget as Element | null)) setTimeout(() => { if (this.held && !this.typing()) this.render(); }, 0);
+    });
+    this.el.addEventListener('click', e => {
+      if (this.touch && (e.target as Element).closest?.('button') && this.typing()) (document.activeElement as HTMLElement).blur();
+    }, true);
     this.load();
     // live board messages keep it current; the full reload (~70 KB) only catches what they missed
     this.stopTick = every(5 * 60e3, () => this.load());
@@ -191,6 +207,11 @@ export class BoardPanel {
     const d = this.data;
     if (!d) return;
     if (heldBy(this.el, () => this.render())) return; // a click in progress
+    // On a touch screen nothing moves while a box has focus: a redraw there replaced the card
+    // being typed in (its "2m ago" ticked), the keyboard closed and reopened and the page
+    // jumped. The redraw waits for the box to lose focus (focusout above).
+    if (this.typing()) { this.held = true; return; }
+    this.held = false;
     const focus = this.saveFocus();
     // project picker: keep the choice across refreshes
     const want = this.pick.value;
@@ -215,7 +236,14 @@ export class BoardPanel {
       refit(this.el);
       this.restoreFocus(focus);
     });
+    this.opts.onChange?.();
   }
+  private typingIn(a: Element | null) { return !!a && this.el.contains(a) && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT'); }
+  private typing() { return this.touch && this.typingIn(document.activeElement); }
+
+  // sessions this panel shows as a reply card: the phone's session list leaves them out (a
+  // running task goes the other way: listed as its session, left out here via showSessions)
+  sids() { return new Set<string>(this.repliesList.map(r => r.sid)); }
 
   // The empty model choice names the model the task will run on: the picked project's latest
   // session's model, or (project still to be found) the one most tracked projects use.
@@ -298,6 +326,18 @@ export class BoardPanel {
     const sug = r.canFollow && !running && r.text ? this.suggestable(note, key, 'reply', r.sid, `${r.at}:${r.follow?.at || 0}`, 'A follow-up for the same session') : null;
     const send = () => { if (note.value.trim()) this.replyAct(r, 'follow', { note: note.value }); else note.focus(); };
     const open = () => { location.hash = '#/p/' + encodeURIComponent(r.pid) + '/chat/' + encodeURIComponent(r.sid); };
+    // phone: two lines (what you asked, the start of the reply) and OK / Open; a tap unfolds the rest
+    const phone = !!this.opts.phone;
+    if (phone && foldReply({ asks: asks.length, running, failed: !!r.follow?.error, draft: !!this.drafts.get(key)?.trim(), error: this.errors.has(key) }, this.unfolded.has(key)))
+      return h('div', { class: 'bd-item reply folded', 'data-key': key },
+        h('button', { class: 'bd-fold', 'aria-expanded': 'false', title: 'Show the whole reply, Commit and a follow-up', onclick: () => { this.unfolded.add(key); this.render(); } },
+          h('span', { class: 'bd-ihead' }, h('span', { class: 'bd-proj' }, r.project), h('span', { class: 'bd-part' }, ago(r.at))),
+          h('span', { class: 'bd-fask' }, short(r.prompt, 140)),
+          r.text ? h('span', { class: 'bd-fprev' }, plainPreview(r.text)) : null),
+        h('div', { class: 'bd-opts' },
+          h('button', { class: 'chip go', disabled: busy, title: 'Seen: take it off the to-do', onclick: () => this.replyAct(r, 'ok') }, 'OK'),
+          h('button', { class: 'chip', onclick: open }, 'Open')),
+        this.err(key));
     return h('div', { class: 'bd-item reply' + (running ? ' running' : ''), 'data-key': key },
       h('div', { class: 'bd-ihead' }, h('span', { class: 'bd-tag' + (asks.length ? ' alarm' : '') }, running ? 'Working' : asks.length ? 'Allow?' : 'Reply'), h('span', { class: 'bd-proj' }, r.project),
         h('span', { class: 'bd-task', title: r.prompt }, short(r.prompt, 140)), h('span', { class: 'bd-part', title: new Date(r.at).toLocaleString() }, ago(r.at))),
@@ -316,7 +356,8 @@ export class BoardPanel {
         h('button', { class: 'chip go', disabled: busy || running, title: 'Seen: take it off the to-do', onclick: () => this.replyAct(r, 'ok') }, 'OK'),
         m.can ? h('button', { class: 'chip', disabled: busy || running, title: mergeTip, onclick: () => this.replyAct(r, 'merge') },
           r.merging || this.busy.has(key + ':merge') ? 'Merging…' : m.kind === 'main' ? 'Commit' : 'Merge') : null,
-        h('button', { class: 'chip ghost', title: 'Read the whole session: prompts, replies and tool calls', onclick: open }, 'Open session')),
+        h('button', { class: 'chip ghost', title: 'Read the whole session: prompts, replies and tool calls', onclick: open }, 'Open session'),
+        phone && this.unfolded.has(key) ? h('button', { class: 'chip ghost bd-less', onclick: () => { this.unfolded.delete(key); this.render(); } }, 'Less') : null),
       r.canFollow && !running ? h('div', { class: 'bd-answer' }, note,
         permSwitch(r.perm === 'ask' ? 'ask' : 'full', m => this.replyAct(r, 'perm', { mode: m }), { disabled: busy, scope: 'for follow-ups of this session' }),
         h('button', { class: 'chip', disabled: busy, title: 'One more turn of the same session, run in the background in its folder (Ctrl+Enter)', onclick: send }, 'Send follow-up'), sug) : null,
@@ -375,7 +416,9 @@ export class BoardPanel {
       : cur?.state === 'loading' ? 'Suggesting a next step…' : base + ' (Tab: suggest one)';
     // placeholders clear on focus (styles.css); a suggestion must stay readable while typing is possible
     if (!touch && cur && cur.state !== 'err') note.classList.add('has-sug');
-    note.addEventListener('focus', () => this.wantSug(key, kind, id, stamp, false));
+    // desktop: fetched on focus, ready for Tab. Touch: only on a tap of the chip (a fetch on
+    // focus redrew the card while the keyboard opened, and cost a model call per tap)
+    if (!touch) note.addEventListener('focus', () => this.wantSug(key, kind, id, stamp, false));
     note.addEventListener('keydown', (e: KeyboardEvent) => {
       if (e.key !== 'Tab' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || note.value.trim()) return;
       e.preventDefault();

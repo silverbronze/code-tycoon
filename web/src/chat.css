@@ -5,6 +5,7 @@
 .ch-head .back:hover { background: rgba(0, 0, 0, 0.06); color: var(--text); }
 .ch-head a.chip { text-decoration: none; cursor: pointer; }
 .ch-head .chip.alarm { color: #fff; background: var(--red); border-color: var(--red); }
+.ch-hmain { display: contents; }
 .ch-ttl { min-width: 0; flex: 1 1 auto; }
 .ch-ttl h1 { margin: 0; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ch-sub { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -68,6 +69,8 @@
 .ch-io .ch-pre { margin: 0; }
 .ch-io:first-child .ch-pre:not(.diff) { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ch-tool.err .ch-io:last-child .ch-pre { border-color: var(--red); }
+.ch-working.ch-loading { justify-content: center; padding: 40px 0 8px; font-size: 14px; }
+.ch-retry { margin-top: 12px; height: 40px; }
 .ch-working { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; padding: 4px; }
 
 /* a fresh session's first prompt: the handoff brief it got, folded */
@@ -77,6 +80,15 @@
 .ch-brief h3, .ch-brief h4 { margin: 8px 0 4px; font-size: 13px; color: var(--text); }
 .ch-brief p, .ch-brief ul, .ch-brief ol { margin: 0 0 6px; }
 .ch-brief ul, .ch-brief ol { padding-left: 20px; }
+
+/* a finished turn's reply: OK and Commit / Merge, as on its to-do card */
+.ch-reply { flex: none; border-top: 1px solid var(--line); background: var(--panel-solid); }
+.ch-reply:empty { display: none; }
+.ch-rcol { max-width: 860px; margin: 0 auto; padding: 8px 20px; display: flex; align-items: center; gap: 8px; }
+.ch-reply > .ch-rline { display: block; max-width: 860px; margin: 0 auto; padding: 8px 20px; }
+.ch-rline { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the mode picker as one button: only on a phone (below) */
+.ch-modebtn { display: none; }
 
 /* the next prompt, docked under the conversation */
 .ch-compose { flex: none; border-top: 1px solid var(--line); background: var(--panel-solid); }
@@ -102,5 +114,19 @@
   .ch-ccol { padding: 8px 10px 10px; }
   .ch-input { font-size: 16px; } /* iOS zooms into smaller fields */
   .ch-cmeta { flex-wrap: wrap; }
-  .ch-hint { white-space: normal; flex-basis: 100%; padding-right: 130px; } /* the floating mic sits bottom right */
+  /* one line that never changes height: a hint wrapping to 2-3 lines as you typed resized the
+     box and shook the conversation above it. */
+  .ch-hint { flex: 1 1 0; }
+  .ch-head .back { width: 44px; height: 44px; font-size: 22px; color: var(--text); }
+  /* the mic sits in the header, not over the prompt box; its language is picked in Settings */
+  .ch-head .vc-lang { display: none; }
+  .ch-head .vc.docked .vc-btn { width: 44px; height: 44px; border-radius: 12px; }
+  .ch-modebtn { display: inline-flex; align-items: center; flex: none; height: 32px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 8px; background: none; font: inherit; font-size: 13px; color: var(--text); cursor: pointer; }
+  .ch-cmeta { flex-wrap: nowrap; }
+  .ch-cmeta .ch-modes { display: none; }
+  .ch-cmeta.open { flex-wrap: wrap; }
+  .ch-cmeta.open .ch-modes { display: flex; order: -1; flex-basis: 100%; }
+  .ch-cmeta.open .ch-mode { flex: 1; height: 40px; font-size: 14px; }
+  .ch-rcol, .ch-reply > .ch-rline { padding: 8px 10px; }
+  .ch-rcol .chip { height: 40px; min-width: 64px; justify-content: center; }
 }
