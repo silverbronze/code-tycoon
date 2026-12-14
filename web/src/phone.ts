@@ -1,15 +1,16 @@
 // Code Tycoon on a phone: give a task, see that it runs, answer what waits on you. Nothing else:
-// no city, no maps, no stats, no costs, no finished work (all of that stays on the desktop).
+// no city, no maps, no stats, no costs. Lists show titles only; a tap opens the rest.
 // main.ts picks these instead of Overview/CityView when isPhone().
 // - PhoneHome: the task box, "Needs you" (the board's to-do, only what asks for a decision),
-//   then what runs right now. Plan limits show only when one nears the end.
+//   then what runs right now, then "Finished tasks" (folded until tapped). Plan limits show only
+//   when one nears the end.
 // - PhoneProject: the same for one project (reached from a notification or voice).
 // Both are built for a slow line (often through the relay): they subscribe `quiet` (no map
 // events), refresh on live messages with a slow fallback timer that rests while the page is
 // hidden, and fetch the slim variants of the API (one project, a lite board).
 import './phone.css';
 import { api, live, type LiveSession, type OpenSession, type BoardTask, type PlanLimit } from './api';
-import { h, morph, heldBy, ago, dur, tail, every } from './util';
+import { h, morph, heldBy, tail, every } from './util';
 import { thinking } from './thinking';
 import { BoardPanel } from './board';
 import { withoutSessions } from './sessiontasks';
@@ -22,13 +23,11 @@ import { phoneSessions, chatHash, limitWarning } from './phonelist';
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
 export const isPhone = () => matchMedia(PHONE_MQ).matches;
 
-const VERB: Record<string, string> = { write: 'Editing', read: 'Reading', search: 'Searching', touch: 'Touching', cmd: 'Running', remote: 'Calling', skill: 'Using skill', spawn: 'Spawning agent', ask: 'Asking you', other: 'Using' };
 const STATE: Record<LiveSession['state'], string> = { 'needs-you': 'Needs you', working: 'Working', waiting: 'Your turn', idle: 'Idle', ended: 'Ended' };
 const TASK: Partial<Record<BoardTask['state'], string>> = { 'needs-you': 'Needs you', running: 'Running', queued: 'Queued', ready: 'Ready', paused: 'Paused', routing: 'Routing', targets: 'Pick projects', unrouted: 'No project', failed: 'Failed' };
 const DAY = 24 * 3600e3;
 const FALLBACK = 30e3; // live messages do the refreshing; this only catches what they missed
 
-const actLine = (s: LiveSession) => s.action ? `${VERB[s.action.kind] || 'Using'} ${s.action.path ? tail(s.action.path, 2) : s.action.target || s.action.detail || s.action.tool}` : '';
 const sect = (title: string, n: number, ...kids: any[]) =>
   h('section', { class: 'ph-sect', 'data-key': 'sect:' + title }, h('h2', { class: 'ph-h' }, title, n ? h('span', {}, n) : null), ...kids);
 // the conversation page's code, fetched while the list sits idle, so a tap opens it at once
@@ -44,15 +43,13 @@ function refresher(run: () => void, gap: number) {
   };
 }
 
-// A session card: what it is, and what it does or asks right now. A tap opens the conversation.
+// A session card: its state, project and title only. A tap opens the conversation, where the rest is.
 function sessionCard(s: LiveSession & { project?: string | null; tracked?: boolean }, pid: string | null, focus = false) {
-  const act = actLine(s);
   const go = s.tracked !== false ? () => { location.hash = chatHash(s.pid || pid!, s.id); } : null;
   return h('div', { class: 'ph-card ' + s.state + (go ? ' link' : '') + (focus ? ' focus' : ''), 'data-key': 's:' + s.id, onclick: go },
     h('div', { class: 'ph-row' }, h('span', { class: 'state ' + s.state }, STATE[s.state]),
-      !pid ? h('span', { class: 'ph-proj' }, s.project || '—') : null, h('span', { class: 'ph-age' }, dur(Date.now() - s.since))),
-    h('div', { class: 'ph-title' }, s.title || s.prompt?.slice(0, 80) || s.id.slice(0, 8)),
-    s.needs?.msg ? h('div', { class: 'ph-needs' }, s.needs.msg) : act ? h('div', { class: 'ph-act' }, act) : null);
+      !pid ? h('span', { class: 'ph-proj' }, s.project || '—') : null),
+    h('div', { class: 'ph-title' }, s.title || s.prompt?.slice(0, 80) || s.id.slice(0, 8)));
 }
 
 // Plan limits: silent until one is nearly used up.
@@ -159,7 +156,9 @@ export class PhoneProject {
 
   // the task box is built once, so typing survives every refresh
   private taskBox() {
-    this.text = h('textarea', { class: 'ph-text', rows: 2, placeholder: 'A task for this project', enterkeyhint: 'send' }) as HTMLTextAreaElement;
+    this.text = h('textarea', { class: 'ph-text', rows: 2, placeholder: 'A task for this project', enterkeyhint: 'send',
+      // the keyboard's Enter key says "send", so it sends
+      onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.add(); } } }) as HTMLTextAreaElement;
     this.addBtn = h('button', { class: 'chip go', onclick: () => this.add() }, 'Add task') as HTMLButtonElement;
     this.addMsg = h('div', { class: 'ph-msg' }) as HTMLDivElement;
     const sw = permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, scope: 'for the tasks you add here' });
@@ -209,13 +208,10 @@ export class PhoneProject {
   }
 
   private task(t: BoardTask) {
-    const asks = t.open ?? t.asks.filter(a => a.answer == null).length;
-    const line = t.state === 'needs-you' ? `${asks || 'A'} question${asks === 1 || !asks ? '' : 's'} waiting, tap to answer` : t.error || '';
+    // the state and title only: a tap opens its conversation (or the to-do, for a question)
     return h('div', { class: 'ph-task ' + t.state + (t.sid ? ' link' : ''), 'data-key': 't:' + t.id, onclick: t.state === 'needs-you' ? () => { location.hash = '#/'; } : t.sid ? () => { location.hash = chatHash(this.pid, t.sid!); } : null },
-      h('div', { class: 'ph-row' }, h('span', { class: 'ph-tstate ' + t.state }, TASK[t.state] || t.state), h('span', { class: 'ph-age' }, ago(t.updated))),
-      h('div', { class: 'ph-title' }, t.text.split('\n')[0].slice(0, 140)),
-      t.state === 'routing' || t.state === 'running' ? h('div', { class: 'ph-act' }, thinking(t.id, 'Claude is working on it'))
-        : line ? h('div', { class: 'ph-act' }, line) : null);
+      h('div', { class: 'ph-row' }, h('span', { class: 'ph-tstate ' + t.state }, TASK[t.state] || t.state)),
+      h('div', { class: 'ph-title' }, t.text.split('\n')[0].slice(0, 140)));
   }
 
   dispose() { this.tick.stop(); this.off?.(); this.root.remove(); }

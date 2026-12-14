@@ -8,7 +8,7 @@ import { cost as spend, view } from './view';
 import { notify } from './notify';
 import { thinking } from './thinking';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
-import { foldReply, plainPreview, phoneReply } from './phonelist';
+import { foldReply, phoneReply } from './phonelist';
 import { withoutSessions } from './sessiontasks';
 import './board.css';
 
@@ -80,8 +80,10 @@ export class BoardPanel {
 
   constructor(private opts: { phone?: boolean; onChange?: () => void } = {}) {
     this.touch = !!opts.phone || matchMedia('(pointer: coarse)').matches;
+    // phone: the keyboard's Enter key says "send", so it sends (a list still goes in by pasting)
     this.text = h('textarea', { class: 'bd-text', rows: 2, 'data-k': 'new', 'aria-label': 'New task', placeholder: opts.phone ? 'A task for any project, or a list of them' : 'Describe a task, or paste a list. Each runs in its project.',
-      onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this.add(); } } });
+      enterkeyhint: opts.phone ? 'send' : null,
+      onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.isComposing && (e.ctrlKey || e.metaKey || opts.phone && !e.shiftKey)) { e.preventDefault(); this.add(); } } });
     this.fitText = autoGrow(this.text);
     this.offView = view.on(() => this.render()); // amounts follow the unit (share of the week or dollars)
     this.pick = h('select', { class: 'bd-sel', title: 'Which project the task is for', 'aria-label': 'Project', onchange: () => this.nameDefault() }, h('option', { value: '' }, 'Find the project for me'));
@@ -335,18 +337,12 @@ export class BoardPanel {
     const sug = r.canFollow && !running && r.text ? this.suggestable(note, key, 'reply', r.sid, `${r.at}:${r.follow?.at || 0}`, 'A follow-up for the same session') : null;
     const send = () => { if (note.value.trim()) this.replyAct(r, 'follow', { note: note.value }); else note.focus(); };
     const open = () => { location.hash = '#/p/' + encodeURIComponent(r.pid) + '/chat/' + encodeURIComponent(r.sid); };
-    // phone: two lines (what you asked, the start of the reply) and OK / Open; a tap unfolds the rest
+    // phone: the title only (the project and what you asked); a tap unfolds the reply and its buttons
     const phone = !!this.opts.phone;
     if (phone && foldReply({ asks: asks.length, running, failed: !!r.follow?.error, draft: !!this.drafts.get(key)?.trim(), error: this.errors.has(key) }, this.unfolded.has(key)))
       return h('div', { class: 'bd-item reply folded', 'data-key': key },
-        h('button', { class: 'bd-fold', 'aria-expanded': 'false', title: 'Show the whole reply, Commit and a follow-up', onclick: () => { this.unfolded.add(key); this.render(); } },
-          h('span', { class: 'bd-ihead' }, h('span', { class: 'bd-proj' }, r.project), h('span', { class: 'bd-part' }, ago(r.at))),
-          h('span', { class: 'bd-fask' }, short(r.prompt, 140)),
-          // what it asks sits at the end of the reply
-          r.text ? h('span', { class: 'bd-fprev' }, plainPreview(r.text.trim().split(/\n\s*\n/).pop() || r.text)) : null),
-        h('div', { class: 'bd-opts' },
-          h('button', { class: 'chip go', disabled: busy, title: 'Seen: take it off the to-do', onclick: () => this.replyAct(r, 'ok') }, 'OK'),
-          h('button', { class: 'chip', onclick: open }, 'Open')),
+        h('button', { class: 'bd-fold', 'aria-expanded': 'false', title: 'Show the whole reply, OK, Commit and a follow-up', onclick: () => { this.unfolded.add(key); this.render(); } },
+          h('span', { class: 'bd-proj' }, r.project), h('span', { class: 'bd-fask' }, short(r.prompt, 140))),
         this.err(key));
     return h('div', { class: 'bd-item reply' + (running ? ' running' : ''), 'data-key': key },
       h('div', { class: 'bd-ihead' }, h('span', { class: 'bd-tag' + (asks.length ? ' alarm' : '') }, running ? 'Working' : asks.length ? 'Allow?' : 'Reply'), h('span', { class: 'bd-proj' }, r.project),
@@ -728,7 +724,16 @@ export class BoardPanel {
     }
     const show = (e: BoardTask[]) => e[0].group?.fan ? this.fanCard(e) : this.row(e[0]);
     const active = entries.filter(e => !e.every(finished)), done = entries.filter(e => e.every(finished));
-    if (this.opts.phone) return active.map(show); // a phone shows what runs or waits, never what is done
+    // a phone: what runs or waits, then "Finished tasks", folded until tapped: the done tasks and
+    // the finished turns of your own sessions that ask nothing (Needs you leaves those out)
+    if (this.opts.phone) {
+      const shown = this.sids(), reps = this.repliesList.filter(r => !shown.has(r.sid)).sort((a, b) => b.at - a.at);
+      const n = done.length + reps.length;
+      return [...active.map(show), n ? h('div', { class: 'ph-fin' + (this.showDone ? ' open' : ''), 'data-key': 'finished' },
+        h('button', { class: 'ph-fin-h', 'aria-expanded': String(this.showDone), onclick: () => { this.showDone = !this.showDone; this.render(); } },
+          h('span', { class: 'ph-fin-arrow', 'aria-hidden': 'true' }, this.showDone ? '▾' : '▸'), 'Finished tasks', h('span', { class: 'ph-fin-n' }, n)),
+        ...(this.showDone ? [...reps.map(r => this.replyItem(r)), ...done.map(show)] : [])) : null].filter(Boolean) as HTMLElement[];
+    }
     return [
       ...active.map(show),
       done.length ? h('button', { class: 'bd-more', onclick: () => { this.showDone = !this.showDone; this.render(); } }, `${this.showDone ? 'Hide' : 'Show'} done (${done.length})`) : null,
@@ -821,6 +826,13 @@ export class BoardPanel {
       : t.state === 'needs-you' ? `${t.open} thing${t.open === 1 ? '' : 's'} in your to-do${t.summary ? '. ' + t.summary : ''}`
       : t.state === 'done' && t.tldr ? t.tldr
       : t.error ? t.error : t.summary || (t.state === 'ready' ? 'Press Run to start a session' : '');
+    // phone: the state, project and title only; a tap opens the rest (status line, buttons, details)
+    if (this.opts.phone && !isOpen) return h('div', { class: 'bd-task-row lean ' + t.state, 'data-key': 'row:' + t.id },
+      h('div', { class: 'bd-main', 'aria-expanded': 'false', onclick: () => { this.open.add(t.id); this.render(); } },
+        stuck(t) ? h('span', { class: 'bd-state needs-you' }, 'Not merged') : h('span', { class: 'bd-state ' + stateOf(t)[0] }, stateOf(t)[1]),
+        h('span', { class: 'bd-proj' }, t.project || '—'),
+        h('div', { class: 'bd-body' }, h('div', { class: 'bd-text-1' }, short(t.text.split('\n')[0], 120)))),
+      this.err(t.id));
     return h('div', { class: 'bd-task-row ' + t.state + (isOpen ? ' open' : ''), 'data-key': 'row:' + t.id },
       h('div', { class: 'bd-main', onclick: () => { if (isOpen) this.open.delete(t.id); else this.open.add(t.id); this.render(); } },
         stuck(t) ? h('span', { class: 'bd-state needs-you', title: mergeLine(t) || '' }, 'Not merged') : h('span', { class: 'bd-state ' + stateOf(t)[0] }, stateOf(t)[1]),
