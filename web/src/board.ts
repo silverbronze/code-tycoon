@@ -12,6 +12,7 @@ import { foldReply, phoneReply } from './phonelist';
 import { withoutSessions } from './sessiontasks';
 import { pickAuto, type SugCand } from './autosug';
 import './board.css';
+import { cityHash } from './routes';
 
 const STATE: Record<BoardTask['state'], string> = { routing: 'Finding project', unrouted: 'Pick project', targets: 'Pick projects', ready: 'Ready', queued: 'Queued', running: 'Running',
   'needs-you': 'Needs you', done: 'Done', failed: 'Failed', stopped: 'Stopped', paused: 'Paused' };
@@ -840,7 +841,7 @@ export class BoardPanel {
       t.state === 'queued' ? btn('Unqueue', 'stop', 'chip', t.wait ? 'Take it out of the queue' : 'Waits for another task in the same project') : null,
       canMerge(t) ? btn('Merge', 'merge', 'chip go', `Merge ${t.wt!.branch} into ${t.wt!.base} now`) : null,
       tracked && (t.state === 'running' || t.sid) ? h('button', { class: 'chip', title: 'Open the project and follow the session', onclick: (e: Event) => {
-        e.stopPropagation(); location.hash = '#/p/' + encodeURIComponent(t.pid!) + (t.sid ? '/s/' + encodeURIComponent(t.sid) : ''); } }, 'Watch') : null,
+        e.stopPropagation(); location.hash = cityHash(t.pid!, t.sid); } }, 'Watch') : null,
     ];
     const N = t.steps.length, cur = last?.step != null ? t.steps.find(s => s.n === last.step) : null;
     const doneN = t.steps.filter(s => s.state === 'done').length;

@@ -6,6 +6,7 @@ import { h } from './util';
 import './voice.css';
 import { SETTINGS_EVENT } from './settings';
 import { permDefault } from './permswitch';
+import { cityHash } from './routes';
 
 type Lang = 'auto' | 'en' | 'ru' | 'he';
 type UiAction = { do: 'overview' } | { do: 'open' | 'follow'; pid: string; sid: string | null; layer: string | null } | { do: 'layer'; layer: string };
@@ -170,7 +171,7 @@ export class Voice {
     if (a.layer) lsSet('vz-layer', a.layer);
     const here = location.hash.startsWith('#/p/' + encodeURIComponent(a.pid));
     if (here && a.layer) v?.setLayer?.(a.layer);
-    location.hash = '#/p/' + encodeURIComponent(a.pid) + (a.do === 'follow' && a.sid ? '/s/' + encodeURIComponent(a.sid) : '');
+    location.hash = cityHash(a.pid, a.do === 'follow' ? a.sid : null);
   }
 
   // the browser's own voices; Windows often has no Russian or Hebrew one, then it stays quiet

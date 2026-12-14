@@ -2,6 +2,7 @@ import './coach.css';
 import { api, type Coach, type CoachSession, type CoachKind, type CoachRoll, type CoachHabit } from './api';
 import { h, skeleton, put, morph, ago, dur, every } from './util';
 import { view, cost, amount, unitNote } from './view';
+import { cityHash } from './routes';
 
 // How sessions use context and cache, for the whole machine or one project, with
 // the sessions behind each number and what would have saved money in each.
@@ -25,9 +26,10 @@ export class CoachPanel {
   private loading = false;
 
   // folded to one sentence until opened; the unit (share of the week or dollars) follows view.ts
-  private expanded = false;
+  private expanded: boolean;
   private offView: () => void;
-  constructor() { this.load(); this.stopTick = every(60e3, () => this.load()); this.offView = view.on(() => this.render()); }
+  // open: start with the details shown (Analytics gives this panel a tab of its own)
+  constructor(open = false) { this.expanded = open; this.load(); this.stopTick = every(60e3, () => this.load()); this.offView = view.on(() => this.render()); }
 
   private async load() {
     if (this.loading) return;
@@ -69,7 +71,7 @@ export class CoachPanel {
         ...(this.pid && !proj ? [h('button', { class: 'co-chip on' }, this.pid)] : []),
         ...(this.pid ? [] : d.projects).map(p => h('button', { class: 'co-chip', onclick: () => this.set({ pid: p.id }) }, p.name)),
         proj ? h('b', { class: 'co-chip on' }, proj.name) : null,
-        this.pid ? h('a', { class: 'co-go', href: '#/p/' + encodeURIComponent(this.pid), title: 'Open this project as a city' }, 'Open the city →') : null),
+        this.pid ? h('a', { class: 'co-go', href: cityHash(this.pid), title: 'Open this project as a city' }, 'Open the city →') : null),
       t.sessions ? this.tiles(t) : h('div', { class: 'co-empty' }, `No API calls in tracked projects in the last ${this.days} days.`),
       t.sessions ? h('div', { class: 'co-cols' + (this.pid ? ' one' : '') }, this.habits(t, d), this.pid ? null : this.projects(d)) : null,
       t.sessions ? this.sessions(d) : null,

@@ -1,5 +1,6 @@
 import { api, live, type PulseT, type PulseDetail, type ProcBreakdown, type IdleScan, type IdleProc, type StopResult } from './api';
 import { h, skeleton, put, morph, heldBy, ago, dur, every } from './util';
+import { cityHash } from './routes';
 
 const GB = 1024 ** 3;
 const gb = (n: number) => (n / GB).toFixed(n < 10 * GB ? 1 : 0);
@@ -161,7 +162,7 @@ export class Pulse {
     if (d.kind === 'tracked') {
       return h('div', {},
         h('div', { class: 'pp-h' }, 'Projects drawn as cities'),
-        d.projects.map(p => h('div', { class: 'pp-row link', onclick: () => { this.close(); location.hash = '#/p/' + encodeURIComponent(p.id); } },
+        d.projects.map(p => h('div', { class: 'pp-row link', onclick: () => { this.close(); location.hash = cityHash(p.id); } },
           h('div', { class: 'pp-main' }, h('div', { class: 'pp-t' }, p.name, p.open ? h('span', { class: 'pp-tag on' }, `${p.open} open`) : null),
             h('div', { class: 'pp-sub mono' }, p.root)),
           h('span', { class: 'pp-n' }, `${p.sessions} sessions · ${p.prompts} tasks · ${ago(p.last_ts)}`))),

@@ -18,6 +18,8 @@ import { resetsAt } from './pulse';
 import { settingsButton } from './settings';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
 import { phoneSessions, chatHash, limitWarning } from './phonelist';
+import { SetupBanner } from './setupbanner';
+import { cityHash } from './routes';
 
 // phones in portrait, and phones on their side (short and touch-only); tablets keep the maps
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
@@ -73,11 +75,20 @@ export class PhoneHome {
   private tick: ReturnType<typeof refresher>;
   private stopLimits: () => void;
 
+  private setup: SetupBanner | null = null;
+
+  // The desktop home is this same page in a centred column (the user wanted the desktop as plain
+  // as the phone), plus the first-run setup box and a link to Analytics, where every number,
+  // project card and the cities live (overview.ts).
   constructor(parent: HTMLElement) {
+    const desk = !isPhone();
     const logo = h('img', { class: 'ph-logo', src: '/logo-light.svg', alt: 'Code Tycoon' });
-    this.root = h('div', { class: 'phone home', role: 'main' },
-      h('header', { class: 'ph-top' }, logo, h('span', { class: 'ph-grow' }), h('span', { class: 'vc-slot' }), settingsButton(false)),
-      this.limitEl, this.board.el, this.runEl);
+    if (desk) this.setup = new SetupBanner();
+    this.root = h('div', { class: 'phone home' + (desk ? ' desk' : ''), role: 'main' },
+      h('header', { class: 'ph-top' }, logo, h('span', { class: 'ph-grow' }),
+        desk ? h('a', { class: 'chip ph-analytics', href: '#/analytics', title: 'Usage, sessions, how the models work, projects and their cities' }, 'Analytics') : null,
+        h('span', { class: 'vc-slot' }), settingsButton(false)),
+      this.setup?.el, this.limitEl, this.board.el, this.runEl);
     parent.appendChild(this.root);
     live.subscribe(null, true);
     // busy sessions send a message every few seconds: the list only needs to follow at this pace
@@ -110,7 +121,7 @@ export class PhoneHome {
       : quiet ? h('p', { class: 'ph-none ph-quiet', 'data-key': 'quiet' }, 'Nothing runs and nothing waits on you.') : null);
   }
 
-  dispose() { this.tick.stop(); this.stopLimits(); this.off(); this.board.dispose(); this.root.remove(); }
+  dispose() { this.tick.stop(); this.stopLimits(); this.off(); this.board.dispose(); this.setup?.dispose(); this.root.remove(); }
 }
 
 // ------------------------------------------------------------------ one project
@@ -128,10 +139,16 @@ export class PhoneProject {
   private scrolled = false;
 
   constructor(parent: HTMLElement, private pid: string, private sid: string | null) {
-    this.root = h('div', { class: 'phone', role: 'main' });
+    // on a desktop this is the project page too (as plain as the phone's); its city and maps,
+    // and every number, are one click away
+    const desk = !isPhone();
+    this.root = h('div', { class: 'phone' + (desk ? ' desk' : ''), role: 'main' });
     const back = h('button', { class: 'ph-back', 'aria-label': 'Home', onclick: () => { location.hash = '#/'; } }, '←');
     this.body = h('div', { class: 'ph-body' });
-    this.root.append(h('header', { class: 'ph-top' }, back, h('h1', { class: 'ph-name' }, tail(pid, 1)), h('span', { class: 'ph-grow' }), h('span', { class: 'vc-slot' })),
+    this.root.append(h('header', { class: 'ph-top' }, back, h('h1', { class: 'ph-name' }, tail(pid, 1)), h('span', { class: 'ph-grow' }),
+      desk ? h('a', { class: 'chip ph-analytics', href: cityHash(pid), title: 'This project as a city, with its schematic and domain maps' }, 'City & maps') : null,
+      desk ? h('a', { class: 'chip ph-analytics', href: '#/analytics', title: 'Usage, sessions, how the models work, every project' }, 'Analytics') : null,
+      h('span', { class: 'vc-slot' })),
       this.taskBox(), this.body);
     parent.appendChild(this.root);
     live.subscribe(pid, true);
