@@ -10,6 +10,7 @@ import { thinking } from './thinking';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
 import { foldReply, phoneReply } from './phonelist';
 import { withoutSessions } from './sessiontasks';
+import { pickAuto, type SugCand } from './autosug';
 import './board.css';
 
 const STATE: Record<BoardTask['state'], string> = { routing: 'Finding project', unrouted: 'Pick project', targets: 'Pick projects', ready: 'Ready', queued: 'Queued', running: 'Running',
@@ -69,6 +70,10 @@ export class BoardPanel {
   // suggested next follow-ups (server/suggest.mjs), per follow-up box; never typed in by
   // themselves: Tab in the empty box (desktop) or a tap on the chip (touch) takes one
   private sugs = new Map<string, { stamp: string; state: 'loading' | 'ok' | 'err'; text: string; fill: boolean }>();
+  // to-do cards that need no answer (a finished reply or task) propose their follow-up by
+  // themselves: candidates collected during a render, fetched after it (autosug.ts)
+  private autoCands: (SugCand & { kind: 'reply' | 'task'; id: string })[] = [];
+  private autoTried = new Set<string>();
 
   // phone: the to-do first, then a short task box without the model picker (the project's
   // model is the default), then the task list; the desktop keeps the box on top
@@ -232,12 +237,14 @@ export class BoardPanel {
     this.nameDefault();
     // morph(): unchanged items stay put, with their typed text, open menus and hover (util.ts);
     // keepPlace(): what is on screen (the box being typed in) stays where it was
+    this.autoCands = [];
     keepPlace(this.el, () => {
       morph(this.todoEl, ...this.todo(d));
       morph(this.listEl, ...this.list(d));
       refit(this.el);
       this.restoreFocus(focus);
     });
+    this.autoSug();
     this.opts.onChange?.();
   }
   private typingIn(a: Element | null) { return !!a && this.el.contains(a) && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT'); }
@@ -334,7 +341,7 @@ export class BoardPanel {
       onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } },
       oninput: () => this.drafts.set(key, note.value) });
     note.value = this.drafts.get(key) || ''; autoGrow(note);
-    const sug = r.canFollow && !running && r.text ? this.suggestable(note, key, 'reply', r.sid, `${r.at}:${r.follow?.at || 0}`, 'A follow-up for the same session') : null;
+    const sug = r.canFollow && !running && r.text ? this.suggestable(note, key, 'reply', r.sid, `${r.at}:${r.follow?.at || 0}`, 'A follow-up for the same session', !asks.length && !r.follow?.error) : null;
     const send = () => { if (note.value.trim()) this.replyAct(r, 'follow', { note: note.value }); else note.focus(); };
     const open = () => { location.hash = '#/p/' + encodeURIComponent(r.pid) + '/chat/' + encodeURIComponent(r.sid); };
     // phone: the title only (the project and what you asked); a tap unfolds the reply and its buttons
@@ -415,7 +422,10 @@ export class BoardPanel {
   // Hooks a follow-up box up to its suggestion: fetched when the box gets focus (so it's
   // usually ready by the time you press Tab), shown as the empty box's placeholder on desktop,
   // and on a chip under it on touch screens. Returns the chip.
-  private suggestable(note: HTMLTextAreaElement, key: string, kind: 'reply' | 'task', id: string, stamp: string, base: string) {
+  // auto: a to-do card that needs no answer; its suggestion is fetched without a focus or tap
+  // and shown on the card, desktop too (autoSug)
+  private suggestable(note: HTMLTextAreaElement, key: string, kind: 'reply' | 'task', id: string, stamp: string, base: string, auto = false) {
+    if (auto) this.autoCands.push({ key, stamp, quiet: true, kind, id });
     const s = this.sugs.get(key), cur = s && s.stamp === stamp ? s : null;
     const touch = !!this.opts.phone || matchMedia('(pointer: coarse)').matches;
     if (!touch) note.placeholder = cur?.state === 'ok' ? 'Tab: ' + cur.text
@@ -431,9 +441,17 @@ export class BoardPanel {
       this.wantSug(key, kind, id, stamp, true);
     });
     const label = cur?.state === 'ok' ? cur.text : cur?.state === 'loading' ? 'Suggesting a next step…' : cur?.state === 'err' ? 'No suggestion. Try again' : 'Suggest a next step';
-    return h('button', { class: 'chip ghost bd-sug' + (cur?.state === 'ok' ? ' ready' : ''), 'data-key': key + ':sug', disabled: cur?.state === 'loading',
+    return h('button', { class: 'chip ghost bd-sug' + (cur?.state === 'ok' ? ' ready' : '') + (auto ? ' auto' : ''), 'data-key': key + ':sug', disabled: cur?.state === 'loading',
       title: cur?.state === 'err' ? cur.text : 'Put this in the box, to edit or send', onclick: () => this.wantSug(key, kind, id, stamp, true) },
       h('span', { class: 'bd-sug-i', 'aria-hidden': 'true' }, '↳'), label);
+  }
+  // after a render: fetch the suggestions of the to-do cards that need no answer, a few at a
+  // time (the next ones start as these come back and redraw)
+  private autoSug() {
+    const picks = pickAuto(this.autoCands, this.sugs, this.autoTried);
+    if (!picks.length) return;
+    for (const c of picks) this.autoTried.add(c.key + '@' + c.stamp);
+    setTimeout(() => { for (const c of picks) this.wantSug(c.key, c.kind, c.id, c.stamp, false); }, 0);
   }
   private wantSug(key: string, kind: 'reply' | 'task', id: string, stamp: string, fill: boolean) {
     const s = this.sugs.get(key);
@@ -481,7 +499,21 @@ export class BoardPanel {
       h('div', { class: 'bd-opts' },
         t.sid ? h('button', { class: 'chip', onclick: () => showOutput(t, this.data?.projects.find(p => p.id === t.pid)?.tracked ?? false) }, 'Full output') : null,
         h('button', { class: 'chip go', disabled: busy, title: 'Take it off the to-do', onclick: () => this.act(t, 'seen', {}, key) }, 'OK')),
+      t.sid ? this.followBox(t) : null,
       this.err(key));
+  }
+
+  // a finished task's follow-up box on its to-do card, with the next step it proposes by itself
+  private followBox(t: BoardTask) {
+    const key = t.id + ':fu', busy = this.busy.has(t.id);
+    const send = () => { if (note.value.trim()) { this.drafts.delete(key); this.act(t, 'again', { note: note.value }, t.id); } else note.focus(); };
+    const note = h('textarea', { class: 'bd-ans', rows: 1, 'data-k': key, 'aria-label': 'Follow-up', placeholder: 'A follow-up for the same session',
+      onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } },
+      oninput: () => this.drafts.set(key, note.value) });
+    note.value = this.drafts.get(key) || ''; autoGrow(note);
+    const sug = this.suggestable(note, key, 'task', t.id, `${t.runs.length}:${t.runs.at(-1)?.ended || 0}:${t.state}`, 'A follow-up for the same session', true);
+    return h('div', { class: 'bd-answer' }, note,
+      h('button', { class: 'chip', disabled: busy, title: 'One more turn of the same session (Ctrl+Enter)', onclick: send }, 'Send follow-up'), sug);
   }
 
   // a finished task whose branch did not merge: until it does, its work is only on that branch
