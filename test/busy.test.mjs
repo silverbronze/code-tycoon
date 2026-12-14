@@ -28,7 +28,7 @@ test('quick work shows nothing; slow work shows a spinner until every request of
   at(0); tr.clicked('b'); tr.begin('b', true); tr.begin('b');
   at(SHOW_AFTER); tr.tick();
   assert.deepEqual(log.at(-2), ['show', 'b']);
-  assert.deepEqual(log.at(-1), ['idle', true], 'the top bar runs');
+  assert.deepEqual(log.at(-1), ['idle', true], 'the page knows work is showing');
   tr.end('b', false);
   assert.ok(!log.some(l => l[0] === 'done'), 'still one request open');
   tr.end('b', true);

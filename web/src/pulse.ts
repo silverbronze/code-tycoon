@@ -1,5 +1,5 @@
 import { api, live, type PulseT, type PulseDetail, type ProcBreakdown, type IdleScan, type IdleProc, type StopResult } from './api';
-import { h, put, morph, heldBy, ago, dur, every } from './util';
+import { h, skeleton, put, morph, heldBy, ago, dur, every } from './util';
 
 const GB = 1024 ** 3;
 const gb = (n: number) => (n / GB).toFixed(n < 10 * GB ? 1 : 0);
@@ -108,7 +108,7 @@ export class Pulse {
     this.openKey = key;
     anchor.classList.add('sel');
     this.pop = h('div', { class: 'pulse-pop glass', onclick: (e: Event) => e.stopPropagation(), onpointerdown: (e: Event) => e.stopPropagation(), onwheel: (e: Event) => e.stopPropagation() },
-      h('div', { class: 'pp-load' }, key === 'node' || key === 'claude' || key === 'cpu' || key === 'ram' ? 'Looking at processes…' : 'Loading…'));
+      skeleton(3, key === 'node' || key === 'claude' || key === 'cpu' || key === 'ram' ? 'Looking at processes' : 'Loading'));
     document.body.appendChild(this.pop);
     this.place(anchor);
     document.addEventListener('pointerdown', this.outside, true);

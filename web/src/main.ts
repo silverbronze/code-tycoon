@@ -6,7 +6,7 @@ import { Voice } from './voice';
 import { PhoneHome, PhoneProject, PHONE_MQ, isPhone } from './phone';
 import { markEntry } from './nav';
 
-installBusy(); // spinner on any clicked control while its request runs (busy.ts)
+installBusy(); // press ripple + working sweep + ✓/✕ on any clicked control (busy.ts)
 const app = document.getElementById('app')!;
 type View = { dispose(): void; focusWhenReady?(sid: string): void };
 let view: View | null = null;
@@ -37,6 +37,9 @@ async function route() {
   view?.dispose();
   viewPid = pid; viewKind = key;
   view = pid ? new Kind(app, pid, sid) : new Kind(app);
+  // the new page fades in rather than popping (opacity only: a transform here would become the
+  // containing block of every position:fixed panel inside the page)
+  app.classList.remove('vz-enter'); void app.offsetWidth; app.classList.add('vz-enter');
   (window as any).__view = view; // handy for debugging from the console
   dispatchEvent(new Event('vz-view')); // the mic docks into the new page's header (voice.ts)
 }

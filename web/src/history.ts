@@ -3,7 +3,7 @@
 // account and agent, exportable. A sheet on <body> (popups inside the project header draw under
 // the map labels), closed with Esc, × or a click outside.
 import { api, type History, type HistRow, type HistQuery } from './api';
-import { h } from './util';
+import { h, skeleton } from './util';
 import { cost as spend, costTip } from './view';
 
 const UNKNOWN = '(unknown)';
@@ -108,7 +108,7 @@ export function openHistory(pid: string, name: string, onOpenTask?: (id: string)
 
   async function load(older = false) {
     const my = ++seq;
-    if (!older) list.replaceChildren(h('div', { class: 'loading-sm' }, 'Loading…'));
+    if (!older) list.replaceChildren(skeleton(4));
     const d = await api.history(pid, { ...q, before: older ? data?.next ?? undefined : undefined }).catch((e: any) => { note.textContent = 'Could not load: ' + e.message; return null; });
     if (!d || my !== seq) return;
     data = d;

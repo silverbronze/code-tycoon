@@ -1,6 +1,6 @@
 import './coach.css';
 import { api, type Coach, type CoachSession, type CoachKind, type CoachRoll, type CoachHabit } from './api';
-import { h, put, morph, ago, dur, every } from './util';
+import { h, skeleton, put, morph, ago, dur, every } from './util';
 import { view, cost, amount, unitNote } from './view';
 
 // How sessions use context and cache, for the whole machine or one project, with
@@ -191,7 +191,7 @@ export class CoachPanel {
     const box = h('div', { class: 'co-detail' });
     const full = this.details.get(s.id);
     if (!full) {
-      box.append(h('div', { class: 'co-empty' }, 'Loading…'));
+      box.append(skeleton(3));
       api.coachSession(s.id).then(d => { if (!('error' in d)) { this.details.set(s.id, d); if (this.open === s.id) this.render(); } }).catch(() => {});
       return box;
     }

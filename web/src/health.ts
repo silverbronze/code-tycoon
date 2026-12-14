@@ -1,5 +1,5 @@
 import { api, live, type Health } from './api';
-import { h, put, morph, ago, every } from './util';
+import { h, skeleton, put, morph, ago, every } from './util';
 
 const FACTOR_HINT: Record<string, string> = {
   shipping: 'Open Insights: what landed this week', tidiness: 'Open Review: uncommitted files, riskiest first',
@@ -62,7 +62,7 @@ export class HealthChip {
     const pop = this.pop, d = this.data;
     if (!pop) return;
     // morph(): unchanged rows stay the same elements (util.ts), so a refresh keeps hover
-    if (!d) { morph(pop, h('div', { class: 'pp-load' }, 'Loading…')); return this.place(); }
+    if (!d) { morph(pop, skeleton(3)); return this.place(); }
     morph(pop,
       h('div', { class: 'hl-head' },
         h('div', { class: 'hl-score ' + tone(d.score) }, d.score ?? '–'),

@@ -3,7 +3,7 @@
 // alone (questions, secrets, manual steps, commands it was not allowed to run) shows up
 // in "Your to-do"; answering the last one sends the answers back and the session carries on.
 import { api, live, type PermRequest, type Reply, type Board, type BoardTask, type BoardAsk, type BoardStep, type BoardLive, type ShipInfo, type ShipRecipe, type ShipStep } from './api';
-import { h, morph, heldBy, ago, dur, autoGrow, every, keepPlace, refit } from './util';
+import { h, skeleton, morph, heldBy, ago, dur, autoGrow, every, keepPlace, refit } from './util';
 import { cost as spend, view } from './view';
 import { notify } from './notify';
 import { thinking } from './thinking';
@@ -1002,7 +1002,7 @@ function inlineMd(s: string) {
 // On <body>, fixed, so nothing on the overview draws over it.
 function showOutput(t: BoardTask, tracked: boolean) {
   document.querySelector('.bd-out-wrap')?.remove();
-  const body = h('div', { class: 'bd-out-text' }, 'Loading…');
+  const body = h('div', { class: 'bd-out-text' }, skeleton(4, 'Reading the reply'));
   const close = () => { wrap.remove(); removeEventListener('keydown', esc); };
   const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
   const wrap = h('div', { class: 'bd-out-wrap', onclick: (e: Event) => { if (e.target === wrap) close(); } },
