@@ -175,4 +175,6 @@
 .chip.ghost.bd-sug { border: 1px solid var(--line); background: var(--bg); }
 .chip.ghost.bd-sug.ready { border-style: dashed; border-color: var(--line-2); }
 @media (hover: hover) and (pointer: fine) { .board:not(.phone-board) .bd-sug { display: none; } }
+/* a to-do card that needs no answer shows the next step it proposes, desktop too (autosug.ts) */
+@media (hover: hover) and (pointer: fine) { .board:not(.phone-board) .bd-sug.auto.ready { display: flex; } }
 .bd-ans.has-sug:focus::placeholder { color: var(--dim); }
