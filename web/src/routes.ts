@@ -1,6 +1,6 @@
 // A project's addresses (pure: tested in test/). The project page itself is plain on every
 // screen (phone.ts PhoneProject): the task box and what runs. Its city and maps are a page of
-// their own, reached from Analytics and the "City & maps" button.
+// their own, reached from Analytics (Projects & cities tab).
 //   #/p/<pid>              the project page
 //   #/p/<pid>/city         its city and maps (desktop; a phone shows the project page)
 //   #/p/<pid>/s/<sid>      the city, following one session
