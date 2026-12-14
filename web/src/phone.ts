@@ -1,7 +1,7 @@
 // Code Tycoon on a phone: no city, no maps. A phone is for checking in and quick actions, so both
 // pages are one scrolling list. main.ts picks these instead of Overview/CityView when isPhone().
 // - PhoneHome: what waits on you (the board's to-do), a task box, every open session, the projects.
-// - PhoneProject: one project's sessions, tasks, a task box and its last day.
+// - PhoneProject: one project's open sessions (and tasks not yet running as one), a task box and its last day.
 // Both are built for a slow line (often through the relay): they subscribe `quiet` (no map
 // events), refresh on live messages with a slow fallback timer that rests while the page is
 // hidden, and fetch the slim variants of the API (one project, a lite board).
@@ -10,6 +10,7 @@ import { api, live, type LiveSession, type OpenSession, type BoardTask, type Pro
 import { h, morph, heldBy, ago, dur, tail, money, every } from './util';
 import { thinking } from './thinking';
 import { BoardPanel } from './board';
+import { withoutSessions } from './sessiontasks';
 import { Pulse } from './pulse';
 import { settingsButton } from './settings';
 import { view, pctOfWeek } from './view';
@@ -23,7 +24,6 @@ const VERB: Record<string, string> = { write: 'Editing', read: 'Reading', search
 const STATE: Record<LiveSession['state'], string> = { 'needs-you': 'Needs you', working: 'Working', waiting: 'Your turn', idle: 'Idle', ended: 'Ended' };
 const ORDER: LiveSession['state'][] = ['needs-you', 'working', 'waiting', 'idle'];
 const TASK: Partial<Record<BoardTask['state'], string>> = { 'needs-you': 'Needs you', running: 'Running', queued: 'Queued', ready: 'Ready', paused: 'Paused', routing: 'Routing', targets: 'Pick projects', unrouted: 'No project', failed: 'Failed', stopped: 'Stopped', done: 'Done' };
-const ACTIVE = new Set<BoardTask['state']>(['needs-you', 'running', 'queued', 'ready', 'paused', 'routing', 'targets', 'unrouted']);
 const DAY = 24 * 3600e3;
 const FALLBACK = 30e3; // live messages do the refreshing; this only catches what they missed
 
@@ -72,6 +72,7 @@ export class PhoneHome {
     try { res = await api.projects(false, true); } catch { return; }
     if (heldBy(this.root, () => this.render())) return;
     const sessions = byState(res.sessions);
+    this.board.showSessions(sessions.map(s => s.id));
     morph(this.sessionsEl, sect('Open sessions', sessions.length,
       sessions.length ? h('div', { class: 'ph-list' }, ...sessions.map(s => this.session(s))) : h('p', { class: 'ph-none' }, 'Nothing running right now.')));
     const tracked = res.projects.filter(p => p.tracked);
@@ -193,13 +194,15 @@ export class PhoneProject {
     const p = d.p;
     const name = this.root.querySelector('.ph-name'); if (name && p) name.textContent = p.name;
     const sessions = byState(d.sessions);
-    const tasks = this.tasks || [];
-    const active = tasks.filter(t => ACTIVE.has(t.state)).sort((a, b) => b.updated - a.updated);
-    const done = tasks.filter(t => !ACTIVE.has(t.state) && t.updated > Date.now() - DAY).sort((a, b) => b.updated - a.updated).slice(0, 5);
+    // a running task is also an open session: list it once, as the session; the tasks shown are
+    // the ones with no session (being routed, queued, waiting on you, failed), on top
+    const tasks = withoutSessions(this.tasks || [], sessions.map(s => s.id))
+      .filter(t => t.state !== 'failed' || t.updated > Date.now() - DAY).sort((a, b) => b.updated - a.updated);
     morph(this.body,
       p ? this.status(p, sessions) : null,
-      sect('Open sessions', sessions.length, sessions.length ? h('div', { class: 'ph-list' }, ...sessions.map(s => this.session(s))) : h('p', { class: 'ph-none' }, 'Nothing running right now.')),
-      active.length || done.length ? sect('Tasks', active.length, h('div', { class: 'ph-list' }, ...active.map(t => this.task(t)), ...done.map(t => this.task(t)))) : null,
+      sect('Open sessions', sessions.length + tasks.length, sessions.length || tasks.length
+        ? h('div', { class: 'ph-list' }, ...tasks.map(t => this.task(t)), ...sessions.map(s => this.session(s)))
+        : h('p', { class: 'ph-none' }, 'Nothing running right now.')),
       this.lastDay(),
       this.uncommitted());
     if (this.sid && !this.scrolled) {
