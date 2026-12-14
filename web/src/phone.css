@@ -25,7 +25,7 @@
 .ph-h span { font-family: var(--mono); color: var(--dim); letter-spacing: 0; }
 .ph-list { display: flex; flex-direction: column; gap: 8px; }
 .ph-none { margin: 0; color: var(--muted); font-size: 14px; }
-.ph-card, .ph-task, .ph-alert { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--panel-solid); }
+.ph-card, .ph-task { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--panel-solid); }
 .ph-card { cursor: pointer; }
 /* a press shows at once, as in an app */
 .ph-card:active, .ph-task.needs-you:active, .ph-prow:active, .ph-back:active { background: rgba(0, 0, 0, 0.05); }
@@ -48,14 +48,6 @@
 /* idle sessions: folded into one line, each a link to its conversation */
 a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-items: center; padding: 0; }
 .ph-task.done .ph-title, .ph-task.stopped .ph-title { color: var(--muted); }
-.ph-alert { display: flex; align-items: flex-start; gap: 8px; padding: 10px 6px 10px 12px; }
-.ph-alert.collision, .ph-alert.needs-you, .ph-alert.failing, .ph-alert.red-stop { border-color: var(--red); }
-.ph-a-text { flex: 1; min-width: 0; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
-.ph-a-text .ph-age { display: block; margin-top: 4px; }
-.ph-x { width: 44px; height: 44px; flex: none; margin: -8px 0; border: 0; background: none; font-size: 20px; color: var(--muted); border-radius: 10px; cursor: pointer; }
-.ph-btns { display: flex; gap: 8px; margin-top: 8px; }
-.ph-btns:empty { display: none; }
-.ph-all { height: 44px; }
 .ph-lines { gap: 0; margin-top: 8px; }
 .ph-line { display: flex; align-items: baseline; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .ph-line:last-child { border-bottom: 0; }
@@ -64,9 +56,6 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .ph-ltext.mono { font: 13px var(--mono); white-space: normal; overflow-wrap: anywhere; }
 .ph-more { margin-top: 8px; }
 .ph-more summary { min-height: 44px; display: flex; align-items: center; font-size: 14px; color: var(--text); cursor: pointer; }
-/* old alerts only: one quiet line, not an empty section with buttons */
-.ph-quiet { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 13px; color: var(--dim); }
-.ph-link { min-height: 44px; padding: 0; border: 0; background: none; font: 500 14px var(--ui); color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 /* home: a session's project, and the tracked projects as rows */
 .ph-proj { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ph-rows { gap: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-solid); overflow: hidden; }
@@ -84,7 +73,6 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .phone-board > .ov-h { margin: 18px 0 10px; font: 600 12px/1 var(--ui); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
 .phone-board .bd-row .bd-sel { flex: 1 1 100%; max-width: none; }
 .phone-board .bd-row .chip.go { flex: 1 1 100%; justify-content: center; font-size: 15px; }
-.ph-foot { margin: 32px 0 0; font-size: 13px; color: var(--dim); text-align: center; }
 .ph-addrow { display: flex; gap: 8px; align-items: center; flex: 1 1 100%; }
 .ph-addrow .chip.go { flex: 1 1 auto; }
 .ph-addrow .perm-sw { height: 44px; font-size: 14px; }
