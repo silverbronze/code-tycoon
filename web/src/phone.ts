@@ -1,12 +1,12 @@
 // Code Tycoon on a phone: no city, no maps. A phone is for checking in and quick actions, so both
 // pages are one scrolling list. main.ts picks these instead of Overview/CityView when isPhone().
 // - PhoneHome: what waits on you (the board's to-do), a task box, every open session, the projects.
-// - PhoneProject: one project's alerts, sessions, tasks, a task box and its last day.
+// - PhoneProject: one project's sessions, tasks, a task box and its last day.
 // Both are built for a slow line (often through the relay): they subscribe `quiet` (no map
 // events), refresh on live messages with a slow fallback timer that rests while the page is
-// hidden, and fetch the slim variants of the API (one project, urgent alerts, a lite board).
+// hidden, and fetch the slim variants of the API (one project, a lite board).
 import './phone.css';
-import { api, live, type LiveSession, type OpenSession, type Alert, type BoardTask, type Project, type Digest, type Changes } from './api';
+import { api, live, type LiveSession, type OpenSession, type BoardTask, type Project, type Digest, type Changes } from './api';
 import { h, morph, heldBy, ago, dur, tail, money, every } from './util';
 import { thinking } from './thinking';
 import { BoardPanel } from './board';
@@ -100,7 +100,7 @@ export class PhoneHome {
 }
 
 // ------------------------------------------------------------------ one project
-type Snap = { p: Project | null; sessions: LiveSession[]; alerts: Alert[]; alertTotal: number };
+type Snap = { p: Project | null; sessions: LiveSession[] };
 
 export class PhoneProject {
   root: HTMLDivElement;
@@ -117,8 +117,6 @@ export class PhoneProject {
   private tasks: BoardTask[] | null = null;
   private slow: { digest: Digest | null; changes: Changes | null } = { digest: null, changes: null };
   private scrolled = false;
-  private allAlerts = false;
-  private gone = new Set<number>();      // alerts dismissed here, hidden before the server confirms
 
   constructor(parent: HTMLElement, private pid: string, private sid: string | null) {
     this.root = h('div', { class: 'phone', role: 'main' });
@@ -141,8 +139,8 @@ export class PhoneProject {
       }
       if (m.type === 'board-removed' && this.tasks) { this.tasks = this.tasks.filter(x => x.id !== m.id); this.draw(); return; }
       if (m.type === 'session' && m.session?.pid !== this.pid) return;
-      if ((m.type === 'alert' || m.type === 'alert-resolved' || m.type === 'alerts-dismissed' || m.type === 'sync') && m.pid && m.pid !== this.pid) return;
-      if (m.type === 'session' || m.type.startsWith('alert') || m.type === 'sync') this.tick.poke();
+      if (m.type === 'sync' && m.pid && m.pid !== this.pid) return;
+      if (m.type === 'session' || m.type === 'sync') this.tick.poke();
     });
     // the last day and the uncommitted files change slowly: once a minute is plenty
     this.stopSlow = every(60e3, () => this.loadSlow());
@@ -183,13 +181,13 @@ export class PhoneProject {
 
   async refresh() {
     try {
-      const [p, lv, al] = await Promise.all([api.project(this.pid).catch(() => null), api.live(this.pid), api.urgentAlerts(this.pid)]);
-      this.snap = { p: p?.project ?? null, sessions: lv.sessions, alerts: al.alerts, alertTotal: al.total };
+      const [p, lv] = await Promise.all([api.project(this.pid).catch(() => null), api.live(this.pid)]);
+      this.snap = { p: p?.project ?? null, sessions: lv.sessions };
     } catch { return; }
     this.draw();
   }
 
-  // draws from what is already here: a tap (dismiss, open a card) answers at once, no fetch
+  // draws from what is already here: a tap (open a card) answers at once, no fetch
   private draw() {
     const d = this.snap;
     if (!d) return;
@@ -197,14 +195,11 @@ export class PhoneProject {
     const p = d.p;
     const name = this.root.querySelector('.ph-name'); if (name && p) name.textContent = p.name;
     const sessions = byState(d.sessions);
-    const alerts = d.alerts.filter(a => !this.gone.has(a.id));
-    const total = d.alertTotal - (d.alerts.length - alerts.length);
     const tasks = this.tasks || [];
     const active = tasks.filter(t => ACTIVE.has(t.state)).sort((a, b) => b.updated - a.updated);
     const done = tasks.filter(t => !ACTIVE.has(t.state) && t.updated > Date.now() - DAY).sort((a, b) => b.updated - a.updated).slice(0, 5);
     morph(this.body,
       p ? this.status(p, sessions) : null,
-      this.alertsSect(alerts, total),
       sect('Open sessions', sessions.length, sessions.length ? h('div', { class: 'ph-list' }, ...sessions.map(s => this.session(s))) : h('p', { class: 'ph-none' }, 'Nothing running right now.')),
       active.length || done.length ? sect('Tasks', active.length, h('div', { class: 'ph-list' }, ...active.map(t => this.task(t)), ...done.map(t => this.task(t)))) : null,
       this.lastDay(),
@@ -213,23 +208,6 @@ export class PhoneProject {
       const card = this.body.querySelector(`[data-key="s:${CSS.escape(this.sid)}"]`);
       if (card) { card.scrollIntoView({ block: 'center' }); this.scrolled = true; }
     }
-  }
-
-  // Recent alerts (the last day, five at most) in full; older ones behind one quiet button, so
-  // a project with only old alerts shows a single line instead of an empty section with buttons.
-  private alertsSect(alerts: Alert[], total: number) {
-    if (!alerts.length) return null;
-    const recent = alerts.filter(a => a.ts > Date.now() - DAY);
-    const shown = this.allAlerts ? alerts : recent.slice(0, 5);
-    const more = total - shown.length;
-    const showAll = () => { this.allAlerts = true; this.draw(); };
-    if (!shown.length) return h('div', { class: 'ph-quiet', 'data-key': 'alerts-old' },
-      h('button', { class: 'ph-link', onclick: showAll }, `${total} older alert${total === 1 ? '' : 's'}`), h('span', {}, 'nothing new today'));
-    return sect('Needs a look', shown.length,
-      h('div', { class: 'ph-list' }, ...shown.map(a => this.alert(a))),
-      h('div', { class: 'ph-btns', 'data-key': 'alert-btns' },
-        more > 0 ? h('button', { class: 'chip ph-all', onclick: showAll }, recent.length > shown.length ? `Show all ${total}` : `${more} older`) : null,
-        shown.length > 1 ? h('button', { class: 'chip ph-all', onclick: () => this.dismiss(shown.map(a => a.id)) }, more > 0 ? 'Dismiss these' : 'Dismiss all') : null));
   }
 
   private status(p: Project, sessions: LiveSession[]) {
@@ -242,22 +220,6 @@ export class PhoneProject {
       // share of the plan's week (view.ts), or dollars on an API key
       (() => { view.load(); const u = view.plan?.projects?.[p.id]; return view.mode() === 'plan' ? (u?.pct ? h('span', {}, '≈', pctOfWeek(u.pct), ' of week') : null) : p.cost14 ? h('span', {}, money(p.cost14), ' / 14 days') : null; })(),
       sync ? h('span', { class: s!.state === 'synced' ? '' : 'bad' }, sync) : null);
-  }
-
-  private alert(a: Alert) {
-    return h('div', { class: 'ph-alert ' + a.kind, 'data-key': 'a:' + a.id },
-      h('div', { class: 'ph-a-text' }, a.text, h('span', { class: 'ph-age' }, ago(a.ts))),
-      h('button', { class: 'ph-x', 'aria-label': 'Dismiss', onclick: () => this.dismiss([a.id]) }, '×'));
-  }
-
-  // gone from the screen at once; the server catches up behind it (undone if it refuses)
-  // (by id: "all" on the server would also take the coaching notes the phone never shows)
-  private async dismiss(ids: number[]) {
-    ids.forEach(id => this.gone.add(id));
-    this.draw();
-    try { const r = await api.dismiss(ids, this.pid); if (!r.ok) throw new Error(); }
-    catch { ids.forEach(id => this.gone.delete(id)); }
-    this.refresh();
   }
 
   private session(s: LiveSession) {
