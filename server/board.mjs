@@ -36,7 +36,7 @@ import crypto from 'node:crypto';
 import { db } from './db.mjs';
 import { SUMMARIZER_CWD, OWN_DIR_RE, CLAUDE_PROJECT_DIRS, DATA_DIR } from './paths.mjs';
 import { listProjects } from './indexer.mjs';
-import { runAgent, provider, codexBlocked, modelChoices, isModelFor, effectiveModel } from './llm.mjs';
+import { runAgent, provider, codexBlocked, modelGroups, isPickable, providerOf, effectiveModel } from './llm.mjs';
 import { projectModel } from './optimize.mjs';
 import { syncSoon } from './gitsync.mjs';
 import { repoOf, makeWorktree, dropWorktree, commitAll, ahead, followBase, mergedAlready, changedFiles, predict, mergeIntoBase, mergeBaseIn, unresolved, finishMerge, abortMerge, revertMerges } from './worktree.mjs';
@@ -105,7 +105,8 @@ export function listBoard({ pid = null, lite = false } = {}) {
     // model: what a task here runs on when no model is picked (the project's latest session's)
     projects: profiles().map(p => ({ id: p.id, name: p.name, root: p.root, tracked: p.tracked, model: effectiveModel(projectModel(p.id)) })),
     // the models a task can be started on (empty choice = the project's own model)
-    models: modelChoices(db.prepare('SELECT model FROM sessions WHERE model IS NOT NULL GROUP BY model ORDER BY MAX(last_ts) DESC LIMIT 20').all().map(r => r.model)),
+    // grouped by maker (groups), one group per installed CLI
+    ...modelGroups(db.prepare('SELECT model FROM sessions WHERE model IS NOT NULL GROUP BY model ORDER BY MAX(last_ts) DESC LIMIT 20').all().map(r => r.model)),
     // how each project with tasks goes live (ship.mjs)
     ships: Object.fromEntries([...new Set(list.map(t => t.pid).filter(Boolean))].map(pid => [pid, shipInfo(pid)])) };
 }
@@ -520,7 +521,7 @@ function run(t, retry = true) {
     }
   }
   if (t.wt) t.wt.merge = { state: 'working' };
-  const prov = provider();
+  const prov = taskProv(t);
   const last = t.runs.length - 1;
   const resume = prov === 'claude' && t.provider === 'claude' && t.sid ? t.sid : null;
   // a run that ended without its report goes on in the same session, on the same step
@@ -541,7 +542,7 @@ function run(t, retry = true) {
   // Agent SDK runs (claudesdk.mjs): done = the JSON report is in; costBase = the session's
   // running total so far (its first result carries the earlier turns too)
   const costBase = resume ? (t.sdkTotal?.sid === resume ? t.sdkTotal.v : t.cost) : 0;
-  runAgent({ want: taskModel(t), tools: 'task', perm: t.mode, allow: t.allow, resume, persist: true, dirs, name: 'Task: ' + t.text.replace(/\s+/g, ' ').slice(0, 50),
+  runAgent({ want: taskModel(t), prov, tools: 'task', perm: t.mode, allow: t.allow, resume, persist: true, dirs, name: 'Task: ' + t.text.replace(/\s+/g, ' ').slice(0, 50),
     budgetUsd: RUN_USD, cwd: t.wt ? t.wt.cwd : t.root, prompt, timeoutMs: RUN_MS, onSpawn: p => procs.set(t.id, p),
     isDone: text => !!report(text).j, onEvent: ev => onActivity(t, ev), costBase })
     .then(({ text, cost, sid, denials, total }) => {
@@ -737,9 +738,9 @@ ${m.files.map(f => '- ' + f).join('\n')}
 
 Resolve every conflict so the result keeps both sides' intent: your task's change and the other change. Check that it still works (a build or a quick test if the project has one). Do not commit and do not abort the merge.
 End with this JSON report as the very last thing: {"status": "done" | "failed", "summary": "what you kept from each side, 2 sentences at most"}`;
-  const resume = provider() === 'claude' && t.provider === 'claude' && t.sid ? t.sid : null;
+  const prov = taskProv(t), resume = prov === 'claude' && t.provider === 'claude' && t.sid ? t.sid : null;
   try {
-    const { text, cost, sid, total } = await runAgent({ want: taskModel(t), tools: 'task', perm: t.mode, allow: t.allow, resume, persist: true, name: 'Merge: ' + taskTitle(t).slice(0, 50),
+    const { text, cost, sid, total } = await runAgent({ want: taskModel(t), prov, tools: 'task', perm: t.mode, allow: t.allow, resume, persist: true, name: 'Merge: ' + taskTitle(t).slice(0, 50),
       budgetUsd: RUN_USD, cwd: w.cwd, prompt, timeoutMs: 30 * 60e3, onSpawn: p => procs.set(t.id, p),
       isDone: text => !!report(text).j, costBase: resume ? (t.sdkTotal?.sid === resume ? t.sdkTotal.v : t.cost) : 0 });
     t.cost += cost || 0; t.sid = sid || t.sid;
@@ -988,14 +989,16 @@ function blank() {
     cost: 0, asks: [], allow: [], summary: null, error: null, group: null, after: null, noSplit: false, steps: [], pause: false, fan: null, model: null, answer: null, across: false };
 }
 // the model picked for the task, else the one the project's sessions use now
-const taskModel = t => t.model && isModelFor(t.model) ? t.model : projectModel(t.pid);
+const taskModel = t => t.model && isPickable(t.model) ? t.model : projectModel(t.pid);
+// the CLI it runs on: the picked model's maker (Anthropic → Claude Code, OpenAI → Codex), else the default
+const taskProv = t => t.model && isPickable(t.model) ? providerOf(t.model) : provider();
 
 export function create({ text, pid, mode, autoRun, pause, model }) {
   text = String(text || '').trim();
   if (!text) return { error: 'write a task first' };
   if (text.length > 8000) return { error: 'task is too long (8000 characters at most)' };
   // tasks bypass permissions unless the user picks "ask me"
-  const t = { ...blank(), text, mode: mode === 'ask' ? 'ask' : 'full', autoRun: !!autoRun, pause: !!pause, model: isModelFor(model) ? model : null };
+  const t = { ...blank(), text, mode: mode === 'ask' ? 'ask' : 'full', autoRun: !!autoRun, pause: !!pause, model: isPickable(model) ? model : null };
   tasks.set(t.id, t);
   const p = pid && pid !== '*' && profiles().find(x => x.id === pid);
   if (pid && pid !== '*' && !p) { tasks.delete(t.id); return { error: 'unknown project' }; }
