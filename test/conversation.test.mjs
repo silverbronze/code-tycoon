@@ -35,6 +35,12 @@ test('a transcript reads as prompts, replies, tool calls with results, and notes
   assert.match(m[5].text, /Interrupted/);
 });
 
+test('a reply followed by more work in the same turn is marked mid, the turn\'s last reply is not', () => {
+  const m = parseConversation(lines);
+  assert.equal(m[1].mid, true);        // "Looking at it." then an Edit
+  assert.equal(m[4].mid, undefined);   // the last words before the next prompt
+});
+
 test('a tool call that has not answered yet has no output', () => {
   const m = parseConversation(lines.slice(0, 6));
   assert.equal(m.at(-1).k, 'tool');

@@ -10,6 +10,17 @@ import { isCodexFile } from './codex.mjs';
 import { isGeminiFile } from './gemini.mjs';
 
 const CLIP = 4000;
+// a fresh session started from the session page (handoff.mjs) opens with this line
+export const MARK = '[Handoff from session ';
+
+// the marked prompt, back into its parts (conversation.mjs)
+export function parseHandoff(text) {
+  if (!String(text).startsWith(MARK)) return null;
+  const head = /^\[Handoff from session ([^:\]]+): "([^"\n]*)"\]/.exec(text);
+  const brief = /<brief>\n?([\s\S]*?)\n?<\/brief>/.exec(text)?.[1] || '';
+  const i = text.indexOf('[New request]\n');
+  return { from: head?.[1] || null, title: head?.[2] || '', brief, text: i >= 0 ? text.slice(i + 14).trim() : '' };
+}
 function clip(s, n = CLIP) {
   s = String(s ?? '').replace(/\x1b\[[0-9;]*m/g, '').replace(/\r\n/g, '\n').replace(/^\n+|\s+$/g, '');
   return redact(s.length > n ? s.slice(0, n) + `\n… ${s.length - n} more characters` : s);
@@ -83,6 +94,8 @@ export function parseConversation(lines, cwd = null) {
       lastMsg = null;
       if (/^This session is being continued from a previous conversation/.test(text)) { out.push({ k: 'note', ts, text: 'Continued from an earlier conversation (summary sent to Claude)' }); continue; }
       if (/^\[Request interrupted by user/.test(text)) { out.push({ k: 'note', ts, text: 'Interrupted by you' }); continue; }
+      const ho = parseHandoff(text);
+      if (ho) { out.push({ k: 'handoff', ts, ...ho }); continue; }
       out.push({ k: 'user', ts, text });
       continue;
     }
@@ -106,7 +119,15 @@ export function parseConversation(lines, cwd = null) {
       }
     }
   }
-  for (const m of out) delete m.mid;
+  // a reply with more tool calls after it in the same turn is a mid-task message, not the answer
+  let work = false;
+  for (let i = out.length - 1; i >= 0; i--) {
+    const m = out[i];
+    delete m.mid;
+    if (m.k === 'user' || m.k === 'handoff' || m.k === 'note') work = false;
+    else if (m.k === 'tool') work = true;
+    else if (m.k === 'text' && work) m.mid = true;
+  }
   return out;
 }
 

@@ -40,6 +40,7 @@ import { onSync, syncStatus, setSync, syncSoon, syncProject, rebaseNow } from '.
 import { startAccountWatch } from './accounts.mjs';
 import { history, exportHistory } from './history.mjs';
 import { conversation, conversationVersion } from './conversation.mjs';
+import { preview as previewHandoff, warm as warmHandoff, send as sendNext, pendingConversation } from './handoff.mjs';
 
 // Shared secret the hook sends, so no web page can post fake activity to /hook.
 const TOKEN_FILE = path.join(DATA_DIR, 'token');
@@ -491,9 +492,23 @@ const server = http.createServer(async (req, res) => {
         const ver = u.searchParams.get('ver');
         if (ver && ver === conversationVersion(sid)) return send(res, 200, { same: true }, req);
         const c = conversation(sid, { limit: Math.min(5000, Math.max(50, Number(u.searchParams.get('limit')) || 400)) });
-        if (!c) return send(res, 404, { error: 'not found' }, req);
+        if (!c) { const p = pendingConversation(sid); return p ? send(res, 200, p, req) : send(res, 404, { error: 'not found' }, req); }
         c.state = openSessions(c.session.pid).find(x => x.id === sid)?.state || null;
         return send(res, 200, c, req);
+      }
+      // the next prompt from a session's page (handoff.mjs): GET = what Auto would do (?warm=1 starts
+      // the brief), POST { prompt, mode: auto | continue | fresh } = send it
+      if (parts[1] === 'session' && parts[2] && parts[3] === 'next') {
+        const sid = decodeURIComponent(parts[2]);
+        if (req.method === 'GET') {
+          const prompt = u.searchParams.get('prompt') || '';
+          return send(res, 200, u.searchParams.get('warm') ? warmHandoff(sid, prompt) : previewHandoff(sid, prompt), req);
+        }
+        if (req.method === 'POST') {
+          const b = JSON.parse(await readBody(req) || '{}');
+          const r = await sendNext(sid, b);
+          return send(res, r.error ? 400 : 200, r, req);
+        }
       }
       // how sessions use context and cache, machine-wide or for one project (?pid=)
       if (parts[1] === 'coach') {

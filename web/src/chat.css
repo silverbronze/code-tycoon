@@ -44,7 +44,12 @@
 .ch-pre.diff .del { background: #fbe6e6; display: block; }
 
 /* a tool call: one line, unfolds to IN / OUT */
-.ch-tool { font-size: 13px; }
+/* the work (tool calls) reads as grey italic; Claude's words stay plain black */
+.ch-tool { font-size: 13px; font-style: italic; color: var(--muted); }
+.ch-tool .ch-tline { color: inherit; font-style: inherit; }
+.ch-tool .ch-tline b { font-weight: 500; }
+.ch-tool .ch-tbody { font-style: normal; color: var(--text); }
+.ch-text { color: var(--text); font-style: normal; }
 .ch-tline { display: flex; align-items: baseline; gap: 8px; width: 100%; min-width: 0; padding: 3px 4px; border: 0; background: none; text-align: left; border-radius: 6px; cursor: pointer; }
 .ch-tline:disabled { cursor: default; color: inherit; }
 .ch-tline:not(:disabled):hover { background: rgba(0, 0, 0, 0.05); }
@@ -65,8 +70,37 @@
 .ch-tool.err .ch-io:last-child .ch-pre { border-color: var(--red); }
 .ch-working { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; padding: 4px; }
 
+/* a fresh session's first prompt: the handoff brief it got, folded */
+.ch-hline { display: block; border: 0; background: none; padding: 2px 2px 4px; color: var(--muted); font-size: 12px; text-align: left; cursor: pointer; }
+.ch-hline a { color: var(--text); }
+.ch-brief { border-left: 3px solid var(--line-2); padding: 4px 0 4px 12px; margin: 0 0 8px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.ch-brief h3, .ch-brief h4 { margin: 8px 0 4px; font-size: 13px; color: var(--text); }
+.ch-brief p, .ch-brief ul, .ch-brief ol { margin: 0 0 6px; }
+.ch-brief ul, .ch-brief ol { padding-left: 20px; }
+
+/* the next prompt, docked under the conversation */
+.ch-compose { flex: none; border-top: 1px solid var(--line); background: var(--panel-solid); }
+.ch-ccol { max-width: 860px; margin: 0 auto; padding: 10px 20px 12px; }
+.ch-cbox { display: flex; align-items: flex-end; gap: 8px; border: 1px solid var(--line-2); border-radius: 10px; padding: 6px 6px 6px 12px; background: var(--bg); }
+.ch-cbox:focus-within { border-color: var(--text); }
+.ch-input { flex: 1 1 auto; min-width: 0; border: 0; outline: 0; resize: none; background: none; font: inherit; line-height: 1.5; padding: 4px 0; max-height: 220px; color: var(--text); }
+.ch-send { flex: none; border: 1px solid var(--text); background: var(--text); color: var(--bg); border-radius: 8px; padding: 6px 14px; font-family: inherit; font-weight: 600; font-size: 13px; cursor: pointer; }
+.ch-send:disabled { background: none; color: var(--dim); border-color: var(--line-2); cursor: default; }
+.ch-cmeta { display: flex; align-items: center; gap: 10px; margin-top: 6px; min-width: 0; }
+.ch-modes { display: flex; flex: none; border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; }
+.ch-mode { border: 0; background: none; padding: 3px 10px; font-family: inherit; font-size: 12px; color: var(--muted); cursor: pointer; }
+.ch-mode + .ch-mode { border-left: 1px solid var(--line-2); }
+.ch-mode.on { background: var(--text); color: var(--bg); }
+.ch-mode:disabled { color: var(--dim); cursor: default; }
+.ch-hint { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ch-hint.warn { color: var(--red); }
+
 @media (max-width: 640px) {
   .ch-col { padding: 12px 12px 40px; }
   .ch-head { padding: 8px 10px; gap: 6px; }
   .ch-head a.chip:last-child { display: none; }
+  .ch-ccol { padding: 8px 10px 10px; }
+  .ch-input { font-size: 16px; } /* iOS zooms into smaller fields */
+  .ch-cmeta { flex-wrap: wrap; }
+  .ch-hint { white-space: normal; flex-basis: 100%; padding-right: 130px; } /* the floating mic sits bottom right */
 }

@@ -330,9 +330,15 @@ export type PermRequest = {
 // One session as a conversation (server/conversation.mjs)
 export type ConvMsg =
   | { k: 'user'; ts: number | null; text: string; queued?: boolean }
-  | { k: 'text'; ts: number | null; text: string }
+  | { k: 'text'; ts: number | null; text: string; mid?: boolean }
   | { k: 'note'; ts: number | null; text: string }
+  // a fresh session started from another one's page: the brief it got, folded, and the prompt
+  | { k: 'handoff'; ts: number | null; from: string | null; title: string; brief: string; text: string }
   | { k: 'tool'; ts: number | null; id: string | null; name: string; title: string; input: string; lang?: 'diff' | 'code' | 'shell'; out: string | null; err: boolean };
+// the next prompt from a session's page (server/handoff.mjs)
+export type NextMode = 'auto' | 'continue' | 'fresh';
+export type NextPreview = { mode: 'continue' | 'fresh'; why: string; sure: boolean; ctx: number; canResume: boolean;
+  run: { mode: string; state: 'running' | 'done' | 'failed'; newSid: string | null; prompt: string; at: number; error: string | null } | null; error?: string };
 export type Conversation = {
   session: { id: string; pid: string; project: string | null; title: string | null; cwd: string | null; branch: string | null; model: string | null;
     entrypoint: string | null; first: number | null; last: number | null; source: 'transcript' | 'index' };
@@ -340,6 +346,12 @@ export type Conversation = {
 };
 
 export const api = {
+  nextPreview: (sid: string, prompt: string, warm = false) => get<NextPreview>(`/api/session/${enc(sid)}/next?prompt=${enc(prompt.slice(0, 2000))}${warm ? '&warm=1' : ''}`),
+  sendNext: async (sid: string, prompt: string, mode: NextMode) => {
+    const r = await post(`/api/session/${enc(sid)}/next`, { prompt, mode }), d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || String(r.status));
+    return d as { ok: true; mode: 'continue' | 'fresh'; why: string; sid: string | null };
+  },
   conversation: (sid: string, limit = 400, ver = '') => get<Conversation | { same: true }>(`/api/session/${enc(sid)}/conversation?limit=${limit}${ver ? '&ver=' + enc(ver) : ''}`),
   projects: (all = false, lite = false) => get<{ projects: Project[]; sessions: OpenSession[]; summarizer: { enabled: boolean; running: boolean; total: number; done: number }; plan?: PlanUsage | null }>(`/api/projects${all ? '?all=1' : lite ? '?lite=1' : ''}`),
   // one project's card (phone project page)

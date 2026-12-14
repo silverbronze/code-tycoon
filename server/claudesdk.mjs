@@ -111,6 +111,8 @@ export async function runClaudeSdk(o, model) {
       ...(!full && o.allow?.length ? { allowedTools: o.allow } : {}),
       ...(o.dirs?.length ? { additionalDirectories: o.dirs } : {}),
       ...(o.resume ? { resume: o.resume } : o.name ? { title: o.name } : {}),
+      // a fresh session whose id the caller picked (handoff.mjs opens it before the run ends)
+      ...(!o.resume && o.sessionId ? { extraArgs: { 'session-id': o.sessionId } } : {}),
       ...(o.budgetUsd ? { maxBudgetUsd: Number(o.budgetUsd) } : {}),
       env: { ...process.env, CODETYCOON_INTERNAL: '', VISUALIZER_INTERNAL: '', ...o.env },
       canUseTool: ask,

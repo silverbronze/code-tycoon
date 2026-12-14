@@ -2,9 +2,11 @@
 // the terminal): your prompts in boxes, Claude's replies as Markdown, and each tool call as one
 // line ("● Bash  npm test") that unfolds into what went in and what came back.
 // No three.js here: the phone uses this page too.
+// Below the conversation, a box for the next prompt (Composer): continue this session, or start a
+// fresh one with a handoff brief (server/handoff.mjs); Auto picks, and says why before you send.
 import './chat.css';
-import { api, type Conversation, type ConvMsg } from './api';
-import { h, morph, every, ago, shortTime } from './util';
+import { api, type Conversation, type ConvMsg, type NextMode, type NextPreview } from './api';
+import { h, morph, every, ago, shortTime, autoGrow } from './util';
 
 type Child = Node | string | null | false;
 
@@ -19,10 +21,12 @@ export class ChatView {
   private stop: () => void;
   private busy = false;
   private disposed = false;
+  private composer: Composer;
 
   constructor(parent: HTMLElement, public pid: string, public sid: string) {
     this.scroller = h('div', { class: 'ch-scroll' }, h('div', { class: 'ch-col' }, this.list));
-    this.root = h('div', { class: 'chat', role: 'main' }, this.head, this.scroller);
+    this.composer = new Composer(this);
+    this.root = h('div', { class: 'chat', role: 'main' }, this.head, this.scroller, this.composer.el);
     parent.appendChild(this.root);
     morph(this.list, h('div', { class: 'ch-empty' }, 'Loading the conversation…'));
     this.load(true);
@@ -31,11 +35,12 @@ export class ChatView {
 
   focusWhenReady(sid: string) {
     if (sid === this.sid) return;
-    this.sid = sid; this.data = null; this.limit = 400; this.openTools.clear();
+    this.sid = sid; this.data = null; this.limit = 400; this.openTools.clear(); this.composer.reset();
     this.load(true);
   }
 
-  dispose() { this.disposed = true; this.stop(); this.root.remove(); }
+  dispose() { this.disposed = true; this.stop(); this.composer.dispose(); this.root.remove(); }
+  get state() { return this.data?.state || null; }
 
   private async load(first: boolean) {
     if (this.busy || this.disposed) return;
@@ -48,6 +53,7 @@ export class ChatView {
       const atEnd = first || this.scroller.scrollHeight - this.scroller.scrollTop - this.scroller.clientHeight < 80;
       this.data = r;
       this.render();
+      this.composer.sync();
       if (atEnd) this.scroller.scrollTop = this.scroller.scrollHeight;
     } catch (e: any) {
       if (!this.data) morph(this.list, h('div', { class: 'ch-empty' }, e.status === 404 ? 'This session is not in Code Tycoon’s index.' : 'Could not load the conversation: ' + e.message));
@@ -80,7 +86,16 @@ export class ChatView {
       h('div', { class: 'ch-bubble' }, ...md(m.text)),
       m.ts ? h('div', { class: 'ch-time' }, (m.queued ? 'queued · ' : '') + shortTime(m.ts)) : null);
     if (m.k === 'note') return h('div', { class: 'ch-note', 'data-key': key }, m.text);
-    if (m.k === 'text') return h('div', { class: 'ch-text', 'data-key': key }, ...md(m.text));
+    if (m.k === 'handoff') {
+      const open = this.openTools.has(key);
+      return h('div', { class: 'ch-user ch-handoff', 'data-key': key },
+        h('button', { class: 'ch-hline', 'aria-expanded': String(open), onclick: () => { if (open) this.openTools.delete(key); else this.openTools.add(key); this.render(); } },
+          open ? '▾ ' : '▸ ', 'Fresh session with a handoff brief from ', m.from ? h('a', { href: '#/p/' + encodeURIComponent(this.pid) + '/chat/' + encodeURIComponent(m.from), onclick: (e: Event) => e.stopPropagation() }, '“' + (m.title || 'the earlier session') + '”') : '“' + (m.title || 'an earlier session') + '”'),
+        open ? h('div', { class: 'ch-brief' }, ...md(m.brief || '(the brief is still being written)')) : null,
+        h('div', { class: 'ch-bubble' }, ...md(m.text)),
+        m.ts ? h('div', { class: 'ch-time' }, shortTime(m.ts)) : null);
+    }
+    if (m.k === 'text') return h('div', { class: 'ch-text' + (m.mid ? ' mid' : ' final'), 'data-key': key }, ...md(m.text));
     const open = this.openTools.has(key);
     const pending = m.out == null && !!m.id;
     const toggle = () => { if (this.openTools.has(key)) this.openTools.delete(key); else this.openTools.add(key); this.render(); };
@@ -95,6 +110,118 @@ export class ChatView {
       open ? h('div', { class: 'ch-tbody' },
         m.input ? h('div', { class: 'ch-io' }, h('span', { class: 'ch-lbl' }, 'IN'), code(m.input, m.lang)) : null,
         m.out ? h('div', { class: 'ch-io' }, h('span', { class: 'ch-lbl' }, 'OUT'), code(m.out)) : null) : null);
+  }
+}
+
+// The box for the next prompt. Built once (never morphed), so typed text survives the 3 s refresh.
+const MODE_KEY = 'vz-next-mode';
+const MODES: [NextMode, string, string][] = [
+  ['auto', 'Auto', 'Code Tycoon picks: continue when your prompt needs this conversation, fresh with a brief otherwise'],
+  ['continue', 'Continue', 'One more turn of this same session: keeps every detail, re-reads the whole context'],
+  ['fresh', 'Fresh + brief', 'A new session that gets a brief of this one and can search its transcript: small, sharp context'],
+];
+const label = (m: 'continue' | 'fresh') => m === 'continue' ? 'Continue' : 'Fresh + brief';
+
+class Composer {
+  el: HTMLElement;
+  private ta: HTMLTextAreaElement;
+  private sendBtn: HTMLButtonElement;
+  private modes: HTMLElement;
+  private hint: HTMLElement;
+  private mode: NextMode = (localStorage.getItem(MODE_KEY) as NextMode) || 'auto';
+  private pv: NextPreview | null = null;
+  private status = '';
+  private sending = false;
+  private tPreview = 0;
+  private tWarm = 0;
+  private warmed = '';
+  private seq = 0;
+
+  constructor(private view: ChatView) {
+    this.ta = h('textarea', { class: 'ch-input', rows: 1, placeholder: 'Next prompt…  (Enter sends, Shift+Enter for a new line)' }) as HTMLTextAreaElement;
+    this.sendBtn = h('button', { class: 'ch-send', onclick: () => this.send(), title: 'Send' }, 'Send') as HTMLButtonElement;
+    this.modes = h('div', { class: 'ch-modes', role: 'radiogroup', 'aria-label': 'How to send it' });
+    this.hint = h('div', { class: 'ch-hint' });
+    this.el = h('div', { class: 'ch-compose' }, h('div', { class: 'ch-ccol' },
+      h('div', { class: 'ch-cbox' }, this.ta, this.sendBtn),
+      h('div', { class: 'ch-cmeta' }, this.modes, this.hint)));
+    autoGrow(this.ta);
+    this.ta.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); this.send(); }
+    });
+    this.ta.addEventListener('input', () => this.typed());
+    this.draw();
+    this.preview();
+  }
+
+  reset() { this.ta.value = ''; this.pv = null; this.status = ''; this.warmed = ''; this.draw(); this.preview(); }
+  dispose() { clearTimeout(this.tPreview); clearTimeout(this.tWarm); }
+  // the conversation reloaded: the session may have started or stopped working
+  sync() { this.draw(); }
+
+  private typed() {
+    this.status = '';
+    clearTimeout(this.tPreview); clearTimeout(this.tWarm);
+    this.tPreview = window.setTimeout(() => this.preview(), 500);
+    // fresh looks likely: have the brief written while the user is still typing
+    const v = this.ta.value.trim();
+    if (this.mode !== 'continue' && v.length >= 12) this.tWarm = window.setTimeout(() => { if (this.warmed !== this.view.sid) { this.warmed = this.view.sid; this.preview(true); } }, 1500);
+    this.draw();
+  }
+
+  private async preview(warm = false) {
+    const n = ++this.seq, sid = this.view.sid;
+    try {
+      const p = await api.nextPreview(sid, this.ta.value, warm);
+      if (n === this.seq && sid === this.view.sid) { this.pv = p.error ? null : p; this.draw(); }
+    } catch { /* a session that isn't indexed yet: no hint */ }
+  }
+
+  private setMode(m: NextMode) { this.mode = m; localStorage.setItem(MODE_KEY, m); this.draw(); }
+
+  // what pressing Send would do now
+  private resolved(): 'continue' | 'fresh' | null {
+    if (this.mode !== 'auto') return this.mode;
+    return this.pv ? this.pv.mode : null;
+  }
+
+  private draw() {
+    const pv = this.pv, r = this.resolved(), working = this.view.state === 'working' || this.view.state === 'needs-you';
+    const running = pv?.run?.state === 'running' && pv.run.mode === 'continue';
+    const noResume = pv && !pv.canResume;
+    morph(this.modes, ...MODES.map(([m, l, t]) => h('button', {
+      class: 'ch-mode' + (this.mode === m ? ' on' : ''), role: 'radio', 'aria-checked': String(this.mode === m), title: t,
+      disabled: m === 'continue' && !!noResume, onclick: () => this.setMode(m),
+    }, l)));
+    const blockContinue = r === 'continue' && (working || running);
+    let hint: string;
+    if (this.status) hint = this.status;
+    else if (noResume && this.mode === 'continue') hint = 'This session can’t be resumed from here: send it as a fresh session.';
+    else if (blockContinue) hint = 'The session is busy right now: wait for it, or send this as Fresh + brief.';
+    else if (this.mode === 'auto') hint = pv ? `Auto → ${label(pv.mode)}: ${pv.why}${pv.sure || !this.ta.value.trim() ? '' : ' (a quick model check decides when you send)'}` : 'Auto picks Continue or Fresh + brief when you send.';
+    else if (this.mode === 'fresh') hint = 'A new session gets a brief of this one and the path of its transcript.';
+    else hint = 'One more turn of this session' + (pv?.ctx ? `, with ${Math.round(pv.ctx / 1000)}k tokens of context.` : '.');
+    this.hint.textContent = hint;
+    this.hint.classList.toggle('warn', !!(blockContinue || (noResume && this.mode === 'continue')));
+    this.sendBtn.disabled = this.sending || !this.ta.value.trim() || blockContinue || !!(noResume && this.mode === 'continue');
+    this.sendBtn.textContent = this.sending ? 'Sending…' : r ? (r === 'continue' ? 'Continue' : 'Start fresh') : 'Send';
+  }
+
+  private async send() {
+    const prompt = this.ta.value.trim();
+    if (!prompt || this.sending || this.sendBtn.disabled) return;
+    this.sending = true; this.status = this.mode === 'continue' ? '' : 'Writing the handoff brief and starting the new session…'; this.draw();
+    try {
+      const r = await api.sendNext(this.view.sid, prompt, this.mode);
+      this.ta.value = ''; this.ta.dispatchEvent(new Event('input'));
+      if (r.mode === 'fresh' && r.sid) { location.hash = '#/p/' + encodeURIComponent(this.view.pid) + '/chat/' + encodeURIComponent(r.sid); return; }
+      this.status = r.mode === 'continue' ? `Sent to this session (${r.why}).` : 'Started a fresh session with a brief: it shows in the project when it has run.';
+    } catch (e: any) {
+      this.status = 'Not sent: ' + e.message;
+    } finally {
+      this.sending = false; this.draw();
+      this.preview();
+    }
   }
 }
 

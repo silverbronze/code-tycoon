@@ -155,12 +155,12 @@ export function runAgent(o) {
 // tools 'task' (the task board): every tool and the user's MCP servers, edits accepted; commands
 // need a rule in `allow` (or the user's settings) unless perm is 'full'. Blocked calls come back
 // as `denials`. `resume` continues an earlier session by id.
-function runClaude({ want, tools = 'none', cwd, prompt, budgetUsd, timeoutMs = 120e3, persist = false, name, onSpawn, env, perm = 'ask', allow = [], resume = null, dirs = [] }) {
+function runClaude({ want, tools = 'none', cwd, prompt, budgetUsd, timeoutMs = 120e3, persist = false, name, onSpawn, env, perm = 'ask', allow = [], resume = null, dirs = [], sessionId = null }) {
   const model = modelFor(want, 'claude');
   const task = tools === 'task';
   // dirs: more folders the session may read and edit (variadic, so a flag must follow)
   const args = ['-p', ...(dirs.length ? ['--add-dir', ...dirs] : []), '--output-format', 'json', ...(model ? ['--model', model] : []), ...(task ? [] : ['--strict-mcp-config']),
-    ...(resume ? ['--resume', resume] : []),
+    ...(resume ? ['--resume', resume] : sessionId ? ['--session-id', sessionId] : []),
     ...(persist ? (name && !resume ? ['-n', name] : []) : ['--no-session-persistence', '--setting-sources', 'project']),
     ...(task ? (perm === 'full' ? ['--dangerously-skip-permissions'] : ['--permission-mode', 'acceptEdits'])
       : tools === 'edit' ? ['--permission-mode', 'acceptEdits', '--tools', 'Read,Edit,Write,Glob,Grep'] : ['--tools', tools === 'read' ? 'Read,Glob,Grep' : '']),
