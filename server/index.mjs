@@ -28,7 +28,7 @@ import { onDomain, domainView, domainModel, build as buildDomain, stop as stopDo
 import { autostartSupported, autostartInstalled, setAutostart } from './autostart.mjs';
 import { onReplies, listReplies, okAll as okAllReplies, repliesAction, replyContext } from './replies.mjs';
 import { onPerms, listPerms, onPermissionRequest, answerPerm, dropFor, dropRequest } from './perms.mjs';
-import { onBoard, listBoard, create as createTask, boardAction, taskOutput, taskContext, getShip, putShip, detectShip } from './board.mjs';
+import { onBoard, listBoard, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
 import { suggestNext } from './suggest.mjs';
 import { shotFile, headSha, SELF_ROOT } from './ship.mjs';
 import { voiceStatus, voiceCommand } from './voice.mjs';
@@ -551,8 +551,10 @@ const server = http.createServer(async (req, res) => {
         return send(res, r.error ? 409 : 200, r, req);
       }
       // a suggested next follow-up (suggest.mjs): GET /api/suggest/reply/<sid> | /api/suggest/task/<id>
+      // | /api/suggest/ask/<task id>/<ask id> (your answer to a question a task asked you)
       if (parts[1] === 'suggest' && req.method === 'GET') {
-        const ctx = parts[2] === 'reply' ? replyContext(parts[3] || '') : parts[2] === 'task' ? taskContext(parts[3] || '') : null;
+        const ctx = parts[2] === 'reply' ? replyContext(parts[3] || '') : parts[2] === 'task' ? taskContext(parts[3] || '')
+          : parts[2] === 'ask' ? askContext(parts[3] || '', parts[4] || '') : null;
         if (!ctx) return send(res, 404, { error: 'nothing to suggest for' }, req);
         const r = await suggestNext(ctx);
         return send(res, r.error ? 502 : 200, r, req);
