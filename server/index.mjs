@@ -33,6 +33,7 @@ import { onBoard, listBoard, create as createTask, boardAction, taskOutput, task
 import { suggestNext } from './suggest.mjs';
 import { shotFile, headSha, SELF_ROOT } from './ship.mjs';
 import { voiceStatus, voiceCommand } from './voice.mjs';
+import { saveAttachment, ATTACH_MAX } from './attach.mjs';
 import { accountLimits, accountLimitsNow } from './limits.mjs';
 import { startTunnel, tunnelStatus, reloadTunnel } from './tunnel.mjs';
 import { startUpdates, updateStatus } from './update.mjs';
@@ -604,6 +605,14 @@ const server = http.createServer(async (req, res) => {
           return send(res, 200, await voiceCommand({ audio: json ? null : await readBytes(req), type: ct, text: json ? String(body.text || '') : null, lang: q.get('lang') || 'auto',
             page: { pid: q.get('pid') || null, layer: q.get('layer') || null }, prefs: { mode: q.get('mode') === 'ask' ? 'ask' : 'full', autoRun: q.get('auto') !== '0', pause: q.get('pause') === '1', model: q.get('model') || null } }), req);
         } catch (e) { return send(res, 502, { error: e.message }, req); }
+      }
+      // attachments (attach.mjs): the raw file as the body, its name in ?name=; answers the saved path
+      if (parts[1] === 'attach' && req.method === 'POST') {
+        if (Number(req.headers['content-length']) > ATTACH_MAX) return send(res, 413, { error: 'file too large (25 MB at most)' }, req);
+        try {
+          const bytes = await readBytes(req, ATTACH_MAX);
+          return send(res, 200, saveAttachment({ name: u.searchParams.get('name') || '', type: String(req.headers['content-type'] || '').split(';')[0], bytes }), req);
+        } catch (e) { return send(res, 400, { error: e.message === 'recording too long' ? 'file too large (25 MB at most)' : e.message }, req); }
       }
       if (parts[1] === 'alerts') {
         if (req.method === 'POST' && parts[2] === 'dismiss') {
