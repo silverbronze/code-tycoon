@@ -8,7 +8,7 @@ import { cost as spend, view } from './view';
 import { notify } from './notify';
 import { thinking } from './thinking';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
-import { foldReply, plainPreview } from './phonelist';
+import { foldReply, plainPreview, phoneReply } from './phonelist';
 import { withoutSessions } from './sessiontasks';
 import './board.css';
 
@@ -98,7 +98,7 @@ export class BoardPanel {
         opts.phone ? null : h('span', { class: 'bd-hint' }, 'Ctrl+Enter'), this.addBtn),
       this.addWait, this.addErr);
     this.el = opts.phone
-      ? h('section', { class: 'board phone-board' }, this.todoEl, h('h2', { class: 'ov-h' }, 'New task'), compose, this.listEl)
+      ? h('section', { class: 'board phone-board' }, compose, this.todoEl, this.listEl)
       : h('section', { class: 'board' }, h('h2', { class: 'ov-h' }, 'Tasks, all projects'), compose, this.todoEl, this.listEl);
     // touch: the held redraw runs once focus leaves the boxes; a tap on a button (Send, OK)
     // first closes the keyboard, so what the tap changed shows at once
@@ -243,7 +243,16 @@ export class BoardPanel {
 
   // sessions this panel shows as a reply card: the phone's session list leaves them out (a
   // running task goes the other way: listed as its session, left out here via showSessions)
-  sids() { return new Set<string>(this.repliesList.map(r => r.sid)); }
+  sids() { return new Set<string>(this.shownReplies().map(r => r.sid)); }
+  // phone: only the replies that ask for a decision; "X is done" stays on the desktop
+  private shownReplies() {
+    if (!this.opts.phone) return this.repliesList;
+    return this.repliesList.filter(r => {
+      const key = 'reply:' + r.sid, running = r.follow?.state === 'running';
+      return phoneReply({ text: r.text, asks: running ? 0 : r.follow?.asks?.length || 0, running, failed: !!r.follow?.error,
+        draft: !!this.drafts.get(key)?.trim(), error: this.errors.has(key) });
+    });
+  }
 
   // The empty model choice names the model the task will run on: the picked project's latest
   // session's model, or (project still to be found) the one most tracked projects use.
@@ -286,20 +295,20 @@ export class BoardPanel {
       }
       // finished, but its work never reached the main folder: that needs the user, it is not done
       if (stuck(t)) items.push(this.mergeItem(t));
-      else if (t.state === 'done' && t.seen === false && !shipPending(t)) finished.push(this.doneItem(t));
+      else if (t.state === 'done' && t.seen === false && !shipPending(t) && !this.opts.phone) finished.push(this.doneItem(t));
     }
     // projects whose finished tasks wait for the user to confirm, once, how the project goes live
     const waiting = new Map<string, BoardTask[]>();
     for (const t of sorted) if (t.pid && t.state === 'done' && t.ship?.state === 'unconfirmed') waiting.set(t.pid, [...(waiting.get(t.pid) || []), t]);
     for (const [pid, ts] of waiting) items.unshift(this.recipeItem(pid, ts));
     // the last reply of each prompt you asked in a session of your own, newest first
-    const reps = this.repliesList.map(r => this.replyItem(r));
+    const reps = this.shownReplies().map(r => this.replyItem(r));
     // requests Claude is waiting on right now come first: the session is paused until answered
     items.unshift(...this.permsList.filter(p => p.until > Date.now()).map(p => this.permItem(p)));
     const fl = this.flash && this.flash.until > Date.now() ? h('div', { class: 'bd-flash', 'data-key': 'flash' }, this.flash.text) : null;
     if (!items.length && !finished.length && !reps.length) return fl ? [fl] : [];
     const n = items.length + reps.length;
-    return [h('div', { class: 'bd-todo-h' }, h('b', {}, 'Your to-do'), n ? h('span', {}, n) : null,
+    return [h('div', { class: 'bd-todo-h' }, h('b', {}, this.opts.phone ? 'Needs you' : 'Your to-do'), n ? h('span', {}, n) : null,
       h('em', {}, items.length ? 'What the sessions can’t do without you. Answering a task’s last question sends the answers back and the session carries on.'
         : reps.length ? 'What your sessions said when they finished. OK, merge their work, or send a follow-up to the same session.' : 'Finished tasks, in one line each.'),
       reps.length > 1 ? h('button', { class: 'chip ghost', 'data-key': 'okall', title: 'Mark every reply as seen', onclick: () => this.replyOkAll() }, 'OK all') : null),
@@ -333,7 +342,8 @@ export class BoardPanel {
         h('button', { class: 'bd-fold', 'aria-expanded': 'false', title: 'Show the whole reply, Commit and a follow-up', onclick: () => { this.unfolded.add(key); this.render(); } },
           h('span', { class: 'bd-ihead' }, h('span', { class: 'bd-proj' }, r.project), h('span', { class: 'bd-part' }, ago(r.at))),
           h('span', { class: 'bd-fask' }, short(r.prompt, 140)),
-          r.text ? h('span', { class: 'bd-fprev' }, plainPreview(r.text)) : null),
+          // what it asks sits at the end of the reply
+          r.text ? h('span', { class: 'bd-fprev' }, plainPreview(r.text.trim().split(/\n\s*\n/).pop() || r.text)) : null),
         h('div', { class: 'bd-opts' },
           h('button', { class: 'chip go', disabled: busy, title: 'Seen: take it off the to-do', onclick: () => this.replyAct(r, 'ok') }, 'OK'),
           h('button', { class: 'chip', onclick: open }, 'Open')),
@@ -718,6 +728,7 @@ export class BoardPanel {
     }
     const show = (e: BoardTask[]) => e[0].group?.fan ? this.fanCard(e) : this.row(e[0]);
     const active = entries.filter(e => !e.every(finished)), done = entries.filter(e => e.every(finished));
+    if (this.opts.phone) return active.map(show); // a phone shows what runs or waits, never what is done
     return [
       ...active.map(show),
       done.length ? h('button', { class: 'bd-more', onclick: () => { this.showDone = !this.showDone; this.render(); } }, `${this.showDone ? 'Hide' : 'Show'} done (${done.length})`) : null,

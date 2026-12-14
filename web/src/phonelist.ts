@@ -1,15 +1,40 @@
-// Which sessions a phone list shows, so each session shows up once (pure: tested in test/).
-// - ended sessions never show
-// - a session already shown elsewhere on the same page (a reply card in the to-do, a board
-//   task's card) is left out of the session list
-// - idle sessions (open, but untouched for a long while) fold into one line, not a card each
+// What a phone shows (pure: tested in test/). A phone is for two things: giving a task, and
+// seeing what runs or waits on you. Finished work, idle sessions, costs and stats stay on the desktop.
+
+// Sessions on a phone: only those that wait on you or are working, each once.
+// - ended, idle and "your turn" (finished a turn) sessions never show: a finished turn that asks
+//   something shows as its reply card in the to-do instead (phoneReply)
+// - a session already shown elsewhere on the same page (a reply card, a board task) is left out
 type S = { id: string; state: 'needs-you' | 'working' | 'waiting' | 'idle' | 'ended'; since: number };
-const ORDER = ['needs-you', 'working', 'waiting', 'idle'];
+const ORDER = ['needs-you', 'working'];
 
 export function phoneSessions<T extends S>(list: T[], shownElsewhere: Set<string> = new Set()) {
-  const live = list.filter(s => s.state !== 'ended' && !shownElsewhere.has(s.id))
+  return list.filter(s => ORDER.includes(s.state) && !shownElsewhere.has(s.id))
     .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || b.since - a.since);
-  return { cards: live.filter(s => s.state !== 'idle'), idle: live.filter(s => s.state === 'idle') };
+}
+
+// Does a finished turn's last message ask the user something? Its last paragraph has a question
+// or a request for a choice, or the message has a "Questions" heading. "X is done" does not.
+const ASKING = /\b(should I|shall I|want me to|would you like|do you want|let me know|your call|up to you|which (one|option|of these)|please (confirm|choose|pick|decide|approve)|need(s)? (you|your))\b/i;
+export function needsAnswer(md: string | null | undefined) {
+  if (!md) return false;
+  // code (fenced or inline) is not the session talking: `a?.b` or `x ? y : z` asks nothing
+  const text = md.replace(/```[\s\S]*?(```|$)/g, ' ').replace(/`[^`\n]*`/g, ' ').trim();
+  if (/^\s*#{1,6}\s*(open\s+)?questions?\b/im.test(text)) return true;
+  const paras = text.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+  const last = paras[paras.length - 1] || '';
+  return /\?/.test(last) || ASKING.test(last);
+}
+
+// A reply card on a phone shows only when it needs a decision: the session asked something,
+// a follow-up waits on Allow / Deny, runs, or failed, or the card holds a draft or an error.
+export function phoneReply(r: { text: string | null; asks: number; running: boolean; failed: boolean; draft: boolean; error: boolean }) {
+  return r.asks > 0 || r.running || r.failed || r.draft || r.error || needsAnswer(r.text);
+}
+
+// Plan limits on a phone: nothing until one nears the end (at least `at` percent used).
+export function limitWarning<L extends { percent: number }>(limits: L[] | null | undefined, at = 90) {
+  return (limits || []).filter(l => l.percent >= at).sort((a, b) => b.percent - a.percent);
 }
 
 // The page for one session on a phone: the conversation, never the project list it sits in.
@@ -38,12 +63,3 @@ export function replyBar(m: RM) {
   if (m.kind === 'main') return { line: m.count ? n(m.count, 'file') + ' not committed on ' + m.branch : 'Nothing left uncommitted', merge: m.can && m.count ? 'Commit' : null };
   return { line: m.why, merge: null };
 }
-
-// The phone home's three tabs. The open one is kept per browser tab (sessionStorage), so the
-// back button from a session lands on the tab it was opened from; unknown values mean To-do.
-export const TABS = ['todo', 'sessions', 'projects'] as const;
-export type Tab = typeof TABS[number];
-export const TAB_KEY = 'vz-phone-tab';
-export const pickTab = (saved: string | null | undefined): Tab => (TABS as readonly string[]).includes(saved || '') ? saved as Tab : 'todo';
-// the number on a tab: what waits on you (to-do), what runs (sessions); nothing on Projects
-export const tabBadge = (tab: Tab, n: { todo: number; sessions: number }) => tab === 'projects' ? 0 : n[tab];

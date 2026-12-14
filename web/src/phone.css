@@ -58,16 +58,9 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .ph-more summary { min-height: 44px; display: flex; align-items: center; font-size: 14px; color: var(--text); cursor: pointer; }
 /* home: a session's project, and the tracked projects as rows */
 .ph-proj { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ph-rows { gap: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-solid); overflow: hidden; }
-.ph-prow { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 0 8px 0 14px; border: 0; border-bottom: 1px solid var(--line);
-  background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
-.ph-prow:last-child { border-bottom: 0; }
-.ph-pname { flex: 1; min-width: 0; font-size: 15px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ph-chev { width: 20px; font-size: 22px; color: var(--dim); text-align: center; }
-.phone .pulse.big { margin: 0; }
-/* home: the board panel (board.ts, phone layout) - the to-do first, then a short task box */
+/* home: the board panel (board.ts, phone layout): the task box, then Needs you, then the tasks */
 .phone-board { margin: 14px 0 0; }
-.phone-board .bd-todo { margin-bottom: 8px; }
+.phone-board .bd-todo { margin: 20px 0 8px; }
 .phone-board .bd-todo-h em { display: none; }
 .phone-board .bd-todo-h b { font-size: 17px; }
 .phone-board > .ov-h { margin: 18px 0 10px; font: 600 12px/1 var(--ui); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
@@ -88,16 +81,7 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .phone-board .bd-item.folded .bd-opts { padding: 0 14px 12px; margin-top: 10px; }
 .phone-board .bd-item.folded .bd-opts .chip { height: 40px; min-width: 72px; justify-content: center; }
 .phone-board .bd-item.folded .bd-err { padding: 0 14px 10px; }
-/* home: three tabs at the bottom (To-do, Sessions, Projects) instead of one long page */
-.phone.tabbed { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
-.ph-pane[hidden] { display: none; }
-.ph-tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; padding: 0 max(8px, env(safe-area-inset-left)) env(safe-area-inset-bottom);
-  background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-top: 1px solid var(--line); }
-.ph-tab { flex: 1; min-height: 56px; display: flex; align-items: center; justify-content: center; gap: 6px; border: 0; background: none;
-  font: 500 15px var(--ui); color: var(--muted); cursor: pointer; box-shadow: inset 0 2px 0 transparent; }
-.ph-tab.on { color: var(--text); font-weight: 600; box-shadow: inset 0 2px 0 var(--text); }
-.ph-tab:active { background: rgba(0, 0, 0, 0.05); }
-.ph-badge { font: 600 12px/1 var(--ui); padding: 3px 7px; border-radius: 999px; color: var(--text); background: rgba(0, 0, 0, 0.08); }
-.ph-badge.alarm { color: #fff; background: var(--red); }
-/* typing: the keyboard takes the bottom of the screen, the tabs step aside */
-.phone.tabbed:has(textarea:focus, input:focus) .ph-tabs { display: none; }
+/* home: a plan limit nearly used up (the only number a phone shows) */
+.ph-limit { margin: 12px 0 0; padding: 10px 12px; border: 1px solid var(--red); border-radius: 12px; color: var(--red); font-size: 14px; line-height: 1.5; }
+.ph-limit b { font-weight: 700; }
+.ph-quiet { margin-top: 20px; text-align: center; }

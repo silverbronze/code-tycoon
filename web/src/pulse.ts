@@ -315,7 +315,7 @@ const IDLE_WORTH = 300 * 1024 ** 2;
 const order = (s: string) => ['needs-you', 'working', 'waiting', 'idle'].indexOf(s);
 const limitCls = (pct: number) => pct >= 90 ? 'alarm' : pct >= 75 ? 'warn' : '';
 // "in 2h 10m (14:30)" today, "Sun 05:00" further out
-function resetsAt(ts: number) {
+export function resetsAt(ts: number) {
   const d = new Date(ts), ms = ts - Date.now();
   const clock = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   if (ms <= 0) return 'now';

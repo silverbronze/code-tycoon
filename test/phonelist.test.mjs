@@ -1,25 +1,25 @@
 // Phone lists show each session once (web/src/phonelist.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-const { phoneSessions, chatHash, foldReply, plainPreview, replyBar, pickTab, tabBadge } = await import('../web/src/phonelist.ts');
+const { phoneSessions, chatHash, foldReply, plainPreview, replyBar, needsAnswer, phoneReply, limitWarning } = await import('../web/src/phonelist.ts');
 
 const s = (id, state, since = 1) => ({ id, state, since });
 
 // regression: on the phone home the same session showed as a reply card in the to-do and as an open session card below it
 test('a session shown elsewhere on the page is left out of the list', () => {
   const r = phoneSessions([s('a', 'waiting'), s('b', 'working')], new Set(['a']));
-  assert.deepEqual(r.cards.map(x => x.id), ['b']);
+  assert.deepEqual(r.map(x => x.id), ['b']);
 });
 
-test('ended sessions never show, idle ones fold apart from the cards', () => {
-  const r = phoneSessions([s('a', 'ended'), s('b', 'idle'), s('c', 'waiting'), s('d', 'needs-you')]);
-  assert.deepEqual(r.cards.map(x => x.id), ['d', 'c']);
-  assert.deepEqual(r.idle.map(x => x.id), ['b']);
+// regression: the phone listed idle and finished ("your turn") sessions; it now shows only what waits on you or runs
+test('only sessions that need you or are working show', () => {
+  const r = phoneSessions([s('a', 'ended'), s('b', 'idle'), s('c', 'waiting'), s('d', 'needs-you'), s('e', 'working')]);
+  assert.deepEqual(r.map(x => x.id), ['d', 'e']);
 });
 
 test('cards go needs-you first, then newest first within a state', () => {
   const r = phoneSessions([s('old', 'working', 1), s('new', 'working', 5), s('ask', 'needs-you', 0)]);
-  assert.deepEqual(r.cards.map(x => x.id), ['ask', 'new', 'old']);
+  assert.deepEqual(r.map(x => x.id), ['ask', 'new', 'old']);
 });
 
 // regression: tapping a session on the phone opened the project's list, not the conversation
@@ -53,15 +53,29 @@ test('the session page offers the reply card\'s Commit or Merge', () => {
   assert.deepEqual(replyBar({ kind: 'none', why: 'not a git repo', can: false }), { line: 'not a git repo', merge: null });
 });
 
-// regression: the phone home was one long page (to-do, task box, tasks, sessions, projects, this PC) to scroll through
-test('the phone home opens on the saved tab, To-do by default', () => {
-  assert.equal(pickTab(null), 'todo');
-  assert.equal(pickTab('sessions'), 'sessions');
-  assert.equal(pickTab('city'), 'todo');
+// regression: the phone's to-do listed every finished turn ("X has been done"), not only what needs a decision
+test('a reply that only reports work done is not a question', () => {
+  assert.equal(needsAnswer('The login redirect has been fixed.\n\nAll tests pass.'), false);
+  assert.equal(needsAnswer('Done. See `a?b` in the code:\n\n```js\nx ? y : z\n```'), false);
+  assert.equal(needsAnswer(null), false);
 });
 
-test('tab badges count what waits and what runs', () => {
-  assert.equal(tabBadge('todo', { todo: 3, sessions: 2 }), 3);
-  assert.equal(tabBadge('sessions', { todo: 3, sessions: 2 }), 2);
-  assert.equal(tabBadge('projects', { todo: 3, sessions: 2 }), 0);
+test('a reply that asks the user something is a question', () => {
+  assert.equal(needsAnswer('Fixed the parser.\n\nShould I also update the docs?'), true);
+  assert.equal(needsAnswer('Two ways to go.\n\nLet me know which one you prefer.'), true);
+  assert.equal(needsAnswer('Built it.\n\n## Open questions\n- the port\n\nThat is all.'), true);
+});
+
+test('a phone shows a reply card only when it needs a decision', () => {
+  const q = { text: 'Done.', asks: 0, running: false, failed: false, draft: false, error: false };
+  assert.equal(phoneReply(q), false);
+  assert.equal(phoneReply({ ...q, text: 'Want me to merge it?' }), true);
+  for (const k of ['asks', 'running', 'failed', 'draft', 'error']) assert.equal(phoneReply({ ...q, [k]: k === 'asks' ? 1 : true }), true, k);
+});
+
+// regression: the phone showed plan usage all the time; it should only warn when a limit nears the end
+test('plan limits show only near the end, fullest first', () => {
+  assert.deepEqual(limitWarning([{ percent: 40 }, { percent: 89 }]), []);
+  assert.deepEqual(limitWarning([{ percent: 91 }, { percent: 97 }, { percent: 10 }]).map(l => l.percent), [97, 91]);
+  assert.deepEqual(limitWarning(null), []);
 });
