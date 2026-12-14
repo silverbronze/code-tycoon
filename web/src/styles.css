@@ -770,3 +770,20 @@ textarea:focus::placeholder, input:focus::placeholder { color: transparent; }
 .sa-gfix code { font-family: var(--mono); font-size: 12px; background: rgba(0, 0, 0, 0.05); padding: 1px 5px; border-radius: 5px; }
 @media (max-width: 640px) { .sa-group .sa-list { padding-left: 0; } .sa-gh { grid-template-columns: 60px minmax(0, 1fr) 14px; gap: 8px; } }
 .sa-gl .sa-detail { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* ---------------- click feedback (busy.ts) ---------------- */
+/* a press shows at once; a request that takes longer gets a spinner badge, a ring and a top bar */
+button:not(:disabled):active, a.chip:active, [role=button]:active { transform: translateY(1px) scale(0.98); }
+button:disabled { cursor: default; }
+html.vz-busy, html.vz-busy * { cursor: progress !important; }
+.vz-busy-ring { position: fixed; z-index: 10000; pointer-events: none; border: 1.5px dashed var(--text); opacity: 0.55; animation: vz-busy-pulse 1s ease-in-out infinite; }
+@keyframes vz-busy-pulse { 50% { opacity: 0.15; } }
+.vz-busy-badge { position: fixed; z-index: 10001; pointer-events: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 2px solid rgba(0, 0, 0, 0.15); border-top-color: var(--text); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); animation: spin 0.7s linear infinite; }
+.vz-busy-badge.ok, .vz-busy-badge.bad { animation: vz-busy-pop 0.25s ease-out; border: 0; color: #fff; font: 700 10px/16px var(--ui); text-align: center; }
+.vz-busy-badge.ok { background: var(--text); }
+.vz-busy-badge.bad { background: var(--red); }
+@keyframes vz-busy-pop { from { transform: scale(0.4); } }
+.vz-busy-bar { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 10002; pointer-events: none; overflow: hidden; }
+.vz-busy-bar::before { content: ''; position: absolute; top: 0; bottom: 0; width: 30%; background: var(--text); animation: vz-busy-slide 1.1s ease-in-out infinite; }
+@keyframes vz-busy-slide { from { left: -30%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .vz-busy-ring, .vz-busy-bar::before { animation: none; } .vz-busy-bar::before { left: 0; width: 100%; opacity: 0.5; } .vz-busy-badge { animation-duration: 2s; } }
