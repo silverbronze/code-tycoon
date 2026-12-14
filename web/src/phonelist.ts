@@ -67,3 +67,9 @@ export function replyBar(m: RM) {
   if (m.kind === 'main') return { line: m.count ? n(m.count, 'file') + ' not committed on ' + m.branch : 'Nothing left uncommitted', merge: m.can && m.count ? 'Commit' : null };
   return { line: m.why, merge: null };
 }
+
+// The phone home has two tabs: Sessions (the task box, what runs) by default, To-do (Needs you,
+// Finished tasks) when the link asks for it (#/todo: a notification of a question)
+export type PhoneTab = 'sessions' | 'todo';
+export const phoneTab = (hash: string): PhoneTab => /^#\/todo\/?$/.test(hash) ? 'todo' : 'sessions';
+export const tabHash = (t: PhoneTab) => t === 'todo' ? '#/todo' : '#/';

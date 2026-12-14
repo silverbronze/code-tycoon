@@ -1,7 +1,7 @@
 // Phone lists show each session once (web/src/phonelist.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-const { phoneSessions, chatHash, foldReply, plainPreview, replyBar, needsAnswer, phoneReply, limitWarning } = await import('../web/src/phonelist.ts');
+const { phoneSessions, chatHash, foldReply, plainPreview, replyBar, needsAnswer, phoneReply, limitWarning, phoneTab, tabHash } = await import('../web/src/phonelist.ts');
 
 const s = (id, state, since = 1) => ({ id, state, since });
 
@@ -88,4 +88,13 @@ test('plan limits show only near the end, fullest first', () => {
   assert.deepEqual(limitWarning([{ percent: 40 }, { percent: 89 }]), []);
   assert.deepEqual(limitWarning([{ percent: 91 }, { percent: 97 }, { percent: 10 }]).map(l => l.percent), [97, 91]);
   assert.deepEqual(limitWarning(null), []);
+});
+
+test('the phone home opens on Sessions; #/todo opens To-do', () => {
+  assert.equal(phoneTab(''), 'sessions');
+  assert.equal(phoneTab('#/'), 'sessions');
+  assert.equal(phoneTab('#/todo'), 'todo');
+  assert.equal(phoneTab('#/p/x'), 'sessions');
+  assert.equal(phoneTab(tabHash('todo')), 'todo');
+  assert.equal(phoneTab(tabHash('sessions')), 'sessions');
 });
