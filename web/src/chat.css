@@ -130,3 +130,5 @@
   .ch-rcol, .ch-reply > .ch-rline { padding: 8px 10px; }
   .ch-rcol .chip { height: 40px; min-width: 64px; justify-content: center; }
 }
+.ch-attach { flex: none; border: 1px solid var(--line-2); background: none; color: var(--text); border-radius: 8px; padding: 6px 10px; font-family: inherit; font-size: 13px; cursor: pointer; }
+.ch-attach:hover { border-color: var(--text); }

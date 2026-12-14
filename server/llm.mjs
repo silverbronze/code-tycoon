@@ -18,6 +18,7 @@ import { findClaudeCli, isWin, CLAUDE_DIR, DATA_DIR } from './paths.mjs';
 import { GEMINI_HOME } from './gemini.mjs';
 import { costOf } from './prices.mjs';
 import { runClaudeSdk, sdkOn } from './claudesdk.mjs';
+import { ATTACH_DIR, mentionsAttachment } from './attach.mjs';
 
 const isClaudeModel = m => /claude|opus|sonnet|haiku|fable|mythos/i.test(m || '');
 const isCodexModel = m => /^(gpt-|o\d|codex)/i.test(m || '');
@@ -180,6 +181,8 @@ const firstJson = text => { const m = String(text || '').match(/\{[\s\S]*\}/); t
 // picked from another maker)
 export function runAgent(o) {
   const p = o.prov && o.prov !== provider() && installedProviders().includes(o.prov) ? o.prov : provider();
+  // a prompt naming a pasted/uploaded file (attach.mjs): the session may read that folder
+  if (mentionsAttachment(o.prompt) && !(o.dirs || []).includes(ATTACH_DIR)) o = { ...o, dirs: [...(o.dirs || []), ATTACH_DIR] };
   if (p === 'claude' && o.tools === 'task' && sdkOn()) {
     const model = modelFor(o.want, 'claude');
     return runClaudeSdk(o, model).then(r => ({ ...r, res: firstJson(r.text) }));

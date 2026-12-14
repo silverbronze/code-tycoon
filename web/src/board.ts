@@ -13,6 +13,7 @@ import { withoutSessions } from './sessiontasks';
 import { pickAuto, type SugCand } from './autosug';
 import './board.css';
 import { cityHash } from './routes';
+import { attachable, attachButton, pending } from './attach';
 
 const STATE: Record<BoardTask['state'], string> = { routing: 'Finding project', unrouted: 'Pick project', targets: 'Pick projects', ready: 'Ready', queued: 'Queued', running: 'Running',
   'needs-you': 'Needs you', done: 'Done', failed: 'Failed', stopped: 'Stopped', paused: 'Paused' };
@@ -105,11 +106,13 @@ export class BoardPanel {
     const compose = h('div', { class: 'bd-compose' }, this.text,
       h('div', { class: 'bd-row' }, this.pick, opts.phone ? null : this.model,
         permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, scope: 'for the tasks you add here' }),
-        opts.phone ? null : h('span', { class: 'bd-hint' }, 'Ctrl+Enter'), this.addBtn),
+        attachButton(() => this.text), opts.phone ? null : h('span', { class: 'bd-hint' }, 'Ctrl+Enter'), this.addBtn),
       this.addWait, this.addErr);
     this.el = opts.phone
       ? h('section', { class: 'board phone-board' }, compose, this.todoEl, this.listEl)
       : h('section', { class: 'board' }, h('h2', { class: 'ov-h' }, 'Tasks, all projects'), compose, this.todoEl, this.listEl);
+    // screenshots and files pasted or dropped on any box here (new task, follow-ups, answers)
+    attachable(this.el);
     // touch: the held redraw runs once focus leaves the boxes; a tap on a button (Send, OK)
     // first closes the keyboard, so what the tap changed shows at once
     this.el.addEventListener('focusout', (e: FocusEvent) => {
@@ -191,6 +194,7 @@ export class BoardPanel {
   private async add() {
     const text = this.text.value.trim();
     if (!text) { this.text.focus(); return; }
+    if (pending(text)) { this.addErr.textContent = 'Wait a moment: a file is still uploading.'; return; }
     this.addBtn.disabled = true; this.addErr.textContent = '';
     // a slow line: the task shows up in the list (with its own words) once the server has it
     this.addWait.replaceChildren(thinking('add:' + text.length, 'Sending your task'));

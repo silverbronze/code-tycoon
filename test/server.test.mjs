@@ -67,6 +67,20 @@ test('/api/session/<sid>/conversation answers 404 for an unknown session', async
   assert.equal(r.status, 404);
 });
 
+test('/api/attach saves a pasted screenshot and answers its path', async () => {
+  const png = Buffer.from('89504e470d0a1a0a', 'hex');
+  const r = await fetch(base + '/api/attach?name=' + encodeURIComponent('../evil:shot.png'), { method: 'POST', headers: { 'content-type': 'image/png' }, body: png });
+  assert.equal(r.status, 200);
+  const d = await r.json();
+  assert.equal(d.image, true);
+  assert.equal(d.size, png.length);
+  assert.ok(d.path.startsWith(path.join(HOME, '.codetycoon', 'attachments')), d.path);
+  assert.match(path.basename(d.path), /^[0-9a-f]{6}-evil_shot\.png$/);
+  assert.deepEqual(fs.readFileSync(d.path), png);
+  const empty = await fetch(base + '/api/attach?name=x.txt', { method: 'POST', body: '' });
+  assert.equal(empty.status, 400);
+});
+
 test('the server logged no crash while starting', () => {
   assert.doesNotMatch(log, /TypeError|ReferenceError|SyntaxError|Unhandled/);
 });

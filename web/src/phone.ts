@@ -20,6 +20,7 @@ import { settingsButton } from './settings';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
 import { phoneSessions, chatHash, limitWarning, phoneTab, tabHash, type PhoneTab } from './phonelist';
 import { SetupBanner } from './setupbanner';
+import { attachable, attachButton, pending } from './attach';
 
 // phones in portrait, and phones on their side (short and touch-only); tablets keep the maps
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
@@ -219,11 +220,14 @@ export class PhoneProject {
     this.addBtn = h('button', { class: 'chip go', onclick: () => this.add() }, 'Add task') as HTMLButtonElement;
     this.addMsg = h('div', { class: 'ph-msg' }) as HTMLDivElement;
     const sw = permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, scope: 'for the tasks you add here' });
-    return h('section', { class: 'ph-add' }, this.text, h('div', { class: 'ph-addrow' }, sw, this.addBtn), this.addMsg);
+    const box = h('section', { class: 'ph-add' }, this.text, h('div', { class: 'ph-addrow' }, sw, attachButton(() => this.text), this.addBtn), this.addMsg);
+    attachable(box);
+    return box;
   }
 
   private async add() {
     const text = this.text.value.trim(); if (!text) { this.text.focus(); return; }
+    if (pending(text)) { this.addMsg.textContent = 'Wait a moment: a file is still uploading.'; return; }
     this.addBtn.disabled = true; this.addBtn.textContent = 'Adding…'; this.addMsg.replaceChildren(thinking('add:' + text.length, 'Sending your task'));
     try {
       const r = await api.addTask({ text, pid: this.pid, mode: this.perm, autoRun: true, pause: false, model: null });
