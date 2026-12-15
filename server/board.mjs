@@ -923,10 +923,11 @@ async function shipTask(t) {
   return verifyTask(t);
 }
 
-// before restarting this server, let the other tasks finish (a restart cuts their sessions off)
+// before restarting this server, let the other tasks finish (a restart cuts their sessions off).
+// Ships of the same project are in line behind this one: waiting for them would wait forever.
 async function quietForRestart(t) {
   for (;;) {
-    const busy = [...tasks.values()].filter(x => x !== t && (x.state === 'running' || merging.has(x.id) || SHIP_BUSY.has(x.ship?.state) && x.ship.state !== 'queued')).length;
+    const busy = [...tasks.values()].filter(x => x !== t && (x.state === 'running' || merging.has(x.id) || x.pid !== t.pid && SHIP_BUSY.has(x.ship?.state) && x.ship.state !== 'queued')).length;
     if (!busy || t.ship.stopped) return;
     if (!/^Waits/.test(t.ship.why || '')) setShipState(t, { why: `Waits for ${busy} running task${busy > 1 ? 's' : ''} before restarting Code Tycoon` });
     await new Promise(r => setTimeout(r, 15e3));
@@ -1479,13 +1480,15 @@ for (const t of tasks.values()) {
 setTimeout(() => {
   for (const t of tasks.values()) if (t.state === 'done' && t.wt && !MERGED.has(t.wt.merge?.state) && t.wt.merge?.state !== 'conflict') integrate(t).finally(() => settled(t));
   // shipping cut off by a restart: a restart it asked for goes on with verify; anything else ships again
-  for (const t of tasks.values()) {
-    const s = t.ship?.state;
-    if (s === 'restarting' && !t.ship.stopped) {
+  // (verifies first: behind another ship they would hold up, and be held up by, its restart)
+  const cut = [...tasks.values()].filter(t => SHIP_BUSY.has(t.ship?.state));
+  const restarted = t => t.ship.state === 'restarting' && !t.ship.stopped;
+  for (const t of [...cut.filter(restarted), ...cut.filter(t => !restarted(t))]) {
+    if (restarted(t)) {
       const p = (shipChain.get(t.pid) || Promise.resolve()).then(() => verifyTask(t)).catch(e => setShipState(t, { state: 'failed', why: e.message }));
       shipChain.set(t.pid, p);
-    } else if (SHIP_BUSY.has(s) && t.state === 'done') { t.ship.state = 'unconfirmed'; queueShip(t); }
-    else if (SHIP_BUSY.has(s)) setShipState(t, { state: 'stopped', why: 'interrupted by a restart' });
+    } else if (t.state === 'done') { t.ship.state = 'unconfirmed'; queueShip(t); }
+    else setShipState(t, { state: 'stopped', why: 'interrupted by a restart' });
   }
 }, 5000).unref();
 setImmediate(() => {
