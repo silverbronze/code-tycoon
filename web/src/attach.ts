@@ -1,7 +1,13 @@
 // Screenshots and files in any prompt box: paste (Ctrl+V of a screenshot), drop, or the Attach
-// button. Each file is uploaded to /api/attach (server/attach.mjs saves it under
-// ~/.codetycoon/attachments) and its path goes into the text, so the prompt carries it on every
-// route (new task, follow-up, answer, chat) and the session opens it with its own Read tool.
+// button. Gemini style: each file shows at once as a small thumbnail above the box, with a ring
+// that fills while it uploads to /api/attach (server/attach.mjs saves it under
+// ~/.codetycoon/attachments) and an × to take it off. The box keeps only the user's words; when
+// the prompt is sent, promptOf() adds one `[Attached image: <path>]` line per saved file, so the
+// prompt carries the path on every route (new task, follow-up, answer, chat) and the session
+// opens it with its own Read tool.
+// Files belong to a box by its data-k (given one if it has none), so a box that morph() redraws
+// keeps them; the tray is put back in front of the redrawn box, and morph leaves it alone
+// (data-side, see util.ts).
 // No util.ts import: node tests load this module as is.
 
 export interface Saved { path: string; name: string; size: number; image: boolean }
@@ -11,13 +17,10 @@ export function refText(f: Pick<Saved, 'path' | 'image'>) {
   return `[Attached ${f.image ? 'image' : 'file'}: ${f.path}]`;
 }
 
-// put `piece` at the caret (or over the selection) on a line of its own
-export function insertAt(value: string, start: number, end: number, piece: string) {
-  const before = value.slice(0, start), after = value.slice(end);
-  const lead = before && !before.endsWith('\n') ? (before.endsWith(' ') ? '' : ' ') : '';
-  const tail = after && !after.startsWith('\n') && !after.startsWith(' ') ? ' ' : '';
-  const text = before + lead + piece + tail + after;
-  return { text, caret: (before + lead + piece).length };
+// the prompt a box sends: the user's words, then one line per attached file
+export function withRefs(text: string, files: Pick<Saved, 'path' | 'image'>[]) {
+  const t = text.trim(), refs = files.map(refText).join('\n');
+  return t && refs ? t + '\n\n' + refs : t || refs;
 }
 
 // a paste brings files only when it has no text: copying cells from Excel or text from Word puts
@@ -27,48 +30,154 @@ export function filesToTake(text: string, files: ArrayLike<File> | null | undefi
   return Array.from(files);
 }
 
-// a file is still uploading into this text: sending now would send its placeholder
-export const pending = (s: string) => /\[Uploading [^\]\n]*… #\d+\]/.test(s);
+// the share of the ring drawn for an upload at `pct` (0..1): never empty, so it reads as working
+export const ringShare = (pct: number) => 0.2 + 0.8 * Math.min(1, Math.max(0, pct || 0));
 
+interface Item { id: number; name: string; image: boolean; url: string | null; state: 'up' | 'ok' | 'err'; pct: number; saved?: Saved; err?: string; xhr?: XMLHttpRequest }
+const store = new Map<string, Item[]>();
+const trays = new Map<string, HTMLElement>();
+const boxes = new Map<string, { ta: HTMLTextAreaElement; root: ParentNode | null }>();
 let n = 0;
-export async function upload(file: File): Promise<Saved> {
-  const name = file.name && file.name !== 'image.png' ? file.name : `screenshot-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}${extOf(file)}`;
-  const r = await fetch('/api/attach?name=' + encodeURIComponent(name), { method: 'POST', headers: { 'content-type': file.type || 'application/octet-stream' }, body: file });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok || !d.path) throw new Error(d.error || `upload failed (${r.status})`);
-  return d as Saved;
+
+const keyOf = (ta: HTMLTextAreaElement) => ta.dataset.k || (ta.dataset.k = 'att-' + ++n);
+const itemsOf = (ta: HTMLTextAreaElement) => store.get(ta.dataset.k || '') || [];
+
+// a file is still uploading into this box: sending now would leave it out
+export const uploading = (ta: HTMLTextAreaElement) => itemsOf(ta).some(i => i.state === 'up');
+// what the box sends: its text plus the saved files ('' = nothing to send)
+export const promptOf = (ta: HTMLTextAreaElement, text = ta.value) => withRefs(text, itemsOf(ta).filter(i => i.state === 'ok').map(i => i.saved!));
+// the prompt went out: the box starts empty again
+export function clearFiles(ta: HTMLTextAreaElement) {
+  const k = ta.dataset.k; if (!k || !store.has(k)) return;
+  for (const i of store.get(k)!) drop(i);
+  store.delete(k); draw(k);
+}
+function drop(i: Item) {
+  try { i.xhr?.abort(); } catch {}
+  if (i.url) URL.revokeObjectURL(i.url);
+}
+
+// a pasted screenshot comes as 'image.png' (or nameless): it gets a dated name
+const nameOf = (file: File) => file.name && file.name !== 'image.png' ? file.name : `screenshot-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}${extOf(file)}`;
+
+export function upload(file: File, onPct?: (p: number) => void, hold?: (x: XMLHttpRequest) => void): Promise<Saved> {
+  const name = nameOf(file);
+  // XHR, not fetch: only it reports upload progress, which fills the ring
+  return new Promise((ok, fail) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', '/api/attach?name=' + encodeURIComponent(name));
+    x.setRequestHeader('content-type', file.type || 'application/octet-stream');
+    x.upload.onprogress = e => { if (e.lengthComputable && e.total) onPct?.(e.loaded / e.total); };
+    x.onload = () => {
+      let d: any = {}; try { d = JSON.parse(x.responseText); } catch {}
+      if (x.status >= 200 && x.status < 300 && d.path) ok(d as Saved); else fail(new Error(d.error || `upload failed (${x.status})`));
+    };
+    x.onerror = () => fail(new Error('the upload did not go through'));
+    x.onabort = () => fail(new Error('cancelled'));
+    hold?.(x);
+    x.send(file);
+  });
 }
 const extOf = (f: File) => /\.\w+$/.exec(f.name)?.[0] || ({ 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp' } as Record<string, string>)[f.type] || '';
 
-// the box may have been redrawn (morph replaced it) while a file was uploading: find it again
-function live(ta: HTMLTextAreaElement, root: ParentNode | null) {
-  if (ta.isConnected || !root || !ta.dataset.k) return ta;
-  return root.querySelector<HTMLTextAreaElement>(`textarea[data-k="${CSS.escape(ta.dataset.k)}"]`) || ta;
+// the box may have been redrawn (morph replaced it): find it again by its key
+function liveBox(k: string) {
+  const b = boxes.get(k); if (!b) return null;
+  if (b.ta.isConnected) return b.ta;
+  const found = (b.root || document).querySelector<HTMLTextAreaElement>(`textarea[data-k="${CSS.escape(k)}"]`);
+  if (found) b.ta = found;
+  return found;
+}
+// Send buttons, drafts and autoGrow follow the input event
+function changed(k: string) { liveBox(k)?.dispatchEvent(new Event('input', { bubbles: true })); }
+
+// keep the tray right in front of its box
+function place(k: string) {
+  const tray = trays.get(k), ta = liveBox(k);
+  if (!tray || !ta || !ta.isConnected) return;
+  if (ta.previousElementSibling !== tray) ta.before(tray);
 }
 
-function put(ta: HTMLTextAreaElement, value: string, caret: number) {
-  ta.value = value;
-  try { ta.setSelectionRange(caret, caret); } catch {}
-  // drafts, autoGrow and Send buttons follow the input event
-  ta.dispatchEvent(new Event('input', { bubbles: true }));
-}
-
-// upload files into a box: a placeholder at the caret at once, swapped for the path when saved
-export async function attachFiles(ta: HTMLTextAreaElement, files: File[], root: ParentNode | null = null) {
-  for (const file of files) {
-    const mark = `[Uploading ${file.name || 'screenshot'}… #${++n}]`;
-    const at = insertAt(ta.value, ta.selectionStart ?? ta.value.length, ta.selectionEnd ?? ta.value.length, mark);
-    put(ta, at.text, at.caret);
-    let piece: string;
-    try { piece = refText(await upload(file)); } catch (e) { piece = `[Could not attach ${file.name || 'the file'}: ${(e as Error).message}]`; }
-    const box = live(ta, root), i = box.value.indexOf(mark);
-    if (i < 0) continue; // the user deleted the placeholder: they don't want it
-    const v = box.value.slice(0, i) + piece + box.value.slice(i + mark.length);
-    // the user may have typed on while it uploaded: their caret moves with the text before it
-    const c = box.selectionStart ?? 0;
-    put(box, v, document.activeElement !== box ? i + piece.length : c > i ? c + piece.length - mark.length : c);
-    ta = box;
+const SVG = 'http://www.w3.org/2000/svg';
+const R = 15, C = 2 * Math.PI * R;
+function ring() {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('class', 'att-ring'); svg.setAttribute('viewBox', '0 0 36 36'); svg.setAttribute('aria-hidden', 'true');
+  for (const cls of ['att-track', 'att-arc']) {
+    const c = document.createElementNS(SVG, 'circle');
+    c.setAttribute('class', cls); c.setAttribute('cx', '18'); c.setAttribute('cy', '18'); c.setAttribute('r', String(R));
+    svg.append(c);
   }
+  return svg;
+}
+
+function chip(k: string, i: Item, old: HTMLElement | undefined) {
+  const el = old || document.createElement('div');
+  if (!old) {
+    el.dataset.id = String(i.id);
+    if (i.url) { const img = document.createElement('img'); img.src = i.url; img.alt = ''; img.draggable = false; el.append(img); }
+    else {
+      const ext = /\.(\w{1,5})$/.exec(i.name)?.[1] || 'file';
+      const f = document.createElement('span'); f.className = 'att-file';
+      const e = document.createElement('b'); e.textContent = ext.toUpperCase();
+      const nm = document.createElement('span'); nm.className = 'att-name'; nm.textContent = i.name;
+      f.append(e, nm); el.append(f);
+    }
+    el.append(ring());
+    const x = document.createElement('button');
+    x.type = 'button'; x.className = 'att-x'; x.textContent = '×';
+    x.setAttribute('aria-label', 'Remove ' + i.name); x.title = 'Remove';
+    x.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); remove(k, i.id); });
+    el.append(x);
+  }
+  el.className = `att-chip ${i.state}${i.url ? ' img' : ''}`;
+  el.title = i.state === 'up' ? `Uploading ${i.name}…` : i.state === 'err' ? `Could not attach ${i.name}: ${i.err}` : i.name;
+  el.setAttribute('aria-label', el.title);
+  const arc = el.querySelector<SVGCircleElement>('.att-arc');
+  if (arc) { arc.style.strokeDasharray = String(C); arc.style.strokeDashoffset = String(C * (1 - ringShare(i.pct))); }
+  return el;
+}
+
+function draw(k: string, notify = true) {
+  const items = store.get(k) || [];
+  let tray = trays.get(k);
+  if (!items.length) { tray?.remove(); trays.delete(k); changed(k); return; }
+  if (!tray) {
+    tray = document.createElement('div');
+    tray.className = 'att-tray'; tray.dataset.side = ''; tray.dataset.for = k;
+    tray.setAttribute('role', 'list'); tray.setAttribute('aria-label', 'Attached files');
+    trays.set(k, tray);
+  }
+  const had = new Map(Array.from(tray.children as HTMLCollectionOf<HTMLElement>, c => [c.dataset.id, c]));
+  const next = items.map(i => chip(k, i, had.get(String(i.id))));
+  if (next.length !== tray.children.length || next.some((c, j) => tray!.children[j] !== c)) tray.replaceChildren(...next);
+  place(k); if (notify) changed(k);
+}
+
+function remove(k: string, id: number) {
+  const list = store.get(k); if (!list) return;
+  const j = list.findIndex(i => i.id === id); if (j < 0) return;
+  drop(list[j]); list.splice(j, 1);
+  if (!list.length) store.delete(k);
+  draw(k);
+  liveBox(k)?.focus({ preventScroll: true });
+}
+
+// upload files into a box: a thumbnail at once, its ring filling until the file is saved
+export function attachFiles(ta: HTMLTextAreaElement, files: File[], root: ParentNode | null = null) {
+  const k = keyOf(ta);
+  boxes.set(k, { ta, root });
+  let list = store.get(k);
+  if (!list) store.set(k, list = []);
+  for (const file of files) {
+    const image = /^image\//.test(file.type);
+    const it: Item = { id: ++n, name: nameOf(file), image, url: image ? URL.createObjectURL(file) : null, state: 'up', pct: 0 };
+    list.push(it);
+    upload(file, p => { it.pct = p; if (store.get(k)?.includes(it)) draw(k, false); }, x => { it.xhr = x; })
+      .then(s => { it.saved = s; it.state = 'ok'; it.pct = 1; }, e => { it.state = 'err'; it.err = (e as Error).message; })
+      .finally(() => { it.xhr = undefined; if (store.get(k)?.includes(it)) draw(k); }); // removed meanwhile: nothing to show
+  }
+  draw(k);
 }
 
 // paste and drop on every textarea inside root (boxes redrawn by morph included)
@@ -95,6 +204,8 @@ export function attachable(root: HTMLElement) {
     e.preventDefault(); ta.focus();
     attachFiles(ta, files, root);
   });
+  // a box redrawn with files on it gets its tray back
+  new MutationObserver(() => { if (trays.size) for (const k of trays.keys()) place(k); }).observe(root, { childList: true, subtree: true });
 }
 
 // the Attach button next to a box: a file picker (on phones: photos, camera, files)

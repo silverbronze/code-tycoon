@@ -14,7 +14,7 @@ import { withoutSessions } from './sessiontasks';
 import { pickAuto, type SugCand } from './autosug';
 import './board.css';
 import { cityHash } from './routes';
-import { attachable, attachButton, pending } from './attach';
+import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
 
 const STATE: Record<BoardTask['state'], string> = { routing: 'Finding project', unrouted: 'Pick project', targets: 'Pick projects', ready: 'Ready', queued: 'Queued', running: 'Running',
   'needs-you': 'Needs you', done: 'Done', failed: 'Failed', stopped: 'Stopped', paused: 'Paused' };
@@ -195,15 +195,15 @@ export class BoardPanel {
   }
 
   private async add() {
-    const text = this.text.value.trim();
+    if (uploading(this.text)) { this.addErr.textContent = 'Wait a moment: a file is still uploading.'; return; }
+    const text = promptOf(this.text);
     if (!text) { this.text.focus(); return; }
-    if (pending(text)) { this.addErr.textContent = 'Wait a moment: a file is still uploading.'; return; }
     this.addBtn.disabled = true; this.addErr.textContent = '';
     // a slow line: the task shows up in the list (with its own words) once the server has it
     this.addWait.replaceChildren(thinking('add:' + text.length, 'Sending your task'));
     try {
       await api.addTask({ text, pid: this.pick.value || null, mode: this.perm, autoRun: true, pause: false, model: this.model.value || null });
-      this.text.value = ''; this.fitText(); this.pick.value = '';
+      this.text.value = ''; clearFiles(this.text); this.fitText(); this.pick.value = '';
     } catch (e) { this.addErr.textContent = (e as Error).message; }
     this.addWait.replaceChildren();
     this.addBtn.disabled = false;
@@ -245,6 +245,17 @@ export class BoardPanel {
     } catch (e) { this.errors.set(key, (e as Error).message); }
     this.busy.delete(key); this.render();
   }
+
+  // what a box sends: its words plus its attached files; null = nothing to send yet, or a file
+  // is still uploading (the card says so)
+  private said(box: HTMLTextAreaElement, errKey: string) {
+    if (uploading(box)) { this.errors.set(errKey, 'Wait a moment: a file is still uploading.'); this.render(); return null; }
+    const v = promptOf(box);
+    if (!v) { box.focus(); return null; }
+    return v;
+  }
+  // sent: the box's files go too, unless the send came back with an error
+  private sent(box: HTMLTextAreaElement, errKey: string) { if (!this.errors.has(errKey)) clearFiles(box); }
 
   private render() {
     const d = this.data;
@@ -385,7 +396,7 @@ export class BoardPanel {
       oninput: () => this.drafts.set(key, note.value) });
     note.value = this.drafts.get(key) || ''; autoGrow(note);
     const sug = r.canFollow && !running && r.text ? this.suggestable(note, key, 'reply', r.sid, `${r.at}:${r.follow?.at || 0}`, 'A follow-up for the same session', !asks.length && !r.follow?.error) : null;
-    const send = () => { if (note.value.trim()) this.replyAct(r, 'follow', { note: note.value }); else note.focus(); };
+    const send = async () => { const v = this.said(note, 'reply:' + r.sid); if (v == null) return; await this.replyAct(r, 'follow', { note: v }); this.sent(note, 'reply:' + r.sid); };
     const open = () => { location.hash = '#/p/' + encodeURIComponent(r.pid) + '/chat/' + encodeURIComponent(r.sid); };
     // phone: the title only (the project and what you asked); a tap unfolds the reply and its buttons
     const phone = !!this.opts.phone;
@@ -569,7 +580,7 @@ export class BoardPanel {
   // a finished task's follow-up box on its to-do card, with the next step it proposes by itself
   private followBox(t: BoardTask) {
     const key = t.id + ':fu', busy = this.busy.has(t.id);
-    const send = () => { if (note.value.trim()) { this.drafts.delete(key); this.act(t, 'again', { note: note.value }, t.id); } else note.focus(); };
+    const send = async () => { const v = this.said(note, t.id); if (v == null) return; this.drafts.delete(key); await this.act(t, 'again', { note: v }, t.id); this.sent(note, t.id); };
     const note = h('textarea', { class: 'bd-ans', rows: 1, 'data-k': key, 'aria-label': 'Follow-up', placeholder: 'A follow-up for the same session',
       onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } },
       oninput: () => this.drafts.set(key, note.value) });
@@ -664,6 +675,7 @@ export class BoardPanel {
     const reply = withAnswer ? this.answerBox(t) : null;
     const key = t.id + ':' + a.id, busy = this.busy.has(key), many = all.length > 1;
     const send = (v: string) => this.act(t, 'answer', { ask: a.id, answer: v, all: many }, key, many ? all.map(x => x.t.id + ':' + x.a.id) : [key]);
+    const sendBox = async () => { const v = this.said(box, key); if (v == null) return; await send(v); this.sent(box, key); };
     const proj = many ? all.map(x => x.t.project).join(', ') : undefined;
     const tag = (k: string) => many ? `${k} ×${all.length}` : k;
     const apart = many ? h('button', { class: 'chip ghost', disabled: busy, title: 'Show this question once per project, to answer each one differently',
@@ -682,7 +694,7 @@ export class BoardPanel {
     }
     const box = h('textarea', { class: 'bd-ans', rows: 1, 'data-k': key, 'aria-label': a.question ? 'Answer: ' + a.question : 'Your answer', placeholder: a.kind === 'secret' ? 'Never paste the secret here. Put it where asked, then press Done.' : 'Your answer',
       oninput: () => this.drafts.set(key, box.value),
-      onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && box.value.trim()) { e.preventDefault(); send(box.value); } } });
+      onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendBox(); } } });
     box.value = this.drafts.get(key) || ''; autoGrow(box);
     const manual = a.kind === 'secret' || a.kind === 'action';
     // a decision, a fact or an approval: the card proposes your likely answer by itself (never
@@ -695,8 +707,8 @@ export class BoardPanel {
       a.why ? h('div', { class: 'bd-why' }, a.why) : null,
       a.options.length ? h('div', { class: 'bd-opts' }, ...a.options.map(o => h('button', { class: 'chip', disabled: busy, onclick: () => send(o) }, o))) : null,
       h('div', { class: 'bd-answer' }, box,
-        manual ? h('button', { class: 'chip go', disabled: busy, title: 'You did it yourself', onclick: () => send(box.value.trim() ? 'Done. ' + box.value.trim() : 'Done') }, 'Done') : null,
-        h('button', { class: 'chip' + (manual ? '' : ' go'), disabled: busy, onclick: () => { if (box.value.trim()) send(box.value); else box.focus(); } }, many ? `Send to all ${all.length}` : 'Send'), sug),
+        manual ? h('button', { class: 'chip go', disabled: busy, title: 'You did it yourself', onclick: () => { if (uploading(box)) { this.said(box, key); return; } const v = promptOf(box); send(v ? 'Done. ' + v : 'Done').then(() => this.sent(box, key)); } }, 'Done') : null,
+        h('button', { class: 'chip' + (manual ? '' : ' go'), disabled: busy, onclick: sendBox }, many ? `Send to all ${all.length}` : 'Send'), sug),
       apart ? h('div', { class: 'bd-opts' }, apart) : null,
       this.err(key));
   }
@@ -987,7 +999,7 @@ export class BoardPanel {
         permSwitch(t.mode, m => this.act(t, 'mode', { mode: m }), { disabled: busy, scope: t.state === 'running' ? (t.live ? 'for this task, from now on' : 'for this task, from its next run') : 'for this task and its follow-ups' }),
         h('label', { class: 'bd-auto', title: 'Stop after each step of the plan for you to check it' },
           h('input', { type: 'checkbox', checked: t.pause, disabled: busy, onchange: (e: Event) => this.act(t, 'pause', { pause: (e.target as HTMLInputElement).checked }) }), 'Pause after each step'),
-        canFollow ? [note, h('button', { class: 'chip', disabled: busy, onclick: () => this.act(t, 'again', { note: note.value }, t.id) }, t.state === 'done' ? 'Send follow-up' : 'Continue'), sug] : null,
+        canFollow ? [note, h('button', { class: 'chip', disabled: busy, onclick: async () => { if (uploading(note)) { this.said(note, t.id); return; } await this.act(t, 'again', { note: promptOf(note) }, t.id); this.sent(note, t.id); } }, t.state === 'done' ? 'Send follow-up' : 'Continue'), sug] : null,
         t.state !== 'done' && t.state !== 'running' ? h('button', { class: 'chip', disabled: busy, title: 'Mark as done and drop its open questions', onclick: () => this.act(t, 'close') }, 'Mark done') : null,
         t.state !== 'running' ? h('button', { class: 'chip ghost', disabled: busy, onclick: () => this.act(t, 'delete') }, 'Delete') : null));
   }
@@ -1001,10 +1013,10 @@ export class BoardPanel {
       onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } } });
     box.value = this.drafts.get(key) || ''; autoGrow(box);
     const send = async () => {
-      const text = box.value.trim();
-      if (!text) return;
+      const text = this.said(box, key);
+      if (text == null) return;
       await this.act(t, 'say', { text }, key);
-      if (!this.errors.has(key)) { this.drafts.delete(key); this.render(); }
+      if (!this.errors.has(key)) { this.drafts.delete(key); clearFiles(box); this.render(); }
     };
     return h('div', { class: 'bd-work', 'data-key': 'work:' + t.id },
       h('div', { class: 'bd-work-head' }, h('span', { class: 'bd-pulse' }), 'Working', live.log.length ? h('span', { class: 'bd-why' }, ` · last step ${ago(live.at)}`) : null),

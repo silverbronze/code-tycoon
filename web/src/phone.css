@@ -141,4 +141,8 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .phone.desk .ph-logo { height: 28px; }
 .ph-analytics { height: 40px; padding: 0 16px; font-size: 14px; text-decoration: none; }
 .phone.desk .setup { margin: 18px 0 0; }
+/* attached files (attach.ts) sit inside the text box, at its top, like Gemini: the tray lies over the box and the text starts under it */
+.phone-board .bd-compose > .att-tray { grid-row: 1; grid-column: 1 / -1; align-self: start; z-index: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 10px 12px 8px; }
+.phone-board .bd-compose > .att-tray + .bd-text { padding-top: 84px; min-height: 150px; }
+.ph-add > .att-tray { flex: 1 1 100%; padding: 0 2px; }
 .ph-addrow .attach-btn { height: 44px; padding: 0 12px; font-size: 14px; }
