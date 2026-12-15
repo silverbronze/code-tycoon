@@ -6,6 +6,7 @@ import { Stage } from './city/scene';
 import { ink } from './city/env';
 import { api, live, type City, type DomainState, type DomainModel, type DEntity, type DFlow, type DAssumption, type Brief, type DriftFile, type EStatus, type OptJob } from './api';
 import { h, put, ago, dur, money, autoGrow } from './util';
+import { enterSends } from './enter';
 import './domain.css';
 
 // The domain map: what the project is about, as floating isles. Every entity
@@ -1383,7 +1384,7 @@ export class DomainMap {
     const st = this.state!;
     const ta = h('textarea', { class: 'dm-ta', rows: 4, placeholder: 'What do you want to do next?\ne.g. "Let buyers save a search and get an email when a matching lot appears"',
       oninput: (ev: Event) => { this.draft = (ev.target as HTMLTextAreaElement).value; go.disabled = !this.draft.trim(); },
-      onkeydown: (ev: KeyboardEvent) => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) send(); } }) as HTMLTextAreaElement;
+      ...enterSends(() => send()) }) as HTMLTextAreaElement;
     ta.value = this.draft; autoGrow(ta);
     const send = async () => {
       const task = this.draft.trim(); if (!task) return;
@@ -1393,7 +1394,7 @@ export class DomainMap {
       this.draft = '';
       this.load(false);
     };
-    const go = h('button', { class: 'chip go', disabled: !this.draft.trim(), onclick: send, title: 'Ctrl+Enter' }, 'Brief me') as HTMLButtonElement;
+    const go = h('button', { class: 'chip go', disabled: !this.draft.trim(), onclick: send, title: 'Enter' }, 'Brief me') as HTMLButtonElement;
     const list = st.briefs.map(b => h('div', { class: 'dm-row', onclick: () => this.select({ k: 'brief', id: b.id }, true) },
       h('div', { class: 'dm-row-t' }, b.task),
       h('div', { class: 'dm-row-s' }, b.state === 'working' ? [h('span', { class: 'spinner sm' }), ' reading the code · ', since(b.started)]
