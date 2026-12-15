@@ -7,6 +7,7 @@ export interface Project {
   kind?: 'project' | 'folder'; why?: string;
 }
 // Share of the plan's weekly limit (server/planshare.mjs). mode 'api': no plan login, show dollars.
+import type { ModelData, ModelGroup, ModelOption, ProjectModel } from './modelchoice';
 export interface PlanUsage {
   mode: 'plan' | 'api' | 'unknown'; plan?: string | null; percent?: number; start?: number; resets?: number; cost?: number;
   perDollar?: number | null; untrackedPct?: number | null; stale?: boolean; error?: string | null;
@@ -270,11 +271,13 @@ export interface BoardAsk {
   board?: boolean; shipAsk?: boolean;
 }
 export interface BoardStep { n: number; title: string; after: number[]; state: 'todo' | 'running' | 'done' | 'needs-you' | 'failed' | 'stopped'; summary: string | null; cost: number; runs: number[] }
-export interface BoardRun { n: number; step?: number | null; started: number; ended: number | null; sid: string | null; cost: number; status: string; summary: string | null; error: string | null }
+export interface BoardRun { n: number; step?: number | null; model?: string | null; effort?: string | null; started: number; ended: number | null; sid: string | null; cost: number; status: string; summary: string | null; error: string | null }
 export interface BoardTask {
   id: string; text: string; created: number; updated: number; pid: string | null; project: string | null; root: string | null;
   route: { how: 'named' | 'model' | 'you' | 'none' | 'error'; why: string; conf?: number; picks: { pid: string; name: string; why: string }[] } | null;
-  mode: 'ask' | 'full'; autoRun: boolean; state: BoardState; runs: BoardRun[]; sid: string | null; cost: number;
+  mode: 'ask' | 'full'; autoRun: boolean; state: BoardState;
+  // the model and effort level picked for it (null: the project's model, the CLI's level)
+  model?: string | null; effort?: string | null; runs: BoardRun[]; sid: string | null; cost: number;
   asks: BoardAsk[]; summary: string | null; error: string | null; open: number;
   // tldr: one line on what was done; seen: false while a finished task's TL;DR waits in the to-do
   tldr?: string | null; seen?: boolean;
@@ -314,7 +317,7 @@ export interface BoardTree {
   dir: string; branch: string; base: string; top: string;
   merge?: { state: 'working' | 'waiting' | 'resolving' | 'conflict' | 'merged' | 'nothing' | 'failed'; why?: string; files?: string[]; sha?: string; into?: string; at?: number };
 }
-export interface Board { tasks: BoardTask[]; projects: { id: string; name: string; root: string; tracked: boolean; model?: { id: string | null; label: string } }[]; ships: Record<string, ShipInfo>; models?: { id: string; label: string; prov?: string }[]; groups?: { id: string; label: string; cli: string }[] }
+export interface Board { tasks: BoardTask[]; projects: { id: string; name: string; root: string; tracked: boolean; model?: ProjectModel }[]; ships: Record<string, ShipInfo>; models?: ModelOption[]; groups?: ModelGroup[] }
 
 const enc = encodeURIComponent;
 const post = (url: string, body?: unknown) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
@@ -417,13 +420,15 @@ export const api = {
   repliesOkAll: async () => { const r = await post('/api/replies/ok-all', {}); if (!r.ok) throw new Error(String(r.status)); },
   // one project's tasks as one-liners (phone): no runs, steps, questions or picker lists
   boardLite: (pid: string) => get<Board>(`/api/board?pid=${enc(pid)}&lite=1`),
-  addTask: async (b: { id?: string; text: string; pid?: string | null; mode: 'ask' | 'full'; autoRun: boolean; pause?: boolean; model?: string | null }) => {
+  // every installed CLI's models and effort levels, and what this project's tasks run on by default
+  taskModels: (pid: string) => get<ModelData>('/api/board/models?pid=' + enc(pid)),
+  addTask: async (b: { id?: string; text: string; pid?: string | null; mode: 'ask' | 'full'; autoRun: boolean; pause?: boolean; model?: string | null; effort?: string | null }) => {
     const r = await post('/api/board', b), d = await r.json();
     if (!r.ok) throw new Error(d.error || String(r.status));
     return d as { task: BoardTask };
   },
   taskOutput: (id: string) => get<{ sid: string; pid: string | null; project: string | null; tldr: string | null; summary: string | null; answer: string | null; text: string | null }>(`/api/board/${enc(id)}/output`),
-  taskAction: async (id: string, action: 'route' | 'run' | 'again' | 'answer' | 'stop' | 'mode' | 'close' | 'delete' | 'join' | 'pause' | 'seen' | 'merge' | 'fan' | 'ship' | 'say', b: Record<string, unknown> = {}) => {
+  taskAction: async (id: string, action: 'route' | 'run' | 'again' | 'answer' | 'stop' | 'mode' | 'model' | 'close' | 'delete' | 'join' | 'pause' | 'seen' | 'merge' | 'fan' | 'ship' | 'say', b: Record<string, unknown> = {}) => {
     const r = await post(`/api/board/${enc(id)}/${action}`, b), d = await r.json();
     if (!r.ok) throw new Error(d.error || String(r.status));
     return d as { task?: BoardTask; ok?: boolean };

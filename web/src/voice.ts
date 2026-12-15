@@ -6,6 +6,7 @@ import { h } from './util';
 import './voice.css';
 import { SETTINGS_EVENT } from './settings';
 import { permDefault } from './permswitch';
+import { rememberedChoice } from './modelpick';
 import { cityHash } from './routes';
 
 type Lang = 'auto' | 'en' | 'ru' | 'he';
@@ -131,8 +132,9 @@ export class Voice {
     const v = this.view();
     // tasks start with the task form's defaults (its permissions switch, start right away, no pauses) and its model
     const q = new URLSearchParams({ lang: this.lang.value, mode: permDefault(), auto: '1', pause: '0' });
-    const model = lsGet('vz-board-model');
+    const { model, effort } = rememberedChoice();
     if (model) q.set('model', model);
+    if (effort) q.set('effort', effort);
     if (m) { q.set('pid', decodeURIComponent(m[1])); if (typeof v?.layer === 'string') q.set('layer', v.layer); }
     return q;
   }

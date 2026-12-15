@@ -9,6 +9,8 @@ import { cost as spend, view } from './view';
 import { notify } from './notify';
 import { thinking } from './thinking';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
+import { modelPick, taskModelPick } from './modelpick';
+import { effortLabel, usualModel, type ModelData } from './modelchoice';
 import { foldReply, phoneReply, rowPicker } from './phonelist';
 import { withoutSessions } from './sessiontasks';
 import { pickAuto, type SugCand } from './autosug';
@@ -21,10 +23,7 @@ import { attachable, attachButton, clearFiles, promptOf, uploading } from './att
 const STATE: Record<BoardTask['state'], string> = { routing: 'Finding project', unrouted: 'Pick project', targets: 'Pick projects', ready: 'Ready', queued: 'Queued', running: 'Running',
   'needs-you': 'Needs you', done: 'Done', failed: 'Failed', stopped: 'Stopped', paused: 'Paused' };
 const KIND: Record<BoardAsk['kind'], string> = { decision: 'Decide', secret: 'Secret', action: 'Do this', info: 'Tell it', approval: 'Approve', permission: 'Allow?' };
-const MODEL_KEY = 'vz-board-model';
 const MARK: Record<BoardStep['state'], string> = { todo: '○', running: '●', done: '✓', 'needs-you': '!', failed: '✕', stopped: '■' };
-const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
-const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch {} };
 const short = (s: string, n: number) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 // One line of a running task's work log: a verb, then what it acted on, muted ("Ran  npm test")
 const VERB: Record<string, string> = { Bash: 'Ran', PowerShell: 'Ran', Grep: 'Searched', Glob: 'Listed', Read: 'Read', Edit: 'Edited', MultiEdit: 'Edited', Write: 'Wrote',
@@ -56,7 +55,8 @@ export class BoardPanel {
   private text: HTMLTextAreaElement;
   private fitText: () => void;
   private pick: HTMLSelectElement;
-  private model: HTMLSelectElement;
+  // the model and effort the new tasks run on (modelpick.ts, kept per browser)
+  private model: ReturnType<typeof modelPick>;
   // the new-task box's permissions switch (kept per browser)
   private perm: PermMode = permDefault();
   private addBtn: HTMLButtonElement;
@@ -84,8 +84,6 @@ export class BoardPanel {
   private autoCands: (SugCand & { kind: 'reply' | 'task' | 'ask'; id: string })[] = [];
   private autoTried = new Set<string>();
 
-  // phone: the to-do first, then a short task box without the model picker (the project's
-  // model is the default), then the task list; the desktop keeps the box on top
   // a redraw that waited for the user to finish typing (touch screens: see render())
   private held = false;
   // phone: reply cards opened from their folded two-line form
@@ -102,15 +100,14 @@ export class BoardPanel {
       onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.isComposing && (e.ctrlKey || e.metaKey || opts.phone && !e.shiftKey)) { e.preventDefault(); this.add(); } } });
     this.fitText = autoGrow(this.text);
     this.offView = view.on(() => this.render()); // amounts follow the unit (share of the week or dollars)
-    this.pick = h('select', { class: 'bd-sel', title: 'Which project the task is for', 'aria-label': 'Project', onchange: () => this.nameDefault() }, h('option', { value: '' }, 'Find the project for me'));
-    this.model = h('select', { class: 'bd-sel', title: 'The model the session runs on', 'aria-label': 'Model', onchange: () => lsSet(MODEL_KEY, this.model.value) },
-      h('option', { value: '' }, 'Project’s model'));
+    this.pick = h('select', { class: 'bd-sel', title: 'Which project the task is for', 'aria-label': 'Project', onchange: () => this.model.paint() }, h('option', { value: '' }, 'Find the project for me'));
+    this.model = modelPick(() => this.modelData(this.pick.value || null));
     this.addBtn = h('button', { class: 'chip go', onclick: () => this.add() }, 'Add task');
     this.addErr = h('div', { class: 'bd-err' });
     this.todoEl = h('div', { class: 'bd-todo' });
     this.listEl = h('div', { class: 'bd-list' });
     const compose = h('div', { class: 'bd-compose' }, this.text,
-      h('div', { class: 'bd-row' }, this.pick, opts.phone ? null : this.model,
+      h('div', { class: 'bd-row' }, this.pick, this.model.el,
         permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, scope: 'for the tasks you add here' }),
         attachButton(() => this.text), opts.phone ? null : h('span', { class: 'bd-hint' }, 'Ctrl+Enter'), this.addBtn),
       this.addErr);
@@ -205,9 +202,9 @@ export class BoardPanel {
     this.addErr.textContent = '';
     // the task is in the list and the box is free for the next one before the server answers
     const id = newTaskId(), pid = this.pick.value || null;
-    const b = { id, text, pid, mode: this.perm, autoRun: true, pause: false, model: this.model.value || null };
+    const b = { id, text, pid, mode: this.perm, autoRun: true, pause: false, ...this.model.value() };
     this.pending.set(id, pendingTask({ id, text, pid, project: pid === '*' ? 'All projects' : this.nameOf(pid), mode: this.perm }));
-    this.text.value = ''; clearFiles(this.text); this.fitText(); this.pick.value = '';
+    this.text.value = ''; clearFiles(this.text); this.fitText(); this.pick.value = ''; this.model.paint();
     if (matchMedia('(pointer: coarse)').matches) this.text.blur(); // the keyboard would cover the new row
     this.render();
     this.listEl.querySelector(`[data-key="row:${id}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -299,20 +296,7 @@ export class BoardPanel {
         ...d.projects.map(p => h('option', { value: p.id }, p.name)));
       this.pick.value = want;
     }
-    // model picker, nested by maker (Anthropic → Opus 5.5, OpenAI → Luna): one group per CLI
-    // installed here; the task runs on the CLI of the model picked. Kept per browser.
-    const models = d.models || [], sig = models.map(m => m.id).join('|');
-    if (this.data && this.model.dataset.sig !== sig) {
-      const keep = this.model.dataset.sig ? this.model.value : lsGet(MODEL_KEY) || '';
-      this.model.dataset.sig = sig;
-      const opt = (m: { id: string; label: string }) => h('option', { value: m.id }, m.label);
-      const groups = d.groups || [];
-      this.model.replaceChildren(h('option', { value: '' }, 'Project’s model'),
-        ...(groups.length ? groups.map(g => h('optgroup', { label: `${g.label} · ${g.cli}` }, ...models.filter(m => (m.prov || groups[0].id) === g.id).map(opt)))
-          : models.map(opt)));
-      this.model.value = models.some(m => m.id === keep) ? keep : '';
-    }
-    this.nameDefault();
+    this.model.paint();
     // morph(): unchanged items stay put, with their typed text, open menus and hover (util.ts);
     // keepPlace(): what is on screen (the box being typed in) stays where it was
     this.autoCands = [];
@@ -344,21 +328,12 @@ export class BoardPanel {
     });
   }
 
-  // The empty model choice names the model the task will run on: the picked project's latest
-  // session's model, or (project still to be found) the one most tracked projects use.
-  private nameDefault() {
-    const d = this.data, opt = this.model.options[0];
-    if (!d || !opt) return;
-    const p = d.projects.find(x => x.id === this.pick.value);
-    let text = 'Project’s model';
-    if (p?.model) text += ` (${p.model.label})`;
-    else {
-      const count = new Map<string, number>();
-      for (const x of d.projects) if (x.tracked && x.model) count.set(x.model.label, (count.get(x.model.label) || 0) + 1);
-      const top = [...count].sort((a, b) => b[1] - a[1]);
-      if (top.length) text += top.length === 1 ? ` (${top[0][0]})` : ` (mostly ${top[0][0]})`;
-    }
-    if (opt.textContent !== text) opt.textContent = text;
+  // What the model picker offers for the picked project. No model picked = the project's latest
+  // session's, or (project still to be found) the one most tracked projects use.
+  private modelData(pid: string | null): ModelData | null {
+    const d = this.data;
+    if (!d) return null;
+    return { models: d.models || [], groups: d.groups || [], project: d.projects.find(x => x.id === pid)?.model || usualModel(d.projects) };
   }
 
   // ---------------------------------------------------------------- your to-do
@@ -1054,17 +1029,26 @@ export class BoardPanel {
           s.cost ? h('span', { class: 'bd-why' }, ' · ' + spend(s.cost)) : null,
           s.summary && s.state !== 'todo' ? h('div', { class: 'bd-sum' }, s.summary) : null)))) : null,
       t.runs.length ? h('div', { class: 'bd-runs' }, ...t.runs.map(r => h('div', { class: 'bd-run' },
-        h('b', {}, `Run ${r.n + 1}${r.step != null ? ` · step ${r.step}` : ''}`), h('span', {}, r.status), h('span', {}, r.ended ? dur(r.ended - r.started) : 'running'), r.cost ? h('span', {}, spend(r.cost)) : null,
+        h('b', {}, `Run ${r.n + 1}${r.step != null ? ` · step ${r.step}` : ''}`), h('span', {}, r.status), r.model ? h('span', {}, this.modelName(r.model) + (r.effort ? ' · ' + effortLabel(r.effort) : '')) : null, h('span', {}, r.ended ? dur(r.ended - r.started) : 'running'), r.cost ? h('span', {}, spend(r.cost)) : null,
         r.summary || r.error ? h('div', { class: 'bd-sum' }, r.summary || r.error) : null))) : null,
       answered.length ? h('div', { class: 'bd-qa' }, ...answered.map(a => h('div', {}, h('span', { class: 'bd-why' }, a.cmd ? `Command ${a.cmd}` : a.question), ' → ', h('b', {}, a.answer), a.auto ? h('span', { class: 'bd-why' }, ` (your answer in ${a.auto})`) : null))) : null,
       h('div', { class: 'bd-opts' },
         permSwitch(t.mode, m => this.act(t, 'mode', { mode: m }), { disabled: busy, scope: t.state === 'running' ? (t.live ? 'for this task, from now on' : 'for this task, from its next run') : 'for this task and its follow-ups' }),
+        this.taskModel(t, busy),
         h('label', { class: 'bd-auto', title: 'Stop after each step of the plan for you to check it' },
           h('input', { type: 'checkbox', checked: t.pause, disabled: busy, onchange: (e: Event) => this.act(t, 'pause', { pause: (e.target as HTMLInputElement).checked }) }), 'Pause after each step'),
         canFollow ? [note, h('button', { class: 'chip', disabled: busy, onclick: async () => { if (uploading(note)) { this.said(note, t.id); return; } await this.act(t, 'again', { note: promptOf(note) }, t.id); if (!this.errors.has(t.id)) this.drafts.delete(key); this.sent(note, t.id); } }, t.state === 'done' ? 'Send follow-up' : 'Continue'), sug] : null,
         t.state !== 'done' && t.state !== 'running' ? h('button', { class: 'chip', disabled: busy, title: 'Mark as done and drop its open questions', onclick: () => this.act(t, 'close') }, 'Mark done') : null,
         t.state !== 'running' ? h('button', { class: 'chip ghost', disabled: busy, onclick: () => this.act(t, 'delete') }, 'Delete') : null));
   }
+
+  // like /model and /effort in a session: what this task runs on from its next run
+  private taskModel(t: BoardTask, busy: boolean) {
+    const d = this.modelData(t.pid);
+    return d && taskModelPick(d, { model: t.model || null, effort: t.effort || null }, c => this.act(t, 'model', { ...c }),
+      { disabled: busy, scope: t.state === 'running' ? 'for this task, from its next run' : 'for this task and its follow-ups' });
+  }
+  private modelName(id: string) { return this.data?.models?.find(m => m.id === id)?.label || id.replace(/^claude-/, ''); }
 
   // A running Agent SDK task: what it did last (newest at the bottom), what it last said, and
   // a box to message it while it works (Enter sends, Shift+Enter is a new line)

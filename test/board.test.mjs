@@ -56,6 +56,23 @@ const settle = (id, states = ['done', 'failed', 'needs-you', 'paused', 'stopped'
 const pn = (o, name) => 'p' + /(?:^|\n)p(\d+): (\S+) /g[Symbol.matchAll](o.prompt).find(m => m[2] === name)?.[1];
 
 // ---------------------------------------------------------------- creating and routing
+test('the picked model and effort run the task, and can change before its next run', async () => {
+  agent.task('[t-effort]', {}, {});
+  const { task: t } = create({ text: '[t-effort] tidy up', pid: P.alpha.pid, model: 'claude-opus-5-5', effort: 'high', autoRun: true });
+  const done = await settle(t.id);
+  const run = () => agent.runs('[t-effort]').at(-1);
+  assert.deepEqual([run().want, run().effort], ['claude-opus-5-5', 'high']);
+  assert.deepEqual([done.runs[0].model, done.runs[0].effort], ['claude-opus-5-5', 'high']);
+  assert.match(boardAction(t.id, 'model', { model: 'claude-opus-5-5', effort: 'huge' }).error, /effort/);
+  assert.match(boardAction(t.id, 'model', { model: 'llama-9' }).error, /not available/);
+  boardAction(t.id, 'model', { model: null, effort: 'low' });
+  boardAction(t.id, 'again', { note: 'once more' });
+  await until('the second run', () => agent.runs('[t-effort]').length === 2);
+  assert.equal(run().effort, 'low');
+  await settle(t.id);
+  assert.equal(create({ text: '[t-bad] x', pid: P.alpha.pid, effort: '"; rm' }).task.effort, null);
+});
+
 test('create: a picked project, and the errors', () => {
   const r = create({ text: '[t-pick] tidy up', pid: P.alpha.pid });
   assert.equal(r.task.state, 'ready');
