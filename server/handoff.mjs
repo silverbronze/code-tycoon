@@ -80,7 +80,7 @@ export function signals(sid, now = Date.now()) {
 // ------------------------------------------------------------------ the brief
 // The conversation as plain lines, newest kept when it is too long (the first prompt always stays)
 export function digest(messages, max = DIGEST) {
-  const lines = messages.map(m => m.k === 'user' ? `\nUSER: ${clip(m.text, 1500)}`
+  const lines = messages.filter(m => m.k !== 'think').map(m => m.k === 'user' ? `\nUSER: ${clip(m.text, 1500)}`
     : m.k === 'text' ? `CLAUDE: ${clip(m.text, m.mid ? 400 : 3000)}`
     : m.k === 'tool' ? `  · ${m.name} ${clip(m.title, 120)}${m.err ? ' (failed)' : ''}`
     : m.k === 'handoff' ? `\n(started from a handoff brief)\nUSER: ${clip(m.text, 1500)}`

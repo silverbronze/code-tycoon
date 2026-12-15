@@ -10,76 +10,14 @@
 .ch-ttl h1 { margin: 0; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ch-sub { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ch-scroll { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; }
-.ch-col { max-width: 860px; margin: 0 auto; padding: 20px 20px 60px; }
-.ch-list { display: flex; flex-direction: column; gap: 10px; }
+.ch-col { max-width: 860px; margin: 0 auto; padding: 10px 20px 60px; }
+.ch-note { align-self: center; color: var(--muted); font-size: 12px; padding: 6px 10px; text-align: center; }
 .ch-empty { color: var(--muted); padding: 40px 0; text-align: center; }
 .ch-more { align-self: center; }
 
-/* your prompts: a box, like the input you typed them in */
-.ch-user { margin-top: 14px; }
-.ch-bubble { border: 1px solid var(--line-2); border-radius: 10px; padding: 9px 13px; background: #f6f6f6; overflow-wrap: anywhere; }
-.ch-time { color: var(--dim); font-size: 11px; margin: 3px 2px 0; }
-.ch-note { align-self: center; color: var(--muted); font-size: 12px; padding: 2px 10px; border-top: 1px dashed var(--line-2); border-bottom: 1px dashed var(--line-2); }
-
-/* Claude's replies: plain Markdown */
-.ch-text, .ch-bubble { line-height: 1.55; }
-.ch-text { overflow-wrap: anywhere; }
-.ch-text p, .ch-bubble p { margin: 0 0 8px; }
-.ch-text > :last-child, .ch-bubble > :last-child { margin-bottom: 0; }
-.ch-text h3, .ch-text h4, .ch-bubble h3, .ch-bubble h4 { margin: 12px 0 6px; font-size: 15px; }
-.ch-text h4, .ch-bubble h4 { font-size: 14px; }
-.ch-text ul, .ch-text ol, .ch-bubble ul, .ch-bubble ol { margin: 0 0 8px; padding-left: 22px; }
-.ch-text li, .ch-bubble li { margin: 2px 0; }
-.ch-text li > ul, .ch-text li > ol, .ch-bubble li > ul, .ch-bubble li > ol, .ch-text li > p { margin: 2px 0 0; }
-.ch-text blockquote, .ch-bubble blockquote { margin: 0 0 8px; padding-left: 12px; border-left: 3px solid var(--line-2); color: var(--muted); }
-.ch-text hr { border: 0; border-top: 1px solid var(--line); margin: 12px 0; }
-.ch-text code, .ch-bubble code { font: 12.5px var(--mono); background: rgba(0, 0, 0, 0.06); padding: 1px 4px; border-radius: 4px; }
-.ch-text a { color: var(--text); }
-.ch-link { text-decoration: underline dotted; }
-.ch-tblw { overflow-x: auto; margin: 0 0 8px; }
-.ch-tblw table { border-collapse: collapse; font-size: 13px; }
-.ch-tblw th, .ch-tblw td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
-.ch-tblw th { font-weight: 600; }
-.ch-pre { margin: 0 0 8px; font: 12px/1.5 var(--mono); background: #f6f6f6; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; overflow-x: auto; white-space: pre; max-height: 420px; overflow-y: auto; }
-.ch-pre.diff .add { background: #e6f4e6; display: block; }
-.ch-pre.diff .del { background: #fbe6e6; display: block; }
-
-/* a tool call: one line, unfolds to IN / OUT */
-/* the work (tool calls) reads as grey italic; Claude's words stay plain black */
-.ch-tool { font-size: 13px; font-style: italic; color: var(--muted); }
-.ch-tool .ch-tline { color: inherit; font-style: inherit; }
-.ch-tool .ch-tline b { font-weight: 500; }
-.ch-tool .ch-tbody { font-style: normal; color: var(--text); }
-.ch-text { color: var(--text); font-style: normal; }
-.ch-tline { display: flex; align-items: baseline; gap: 8px; width: 100%; min-width: 0; padding: 3px 4px; border: 0; background: none; text-align: left; border-radius: 6px; cursor: pointer; }
-.ch-tline:disabled { cursor: default; color: inherit; }
-.ch-tline:not(:disabled):hover { background: rgba(0, 0, 0, 0.05); }
-.ch-tline b { font-weight: 600; flex: none; }
-.ch-ttxt { font-family: var(--mono); font-size: 12px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ch-caret { margin-left: auto; color: var(--dim); flex: none; }
-.ch-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text); align-self: center; }
-.ch-dot.err { background: var(--red); }
-.ch-dot.live { background: none; border: 1.5px solid var(--text); animation: ch-blink 1s ease-in-out infinite; }
-@keyframes ch-blink { 50% { opacity: 0.25; } }
-.ch-tsum { margin-left: 19px; color: var(--muted); font: 12px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ch-tsum.err { color: var(--red); }
-.ch-tbody { margin: 4px 0 4px 19px; display: flex; flex-direction: column; gap: 6px; }
-.ch-io { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 6px; }
-.ch-lbl { font: 600 10.5px var(--mono); color: var(--dim); padding-top: 9px; }
-.ch-io .ch-pre { margin: 0; }
-.ch-io:first-child .ch-pre:not(.diff) { white-space: pre-wrap; overflow-wrap: anywhere; }
-.ch-tool.err .ch-io:last-child .ch-pre { border-color: var(--red); }
 .ch-working.ch-loading { justify-content: center; padding: 40px 0 8px; font-size: 14px; }
 .ch-retry { margin-top: 12px; height: 40px; }
 .ch-working { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; padding: 4px; }
-
-/* a fresh session's first prompt: the handoff brief it got, folded */
-.ch-hline { display: block; border: 0; background: none; padding: 2px 2px 4px; color: var(--muted); font-size: 12px; text-align: left; cursor: pointer; }
-.ch-hline a { color: var(--text); }
-.ch-brief { border-left: 3px solid var(--line-2); padding: 4px 0 4px 12px; margin: 0 0 8px; color: var(--muted); font-size: 13px; line-height: 1.5; }
-.ch-brief h3, .ch-brief h4 { margin: 8px 0 4px; font-size: 13px; color: var(--text); }
-.ch-brief p, .ch-brief ul, .ch-brief ol { margin: 0 0 6px; }
-.ch-brief ul, .ch-brief ol { padding-left: 20px; }
 
 /* a finished turn's reply: OK and Commit / Merge, as on its to-do card */
 .ch-reply { flex: none; border-top: 1px solid var(--line); background: var(--panel-solid); }

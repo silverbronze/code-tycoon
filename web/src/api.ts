@@ -362,11 +362,13 @@ export type PermAnswer = { choice: 'yes' | 'always' | 'no' | 'bypass'; dest?: st
 // One session as a conversation (server/conversation.mjs)
 export type ConvMsg =
   | { k: 'user'; ts: number | null; text: string; queued?: boolean }
-  | { k: 'text'; ts: number | null; text: string; mid?: boolean }
+  | { k: 'text'; ts: number | null; text: string; mid?: boolean; summed?: boolean }
   | { k: 'note'; ts: number | null; text: string }
   // a fresh session started from another one's page: the brief it got, folded, and the prompt
   | { k: 'handoff'; ts: number | null; from: string | null; title: string; brief: string; text: string }
-  | { k: 'tool'; ts: number | null; id: string | null; name: string; title: string; input: string; lang?: 'diff' | 'code' | 'shell'; out: string | null; err: boolean };
+  | { k: 'think'; ts: number | null; text: string; ms: number | null }
+  | { k: 'tool'; ts: number | null; id: string | null; tool: string;
+      end?: 'failed' | 'declined' | 'blocked' | 'stopped'; add?: number; del?: number; created?: boolean; rows?: number; name: string; title: string; input: string; lang?: 'diff' | 'code' | 'shell'; out: string | null; err: boolean };
 // the next prompt from a session's page (server/handoff.mjs)
 export type NextMode = 'auto' | 'continue' | 'fresh';
 export type NextPreview = { mode: 'continue' | 'fresh'; why: string; sure: boolean; ctx: number; canResume: boolean; perm?: PermMode;

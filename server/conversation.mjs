@@ -8,8 +8,10 @@ import { db } from './db.mjs';
 import { cleanPrompt, redact, noiseLine } from './transcript.mjs';
 import { isCodexFile } from './codex.mjs';
 import { isGeminiFile } from './gemini.mjs';
+import { boardTurn, withoutReport } from './boardprompt.mjs';
 
 const CLIP = 4000;
+const LONG_THOUGHT = 10e3;
 // a fresh session started from the session page (handoff.mjs) opens with this line
 export const MARK = '[Handoff from session ';
 
@@ -39,7 +41,7 @@ export function toolView(b, cwd) {
   const name = b.name || 'tool', i = b.input || {};
   const p = relTo(i.file_path || i.notebook_path || i.path, cwd);
   switch (name) {
-    case 'Read': return { name, title: p + (i.offset ? ` (from line ${i.offset})` : ''), input: '' };
+    case 'Read': return { name, title: p + (i.offset && i.limit ? ` (lines ${i.offset}-${Number(i.offset) + Number(i.limit) - 1})` : i.offset ? ` (from line ${i.offset})` : ''), input: '' };
     case 'Write': return { name, title: p, input: clip(i.content, 2500), lang: 'code' };
     case 'Edit': return { name, title: p, input: diff(i.old_string, i.new_string), lang: 'diff' };
     case 'MultiEdit': return { name, title: p, input: (i.edits || []).map(e => diff(e.old_string, e.new_string)).join('\n…\n'), lang: 'diff' };
@@ -70,11 +72,34 @@ function resultOf(c) {
   return '';
 }
 
+// What a finished call changed or read, counted before anything is clipped:
+//   add/del lines of an edit (and its diff with the lines around it), created, rows of output
+function factsOf(t, body, r) {
+  const f = {}, p = Array.isArray(r?.structuredPatch) ? r.structuredPatch : null;
+  if (p?.length) {
+    const rows = p.map(x => x.lines || []);
+    f.add = rows.flat().filter(l => l[0] === '+').length;
+    f.del = rows.flat().filter(l => l[0] === '-').length;
+    f.input = clip(rows.map(ls => ls.map(l => (l[0] || ' ') + ' ' + l.slice(1)).join('\n')).join('\n…\n'), 6000);
+  } else if (t.tool === 'Write' && !t.err && typeof r?.content === 'string') f.add = r.content.replace(/\n$/, '').split('\n').length;
+  if (r?.type === 'create') f.created = true;
+  f.rows = body.trim() ? body.replace(/\s+$/, '').split('\n').length : 0;
+  return f;
+}
+// how a failed call ended, in VS Code's words
+function endOf(out) {
+  if (/^The user doesn't want to (proceed|take this action)/.test(out)) return 'declined';
+  if (/requested permissions? to|has been denied|permission .*denied/i.test(out.slice(0, 300))) return 'blocked';
+  if (/^\[Request interrupted/.test(out)) return 'stopped';
+  return 'failed';
+}
+
 // Claude Code transcript lines -> messages, in order.
-//   { k: 'user', text }  { k: 'text', text }  { k: 'tool', id, name, title, input, out, err }  { k: 'note', text }
+//   { k: 'user', text }  { k: 'text', text, summed? }  { k: 'note', text }  { k: 'think', text, ms }
+//   { k: 'tool', id, tool, name, title, input, out, err, end?, add?, del?, created?, rows? }
 export function parseConversation(lines, cwd = null) {
   const out = [], tools = new Map();
-  let lastMsg = null;
+  let lastMsg = null, board = false;
   for (const line of lines) {
     if (!line || line[0] !== '{' || noiseLine(line)) continue;
     let o; try { o = JSON.parse(line); } catch { continue; }
@@ -86,7 +111,12 @@ export function parseConversation(lines, cwd = null) {
       const c = o.message?.content;
       if (Array.isArray(c)) for (const b of c) if (b?.type === 'tool_result') {
         const t = tools.get(b.tool_use_id);
-        if (t) { t.out = clip(resultOf(b.content)); t.err = !!b.is_error; }
+        if (t) {
+          const body = resultOf(b.content).replace(/^<tool_use_error>([\s\S]*)<\/tool_use_error>$/, '$1');
+          t.out = clip(body); t.err = !!b.is_error;
+          if (t.err) t.end = endOf(body);
+          Object.assign(t, factsOf(t, body, o.toolUseResult));
+        }
       }
       if (o.isMeta || (Array.isArray(c) && c.every(b => b?.type === 'tool_result'))) continue;
       const text = cleanPrompt(c);
@@ -96,6 +126,13 @@ export function parseConversation(lines, cwd = null) {
       if (/^\[Request interrupted by user/.test(text)) { out.push({ k: 'note', ts, text: 'Interrupted by you' }); continue; }
       const ho = parseHandoff(text);
       if (ho) { out.push({ k: 'handoff', ts, ...ho }); continue; }
+      const bt = boardTurn(text);
+      if (bt) {
+        board = true;
+        if (bt.text) out.push({ k: 'user', ts, text: bt.text });
+        for (const n of bt.notes) out.push({ k: 'note', ts, text: n });
+        continue;
+      }
       out.push({ k: 'user', ts, text });
       continue;
     }
@@ -113,8 +150,17 @@ export function parseConversation(lines, cwd = null) {
         if (lastMsg && lastMsg.mid === m.id && m.id) { lastMsg.text += '\n\n' + redact(b.text.trim()); continue; }
         lastMsg = { k: 'text', ts, text: redact(b.text.trim()), mid: m.id };
         out.push(lastMsg);
+      } else if (b?.type === 'thinking') {
+        // newer models write their updates between calls as a "thinking" block (thinkingDisplay
+        // 'updates'): VS Code shows those as Claude's words, marked summarized. A thought kept
+        // without its text shows only when it was a long one.
+        const said = String(b.thinking || '').trim(), ms = Number(o.thinkingDurationMs) || null;
+        if (said && o.thinkingDisplay === 'updates') out.push({ k: 'text', ts, text: redact(said), summed: true });
+        else if (said || ms >= LONG_THOUGHT) out.push({ k: 'think', ts, text: clip(said, 6000), ms });
+        else continue;
+        lastMsg = null;
       } else if (b?.type === 'tool_use') {
-        const t = { k: 'tool', ts, id: b.id, ...toolView(b, cwd), out: null, err: false };
+        const t = { k: 'tool', ts, id: b.id, tool: b.name || 'Tool', ...toolView(b, cwd), out: null, err: false };
         tools.set(b.id, t); out.push(t); lastMsg = null;
       }
     }
@@ -124,6 +170,7 @@ export function parseConversation(lines, cwd = null) {
   for (let i = out.length - 1; i >= 0; i--) {
     const m = out[i];
     delete m.mid;
+    if (board && m.k === 'text') { m.text = withoutReport(m.text); if (!m.text) { out.splice(i, 1); continue; } }
     if (m.k === 'user' || m.k === 'handoff' || m.k === 'note') work = false;
     else if (m.k === 'tool') work = true;
     else if (m.k === 'text' && work) m.mid = true;
@@ -140,7 +187,7 @@ function fromDb(sid) {
   for (const e of evs) { const l = byTask.get(e.task_id) || []; l.push(e); byTask.set(e.task_id, l); }
   for (const t of tasks) {
     out.push({ k: 'user', ts: t.ts, text: t.prompt || '(no text)' });
-    for (const e of byTask.get(t.id) || []) out.push({ k: 'tool', ts: e.ts, id: null, name: e.tool || e.kind, title: one(e.detail || e.path || e.target), input: '', out: null, err: false });
+    for (const e of byTask.get(t.id) || []) out.push({ k: 'tool', ts: e.ts, id: null, tool: e.tool || e.kind, name: e.tool || e.kind, title: one(e.detail || e.path || e.target), input: '', out: null, err: false });
   }
   return out;
 }
