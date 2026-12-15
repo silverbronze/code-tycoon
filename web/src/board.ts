@@ -8,6 +8,7 @@ import { h, skeleton, morph, heldBy, ago, dur, autoGrow, every, keepPlace, refit
 import { cost as spend, view } from './view';
 import { notify } from './notify';
 import { thinking } from './thinking';
+import { PermCard } from './permcard';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
 import { foldReply, phoneReply, rowPicker } from './phonelist';
 import { withoutSessions } from './sessiontasks';
@@ -108,7 +109,7 @@ export class BoardPanel {
     this.listEl = h('div', { class: 'bd-list' });
     const compose = h('div', { class: 'bd-compose' }, this.text,
       h('div', { class: 'bd-row' }, this.pick, opts.phone ? null : this.model,
-        permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, scope: 'for the tasks you add here' }),
+        permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, scope: 'for the tasks you add here', box: this.text }),
         attachButton(() => this.text), opts.phone ? null : h('span', { class: 'bd-hint' }, 'Ctrl+Enter'), this.addBtn),
       this.addWait, this.addErr);
     this.el = opts.phone
@@ -159,9 +160,10 @@ export class BoardPanel {
     const had = new Set(this.permsList.map(p => p.id));
     try { this.permsList = (await api.perms()).perms; } catch { return; }
     const fresh = this.permsList.filter(p => !had.has(p.id));
+    for (const id of [...this.permCards.keys()]) if (!this.permsList.some(p => p.id === id)) this.permCards.delete(id);
     if (fresh.length && notify.on && !(document.visibilityState === 'visible' && document.hasFocus())) {
       const p = fresh[0];
-      const n = new Notification('Claude asks for permission', { body: (p.project ? p.project + ': ' : '') + (p.cmd || p.tool), tag: 'perm-' + p.id, requireInteraction: true });
+      const n = new Notification(p.kind === 'question' ? 'Claude has a question' : p.kind === 'plan' ? 'Claude has a plan to accept' : 'Claude asks for permission', { body: (p.project ? p.project + ': ' : '') + (p.cmd || p.questions?.[0]?.question || p.head.join('')), tag: 'perm-' + p.id, requireInteraction: true });
       n.onclick = () => { window.focus(); n.close(); };
     }
     this.render();
@@ -426,39 +428,29 @@ export class BoardPanel {
         h('button', { class: 'chip ghost', title: 'Read the whole session: prompts, replies and tool calls', onclick: open }, 'Open session'),
         phone && this.unfolded.has(key) ? h('button', { class: 'chip ghost bd-less', onclick: () => { this.unfolded.delete(key); this.render(); } }, 'Less') : null),
       r.canFollow && !running ? h('div', { class: 'bd-answer' }, note,
-        permSwitch(r.perm === 'ask' ? 'ask' : 'full', m => this.replyAct(r, 'perm', { mode: m }), { disabled: busy, scope: 'for follow-ups of this session' }),
+        permSwitch(r.perm, m => this.replyAct(r, 'perm', { mode: m }), { disabled: busy, scope: 'for follow-ups of this session' }),
         h('button', { class: 'chip', disabled: busy, title: 'One more turn of the same session, run in the background in its folder (Ctrl+Enter)', onclick: send }, 'Send follow-up'), sug) : null,
       this.err(key));
   }
-  // a live permission request: Claude waits on it right now (server/perms.mjs)
+  // a live permission request: Claude waits on it right now (server/perms.mjs). Built once, then
+  // reused on every redraw: the card holds what is typed and picked in it (permcard.ts)
+  private permCards = new Map<string, { el: HTMLElement; card: PermCard }>();
   private permItem(p: PermRequest) {
-    const key = 'perm:' + p.id, busy = this.busy.has(key);
-    const left = Math.max(0, Math.round((p.until - Date.now()) / 1000));
-    const leftTxt = left >= 90 ? Math.round(left / 60) + ' min' : left + ' s';
+    const had = this.permCards.get(p.id);
+    if (had) { had.card.update(p); return had.el; }
+    const key = 'perm:' + p.id;
     const whose = p.owner.kind === 'task' ? 'Task' : p.owner.kind === 'reply' ? 'Follow-up' : 'Session';
-    const allAs = p.owner.kind === 'task' ? 'Allow all for this task' : 'Allow all for this session';
-    const fallback = p.owner.kind === 'session' ? 'then the session asks in its own window' : 'then it is blocked and comes back here as a question';
-    // the card leaves at once; it comes back with the error if the answer did not get through
-    const act = async (answer: string) => {
-      if (this.busy.has(key)) return;
-      this.busy.add(key); this.errors.delete(key);
-      await this.opt.run([key], () => api.answerPerm(p.id, answer), {
-        ok: () => { this.permsList = this.permsList.filter(x => x.id !== p.id); },
-        err: e => { this.errors.set(key, e.message); this.loadPerms(); } });
-      this.busy.delete(key); this.render();
-    };
-    return h('div', { class: 'bd-item perm-live', 'data-key': key },
-      h('div', { class: 'bd-ihead' }, h('span', { class: 'bd-tag alarm' }, 'Allow?'), p.project ? h('span', { class: 'bd-proj' }, p.project) : null,
-        p.title ? h('span', { class: 'bd-task', title: p.title }, whose + ': ' + short(p.title, 120)) : null,
-        h('span', { class: 'bd-part', title: 'Claude waits for your answer until then' }, 'waits ' + leftTxt)),
-      h('div', { class: 'bd-q' }, p.cmd ? 'Claude wants to run this command:' : `Claude wants to use ${p.tool}:`, p.why ? h('span', { class: 'bd-why' }, ' ', p.why) : null),
-      p.cmd ? h('pre', { class: 'bd-cmd' }, p.cmd) : p.detail ? h('pre', { class: 'bd-cmd' }, p.detail) : null,
-      h('div', { class: 'bd-opts' },
-        h('button', { class: 'chip go', disabled: busy, title: 'Let it run this once; the session carries on at once', onclick: () => act('Allow') }, 'Allow'),
-        h('button', { class: 'chip', disabled: busy, title: p.owner.kind === 'session' ? 'Allow every request of this session from Code Tycoon, without asking again' : 'Switch it to Bypass permissions: no more questions', onclick: () => act(allAs) }, allAs),
-        h('button', { class: 'chip', disabled: busy, title: 'Claude is told you said no and does without it', onclick: () => act('Deny') }, 'Deny'),
-        h('span', { class: 'bd-why' }, `No answer in ${leftTxt}: ${fallback}.`)),
-      this.err(key));
+    // it leaves at once, and comes back with the error if the answer did not get through
+    const card = new PermCard(p, b => {
+      this.opt.run([key], () => api.answerPerm(p.id, b), {
+        ok: () => { this.permsList = this.permsList.filter(x => x.id !== p.id); this.permCards.delete(p.id); },
+        err: e => { card.fail(e.message); this.loadPerms(); } });
+    });
+    const el = h('div', { class: 'bd-item perm-live', 'data-key': key },
+      h('div', { class: 'bd-ihead' }, h('span', { class: 'bd-tag alarm' }, p.kind === 'question' ? 'Question' : p.kind === 'plan' ? 'Plan' : 'Allow?'), p.project ? h('span', { class: 'bd-proj' }, p.project) : null,
+        p.title ? h('span', { class: 'bd-task', title: p.title }, whose + ': ' + short(p.title, 120)) : null), card.el);
+    this.permCards.set(p.id, { el, card });
+    return el;
   }
   private async replyAct(r: Reply, action: 'ok' | 'merge' | 'follow' | 'allow' | 'perm', b: Record<string, unknown> = {}) {
     const key = 'reply:' + r.sid;

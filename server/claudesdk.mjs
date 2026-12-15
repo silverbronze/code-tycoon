@@ -17,6 +17,7 @@
 // developers to offer claude.ai login or rate limits for their products, including agents
 // built on the Claude Agent SDK." That is why this stays off unless the user turns it on.
 import { findClaudeCli } from './paths.mjs';
+import { cliMode } from './permmodes.mjs';
 
 export const sdkOn = () => process.env.CODETYCOON_CLAUDE_SDK === '1';
 
@@ -35,7 +36,8 @@ const live = new Set();
 export const sdkSession = sid => !!sid && live.has(sid);
 
 // perms.mjs registers the function that shows an 'Allow?' card and waits for the answer:
-// asker({ session_id, tool_name, tool_input, cwd }, signal) -> 'allow' | 'allow-all' | 'deny' | null
+// asker({ session_id, tool_name, tool_input, permission_suggestions, cwd }, signal)
+// -> { behavior, updatedInput?, updatedPermissions?, message?, interrupt? } | null (no answer)
 let asker = null;
 export function setPermissionAsker(fn) { asker = fn; }
 
@@ -44,9 +46,6 @@ export function setPermissionAsker(fn) { asker = fn; }
 const BG_GRACE_MS = Number(process.env.CODETYCOON_SDK_BG_GRACE_MS) || 120e3;
 // a Stop gives the interrupted turn this long to end on its own before the process is closed
 const STOP_GRACE_MS = 5e3;
-
-const ruleOf = (tool, input) => typeof input?.command === 'string' && /^(Bash|PowerShell)$/.test(tool)
-  ? { toolName: tool, ruleContent: input.command } : { toolName: tool };
 
 // One line for the task card: "Edit web/src/board.ts", "Bash npm test"
 export function toolLabel(name, input = {}) {
@@ -69,7 +68,7 @@ export function toolLabel(name, input = {}) {
 // resolves like runClaude: { res, text, cost, total, sid, model, denials }
 export async function runClaudeSdk(o, model) {
   const query = await getQuery();
-  const full = o.perm === 'full';
+  let full = o.perm === 'full';
   // the input stream: the prompt, then whatever the user sends while it runs
   const queue = [];
   let wake = null, ended = false;
@@ -85,17 +84,13 @@ export async function runClaudeSdk(o, model) {
   push(o.prompt);
 
   let sid = o.resume || null;
-  const ask = async (tool, inp, { signal } = {}) => {
-    // questions go in the JSON report (the board's to-do), where the user answers them
-    if (tool === 'AskUserQuestion') return { behavior: 'deny', message: 'Nobody watches this session live. Put the question in your JSON report under "asks" and end the turn; the user answers it on the board.' };
+  const ask = async (tool, inp, { signal, suggestions } = {}) => {
+    // unattended (bypass permissions): questions go in the JSON report (the board's to-do)
+    if (tool === 'AskUserQuestion' && full && o.isDone) return { behavior: 'deny', message: 'Nobody watches this session live. Put the question in your JSON report under "asks" and end the turn; the user answers it on the board.' };
     if (!asker) return { behavior: 'deny', message: 'Nobody can answer permission requests here.' };
-    const d = await asker({ session_id: sid, tool_name: tool, tool_input: inp, cwd: o.cwd }, signal);
-    if (d === 'allow' || d === 'allow-all') {
-      // "Allow all": the rest of this run goes without asking (board.mjs sets the task to full too)
-      if (d === 'allow-all') handle.setMode('full');
-      return { behavior: 'allow', updatedInput: inp, updatedPermissions: [{ type: 'addRules', rules: [ruleOf(tool, inp)], behavior: 'allow', destination: 'session' }] };
-    }
-    return { behavior: 'deny', message: d === 'deny' ? 'The user denied this in Code Tycoon. Do not use it; do without it or say what is left.' : 'Nobody answered this permission request in time.' };
+    const d = await asker({ session_id: sid, tool_name: tool, tool_input: inp, permission_suggestions: suggestions, cwd: o.cwd }, signal);
+    if (!d) return { behavior: 'deny', message: 'Nobody answered this permission request in time.' };
+    return d.behavior === 'allow' ? { updatedInput: inp, ...d } : d;
   };
 
   const exe = findClaudeCli();
@@ -105,7 +100,7 @@ export async function runClaudeSdk(o, model) {
       cwd: o.cwd,
       ...(model ? { model } : {}),
       ...(exe ? { pathToClaudeCodeExecutable: exe } : {}),
-      permissionMode: full ? 'bypassPermissions' : 'acceptEdits',
+      permissionMode: cliMode(o.perm),
       // lets a running task switch to "Bypass permissions" (Allow all, the mode switch)
       allowDangerouslySkipPermissions: true,
       ...(!full && o.allow?.length ? { allowedTools: o.allow } : {}),
@@ -130,7 +125,7 @@ export async function runClaudeSdk(o, model) {
   const handle = {
     stopped: false, sdk: true,
     send(text) { if (ended) return false; push(String(text)); o.onEvent?.({ kind: 'you', label: String(text).replace(/\s+/g, ' ').slice(0, 200) }); return true; },
-    setMode(perm) { if (!ended) q.setPermissionMode(perm === 'full' ? 'bypassPermissions' : 'acceptEdits').catch(() => {}); },
+    setMode(perm) { full = perm === 'full'; if (!ended) q.setPermissionMode(cliMode(perm)).catch(() => {}); },
     kill() {
       if (stopping || closed) return;
       stopping = true;

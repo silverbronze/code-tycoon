@@ -29,7 +29,8 @@ import { modelFor } from './llm.mjs';
 import { onDomain, domainView, domainModel, build as buildDomain, stop as stopDomain, brief, dropBrief, settleInterrupted, watchCommits, checkCommits, setAuto } from './domain.mjs';
 import { autostartSupported, autostartInstalled, setAutostart } from './autostart.mjs';
 import { onReplies, listReplies, okAll as okAllReplies, repliesAction, replyContext } from './replies.mjs';
-import { onPerms, listPerms, onPermissionRequest, answerPerm, dropFor, dropRequest } from './perms.mjs';
+import { onPerms, listPerms, onPermissionRequest, onPermTool, answerPerm, dropFor, dropRequest } from './perms.mjs';
+import { setPermBase } from './permrun.mjs';
 import { onBoard, listBoard, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
 import { suggestNext } from './suggest.mjs';
 import { shotFile, headSha, SELF_ROOT } from './ship.mjs';
@@ -406,6 +407,8 @@ const server = http.createServer(async (req, res) => {
       if (pid && items.length && trackedSet().has(pid)) { city(pid); fanOut(pid, items); }
       return;
     }
+    // the prompt tool of a run we started (perms.mjs): the key in the path is the run's own
+    if (parts[0] === 'mcp' && parts[1]) return onPermTool(parts[1], await readBody(req), req, res);
     if (parts[0] === 'api') {
       if (parts[1] === 'projects' && parts.length === 2) {
         const all = u.searchParams.get('all') === '1';
@@ -553,12 +556,12 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, kvGet('view-prefs') || {}, req);
       }
       // the last reply of each of your sessions' finished turns: GET the list, POST .../<sid>/ok|merge|follow, POST /ok-all
-      // Claude's permission requests waiting for an answer (perms.mjs): GET the list, POST /<id> {answer}
+      // Claude's permission requests waiting for an answer (perms.mjs): GET the list, POST /<id> { choice, dest, text, command, answers }
       if (parts[1] === 'perms') {
         if (req.method !== 'POST') return send(res, 200, listPerms(), req);
         if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
         const b = JSON.parse(await readBody(req) || '{}');
-        const r = answerPerm(parts[2] || '', b.answer);
+        const r = answerPerm(parts[2] || '', typeof b.answer === 'string' ? b.answer : b);
         return send(res, r.error ? 409 : 200, r, req);
       }
       // a suggested next follow-up (suggest.mjs): GET /api/suggest/reply/<sid> | /api/suggest/task/<id>
@@ -791,6 +794,7 @@ server.on('error', e => {
 // still carry a localhost Host header (a reverse proxy in front sets it)
 server.listen(PORT, process.env.CODETYCOON_HOST || '127.0.0.1', () => {
   console.log(`Code Tycoon on http://127.0.0.1:${PORT}`);
+  setPermBase(`http://127.0.0.1:${PORT}`);
   startTunnel(); // reachable through a relay, when ~/.codetycoon/tunnel.json says where
   startUpdates(); // installs made by install.sh/install.ps1 keep themselves current
   // catch up tracked projects that changed while we were down

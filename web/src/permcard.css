@@ -1,0 +1,47 @@
+/* the approval prompt (permcard.ts) */
+.pm { outline: none; min-width: 0; }
+.pm-h { font-weight: 700; overflow-wrap: anywhere; }
+.pm-path { font-family: var(--mono); }
+.pm-why { color: var(--muted); font-size: 12.5px; margin-top: 2px; overflow-wrap: anywhere; }
+.pm-code { display: block; width: 100%; box-sizing: border-box; margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #f6f6f6; color: var(--text); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; resize: vertical; }
+.pm-diff span { display: block; }
+.pm-diff .add { background: #e6f4e6; }
+.pm-diff .del { background: #fbe6e6; }
+.pm-plan { margin-top: 8px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 8px; max-height: 46vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pm-plan.md { white-space: normal; }
+.pm-acts { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.pm-b, .pm-opt { display: flex; gap: 8px; width: 100%; text-align: left; padding: 7px 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg); color: var(--text); font: 500 13px var(--ui); cursor: pointer; overflow-wrap: anywhere; }
+.pm-b.go { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
+.pm-b:hover:not(:disabled), .pm-opt:hover { border-color: var(--text); }
+.pm-b:focus-visible, .pm-opt:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.pm-b:disabled { opacity: 0.45; cursor: default; }
+.pm-n { opacity: 0.6; }
+.pm-dest { text-decoration: underline dotted; text-underline-offset: 3px; }
+.pm-in { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg); color: var(--text); font: 13px var(--ui); resize: vertical; }
+.pm-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; color: var(--muted); font-size: 12px; }
+.pm-link { margin-left: auto; padding: 4px 0; border: 0; background: none; color: var(--muted); font: inherit; text-decoration: underline; cursor: pointer; }
+.pm-err { color: var(--red); font-size: 12.5px; margin-top: 6px; }
+.pm-err:empty { display: none; }
+.pm-q { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.pm-qt { font-weight: 600; }
+.pm-qh { margin-right: 8px; padding: 1px 6px; border: 1px solid var(--line-2); border-radius: 5px; font-size: 11.5px; color: var(--muted); }
+.pm-opt { flex-direction: column; gap: 2px; }
+.pm-opt span { color: var(--muted); font-size: 12.5px; }
+.pm-opt[aria-checked=true] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+.ch-perm { flex: none; border-top: 1px solid var(--line); background: var(--panel-solid); max-height: 70%; overflow: auto; }
+.ch-perm:empty { display: none; }
+.ch-perm > * { max-width: 860px; margin: 0 auto; padding: 12px 20px; box-sizing: border-box; }
+/* the mode menu (permswitch.ts), on <body> */
+.perm-menu { position: fixed; z-index: 1000; width: min(330px, calc(100vw - 16px)); box-sizing: border-box; padding: 5px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18); }
+.perm-menu button { display: block; width: 100%; padding: 8px 10px; border: 0; border-radius: 7px; background: none; color: var(--text); font: 600 13px var(--ui); text-align: left; cursor: pointer; }
+.perm-menu button span { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
+.perm-menu button:hover, .perm-menu button:focus-visible { background: rgba(0, 0, 0, 0.06); outline: none; }
+.perm-menu button[aria-checked=true] { box-shadow: inset 3px 0 0 var(--text); }
+.perm-menu p { margin: 4px 10px 5px; font-size: 11.5px; color: var(--muted); }
+@media (pointer: coarse) {
+  .pm-b, .pm-opt, .perm-menu button { min-height: 44px; font-size: 15px; }
+  .pm-b { align-items: center; }
+  .pm-in, textarea.pm-code { font-size: 16px; }
+}
+/* on a question the number keys pick an option, not a button */
+.pm-q ~ .pm-acts .pm-n { display: none; }

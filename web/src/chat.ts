@@ -6,7 +6,9 @@
 // fresh one with a handoff brief (server/handoff.mjs); Auto picks, and says why before you send.
 import './chat.css';
 import { replyBar } from './phonelist';
-import { api, type Reply, type Conversation, type ConvMsg, type NextMode, type NextPreview } from './api';
+import { PermCard } from './permcard';
+import { permSwitch, nextPerm, type PermMode } from './permswitch';
+import { api, live, type Reply, type Conversation, type ConvMsg, type NextMode, type NextPreview } from './api';
 import { h, morph, every, ago, shortTime, autoGrow } from './util';
 import { goBack } from './nav';
 import { thinking } from './thinking';
@@ -49,13 +51,16 @@ export class ChatView {
     this.sentAt = takeFresh(sid);
     this.scroller = h('div', { class: 'ch-scroll' }, h('div', { class: 'ch-col' }, this.list));
     this.composer = new Composer(this);
-    this.root = h('div', { class: 'chat', role: 'main' }, h('div', { class: 'ch-head' }, this.head, h('span', { class: 'vc-slot' })), this.scroller, this.replyEl, this.composer.el);
+    this.root = h('div', { class: 'chat', role: 'main' }, h('div', { class: 'ch-head' }, this.head, h('span', { class: 'vc-slot' })), this.scroller, this.replyEl, this.permEl, this.composer.el);
     parent.appendChild(this.root);
     this.waiting();
     this.load(true);
     this.offViewport = fitKeyboard(this.root);
     this.loadReply();
-    this.stop = every(3000, () => this.load(false));
+    const tick = every(3000, () => { this.load(false); if (this.perm || this.sentAt || this.state === 'working' || this.state === 'needs-you') this.loadPerms(); });
+    const off = live.on(m => { if (m.type === 'perms') this.loadPerms(); });
+    this.stop = () => { tick(); off(); };
+    this.loadPerms();
   }
 
   focusWhenReady(sid: string) {
@@ -64,6 +69,7 @@ export class ChatView {
     this.waiting();
     this.load(true);
     this.reply = null; this.replyMsg = ''; this.drawReply(); this.loadReply();
+    this.perm = null; this.permEl.replaceChildren(); this.loadPerms();
   }
 
   dispose() { this.disposed = true; this.stop(); clearTimeout(this.slowTimer); this.offViewport(); this.composer.dispose(); this.root.remove(); }
@@ -105,6 +111,29 @@ export class ChatView {
       if (!this.data && this.sentAt && e.status === 404 && Date.now() - this.sentAt < 120e3) morph(this.list, h('div', { class: 'ch-working', 'data-key': 'working' }, thinking(sid, 'Starting the new session')));
       else if (!this.data) { clearTimeout(this.slowTimer); morph(this.list, h('div', { class: 'ch-empty' }, e.status === 404 ? 'This session is not in Code Tycoon’s index.' : 'Could not load the conversation: ' + e.message, e.status === 404 ? null : h('br', {}), e.status === 404 ? null : this.retry())); }
     } finally { this.busy = false; }
+  }
+
+  // what Claude asks in this session right now, above the prompt box as in VS Code; one at a time,
+  // the oldest first
+  private permEl = h('div', { class: 'ch-perm', 'aria-live': 'polite' });
+  private perm: PermCard | null = null;
+  private async loadPerms() {
+    const sid = this.sid;
+    let p;
+    try { p = (await api.perms()).perms.find(x => x.sid === sid); } catch { return; }
+    if (this.disposed || sid !== this.sid) return;
+    if (!p) { this.perm = null; this.permEl.replaceChildren(); return; }
+    if (this.perm?.p.id === p.id) { this.perm.update(p); return; }
+    const id = p.id;
+    const card: PermCard = new PermCard(p, b => {
+      this.permEl.replaceChildren();
+      api.answerPerm(id, b).then(() => this.loadPerms(), e => { if (this.perm === card) { this.permEl.replaceChildren(card.el); card.fail(e.message); } });
+    });
+    this.perm = card;
+    this.permEl.replaceChildren(card.el);
+    // the number keys answer it, unless the user is typing something
+    const a = document.activeElement as HTMLTextAreaElement | null;
+    if ((!a || a === document.body || (this.root.contains(a) && !a.value)) && !matchMedia('(pointer: coarse)').matches) card.focus();
   }
 
   // the reply waiting on this session, if any (the conversation changed: it may have just finished)
@@ -214,6 +243,9 @@ class Composer {
   private modesOpen = false;
   private meta: HTMLElement;
   private hint: HTMLElement;
+  // the permissions mode of what is sent from here; the server keeps it per session
+  private perm: PermMode | null = null;
+  private permBox = h('span', { class: 'ch-permbox' });
   private mode: NextMode = (localStorage.getItem(MODE_KEY) as NextMode) || 'auto';
   private pv: NextPreview | null = null;
   private status = '';
@@ -229,7 +261,9 @@ class Composer {
     this.modes = h('div', { class: 'ch-modes', role: 'radiogroup', 'aria-label': 'How to send it' });
     this.hint = h('div', { class: 'ch-hint' });
     this.modeBtn = h('button', { class: 'ch-modebtn', 'aria-haspopup': 'true', 'aria-expanded': 'false', title: 'How to send it', onclick: () => { this.modesOpen = !this.modesOpen; this.draw(); } }) as HTMLButtonElement;
-    this.meta = h('div', { class: 'ch-cmeta' }, this.modeBtn, this.modes, this.hint);
+    this.meta = h('div', { class: 'ch-cmeta' }, this.permBox, this.modeBtn, this.modes, this.hint);
+    this.ta.addEventListener('keydown', e => { if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); this.setPerm(nextPerm(this.perm || 'full')); } });
+    this.setPerm(null);
     this.el = h('div', { class: 'ch-compose' }, h('div', { class: 'ch-ccol' },
       h('div', { class: 'ch-cbox' }, this.ta, attachButton(() => this.ta, 'ch-attach'), this.sendBtn), this.meta));
     attachable(this.el);
@@ -243,7 +277,8 @@ class Composer {
     this.preview();
   }
 
-  reset() { this.ta.value = ''; clearFiles(this.ta); this.pv = null; this.status = ''; this.warmed = ''; this.draw(); this.preview(); }
+  private setPerm(m: PermMode | null) { this.perm = m; this.permBox.replaceChildren(permSwitch(m || 'full', x => this.setPerm(x), { scope: 'for the prompts you send from here' })); }
+  reset() { this.setPerm(null); this.ta.value = ''; clearFiles(this.ta); this.pv = null; this.status = ''; this.warmed = ''; this.draw(); this.preview(); }
   dispose() { clearTimeout(this.tPreview); clearTimeout(this.tWarm); }
   // the conversation reloaded: the session may have started or stopped working
   sync() { this.draw(); }
@@ -262,7 +297,7 @@ class Composer {
     const n = ++this.seq, sid = this.view.sid;
     try {
       const p = await api.nextPreview(sid, this.ta.value, warm);
-      if (n === this.seq && sid === this.view.sid) { this.pv = p.error ? null : p; this.draw(); }
+      if (n === this.seq && sid === this.view.sid) { this.pv = p.error ? null : p; if (!this.perm && p.perm) this.setPerm(p.perm); this.draw(); }
     } catch { /* a session that isn't indexed yet: no hint */ }
   }
 
@@ -307,7 +342,7 @@ class Composer {
     if (uploading(this.ta)) { this.status = 'Wait a moment: a file is still uploading.'; this.draw(); return; }
     this.sending = true; this.status = this.mode === 'continue' ? '' : 'Writing the handoff brief and starting the new session…'; this.draw();
     try {
-      const r = await api.sendNext(this.view.sid, prompt, this.mode);
+      const r = await api.sendNext(this.view.sid, prompt, this.mode, this.perm || 'full');
       this.ta.value = ''; clearFiles(this.ta); this.ta.dispatchEvent(new Event('input'));
       if (r.mode === 'fresh' && r.sid) { freshSent = { sid: r.sid, at: Date.now() }; location.hash = '#/p/' + encodeURIComponent(this.view.pid) + '/chat/' + encodeURIComponent(r.sid); return; }
       if (r.mode === 'continue') this.view.sent();

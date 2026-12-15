@@ -24,6 +24,7 @@ import { isGeminiFile, geminiCwd } from './gemini.mjs';
 import { runAgent, provider, isModelFor } from './llm.mjs';
 import { repoOf, commitAll, ahead, mergeIntoBase, changedFiles } from './worktree.mjs';
 import { boardSids, denialAsks } from './board.mjs';
+import { toMode } from './permmodes.mjs';
 
 const WINDOW = 24 * 3600e3; // turns older than this drop off
 const TAIL = 2 * 1024 * 1024; // bytes read from the end of a transcript for the last reply
@@ -260,10 +261,11 @@ export function merge(sid) {
 
 // ------------------------------------------------------------------ follow-ups
 // What this session's follow-ups may run without asking: { allow: [rules], full, mode }. mode is
-// the switch on the card: 'full' (bypass permissions, the default) or 'ask'; full = the user
+// the switch on the card (permmodes.mjs, 'full' = bypass permissions, the default); full = the user
 // answered "Allow all" to a blocked command.
 const permOf = sid => ({ allow: [], full: false, mode: 'full', ...(kvGet('reply-perm:' + sid) || {}) });
-const permMode = p => p.full || p.mode !== 'ask' ? 'full' : 'ask';
+const permMode = p => p.full ? 'full' : toMode(p.mode);
+export const followMode = sid => permMode(permOf(sid));
 // After a restart: a follow-up whose blocked commands still wait for an answer
 function restore(sid) {
   const fu = kvGet('reply-follow:' + sid);
@@ -282,7 +284,7 @@ function runFollow(sid, s, cwd, shown, prompt) {
   follows.set(sid, f);
   keep(sid, f);
   changed();
-  runAgent({ want: isModelFor(s.model) ? s.model : null, tools: 'task', perm: permMode(p), allow: p.allow, resume: sid, persist: true,
+  runAgent({ want: isModelFor(s.model) ? s.model : null, tools: 'task', perm: permMode(p), asker: { kind: 'reply', sid }, allow: p.allow, resume: sid, persist: true,
     budgetUsd: FOLLOW_USD, cwd, prompt, timeoutMs: FOLLOW_MS })
     .then(({ text, denials }) => {
       // every command it was not allowed to run becomes a question on the card
@@ -349,12 +351,12 @@ export function allow(sid, b) {
   return { ok: true, done: `Allowed: the session goes on` };
 }
 
-// the card's switch: bypass permissions or ask, for this session's later follow-ups
-function setPerm(sid, mode) {
+// the card's permissions switch, for this session's later follow-ups
+export function setPerm(sid, mode) {
   if (!sessionRow(sid)) return { error: 'unknown session' };
   const p = permOf(sid);
-  p.mode = mode === 'ask' ? 'ask' : 'full';
-  if (p.mode === 'ask') p.full = false; // "Allow all" given earlier ends when the user asks to be asked
+  p.mode = toMode(mode);
+  if (p.mode !== 'full') p.full = false; // "Allow all" given earlier ends when the user asks to be asked
   kvSet('reply-perm:' + sid, p);
   changed();
   return { ok: true };
@@ -367,12 +369,14 @@ export function followRunning(sid) {
   const s = sessionRow(sid);
   return { sid, pid: s?.pid || null, title: follows.get(sid).prompt.replace(/\s+/g, ' ').slice(0, 140), mode: permMode(permOf(sid)) };
 }
-export function grantFollow(sid, answer, rules = []) {
+export function grantFollow(sid, { mode = null, rules = [], refused = [] }) {
   const p = permOf(sid);
-  if (/^allow all/i.test(answer)) p.full = true;
-  else if (/^allow/i.test(answer)) p.allow = [...new Set([...p.allow, ...rules])];
-  else { const f = follows.get(sid); if (f) f.liveDenied = [...(f.liveDenied || []), ...rules]; }
+  if (mode) { p.mode = toMode(mode); p.full = false; }
+  p.allow = [...new Set([...p.allow, ...rules])];
+  const f = follows.get(sid);
+  if (f && refused.length) f.liveDenied = [...(f.liveDenied || []), ...refused];
   kvSet('reply-perm:' + sid, p);
+  if (mode) changed();
 }
 
 // What suggest.mjs reads to propose the next follow-up: the prompt shown on the card and the

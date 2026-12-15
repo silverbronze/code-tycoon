@@ -19,6 +19,8 @@ import { GEMINI_HOME } from './gemini.mjs';
 import { costOf } from './prices.mjs';
 import { runClaudeSdk, sdkOn } from './claudesdk.mjs';
 import { ATTACH_DIR, mentionsAttachment } from './attach.mjs';
+import { cliMode } from './permmodes.mjs';
+import { openRun, closeRun, waitedMs, permArgs } from './permrun.mjs';
 
 const isClaudeModel = m => /claude|opus|sonnet|haiku|fable|mythos/i.test(m || '');
 const isCodexModel = m => /^(gpt-|o\d|codex)/i.test(m || '');
@@ -191,16 +193,18 @@ export function runAgent(o) {
 }
 
 // tools 'task' (the task board): every tool and the user's MCP servers, edits accepted; commands
-// need a rule in `allow` (or the user's settings) unless perm is 'full'. Blocked calls come back
-// as `denials`. `resume` continues an earlier session by id.
-function runClaude({ want, tools = 'none', cwd, prompt, budgetUsd, timeoutMs = 120e3, persist = false, name, onSpawn, env, perm = 'ask', allow = [], resume = null, dirs = [], sessionId = null }) {
+// need a rule in `allow` (or the user's settings) unless perm is 'full' (perm: permmodes.mjs). With
+// `asker` (whose run it is, permrun.mjs) what needs the user's OK is asked in Code Tycoon while it
+// runs, and waiting for the answer doesn't count against timeoutMs. Blocked calls come back as `denials`. `resume` continues an earlier session by id.
+function runClaude({ want, tools = 'none', cwd, prompt, budgetUsd, timeoutMs = 120e3, persist = false, name, onSpawn, env, perm = 'ask', allow = [], resume = null, dirs = [], sessionId = null, asker = null }) {
   const model = modelFor(want, 'claude');
   const task = tools === 'task';
+  const key = task ? openRun(asker, cwd, perm) : null;
   // dirs: more folders the session may read and edit (variadic, so a flag must follow)
   const args = ['-p', ...(dirs.length ? ['--add-dir', ...dirs] : []), '--output-format', 'json', ...(model ? ['--model', model] : []), ...(task ? [] : ['--strict-mcp-config']),
     ...(resume ? ['--resume', resume] : sessionId ? ['--session-id', sessionId] : []),
     ...(persist ? (name && !resume ? ['-n', name] : []) : ['--no-session-persistence', '--setting-sources', 'project']),
-    ...(task ? (perm === 'full' ? ['--dangerously-skip-permissions'] : ['--permission-mode', 'acceptEdits'])
+    ...(task ? [...(perm === 'full' ? ['--dangerously-skip-permissions'] : ['--permission-mode', cliMode(perm)]), ...permArgs(key)]
       : tools === 'edit' ? ['--permission-mode', 'acceptEdits', '--tools', 'Read,Edit,Write,Glob,Grep'] : ['--tools', tools === 'read' ? 'Read,Glob,Grep' : '']),
     ...(budgetUsd ? ['--max-budget-usd', String(budgetUsd)] : []),
     // variadic: keep it last (the prompt goes on stdin)
@@ -209,13 +213,21 @@ function runClaude({ want, tools = 'none', cwd, prompt, budgetUsd, timeoutMs = 1
     const p = spawn(findClaudeCli(), args, { cwd, windowsHide: true, env: { ...process.env, CODETYCOON_INTERNAL: persist ? '' : '1', VISUALIZER_INTERNAL: persist ? '' : '1', ...env } });
     onSpawn?.(p);
     let out = '', err = '';
-    const timer = setTimeout(() => { p.kill(); reject(new Error('timed out')); }, timeoutMs);
+    const start = Date.now();
+    let timer = null;
+    const tick = () => {
+      const left = start + timeoutMs + (key ? waitedMs(key) : 0) - Date.now();
+      if (left > 0) { timer = setTimeout(tick, left); return; }
+      p.kill(); reject(new Error('timed out'));
+    };
+    tick();
+    const over = () => { clearTimeout(timer); if (key) closeRun(key); };
     p.stdout.on('data', d => out += d);
     p.stderr.on('data', d => err += d);
     // Windows reports a missing cwd as ENOENT too
-    p.on('error', e => { clearTimeout(timer); reject(e.code !== 'ENOENT' ? e : !fs.existsSync(cwd) ? new Error('folder not found: ' + cwd) : new Error('Claude Code CLI not found (set CODETYCOON_CLAUDE, or install Codex)')); });
+    p.on('error', e => { over(); reject(e.code !== 'ENOENT' ? e : !fs.existsSync(cwd) ? new Error('folder not found: ' + cwd) : new Error('Claude Code CLI not found (set CODETYCOON_CLAUDE, or install Codex)')); });
     p.on('close', code => {
-      clearTimeout(timer);
+      over();
       if (p.stopped) return reject(new Error('stopped'));
       let j;
       try { j = JSON.parse(out); } catch { return reject(new Error(`claude exited ${code}: ${(err || out).slice(0, 300)}`)); }
@@ -310,7 +322,7 @@ function runGemini({ want, tools = 'none', cwd, prompt, timeoutMs = 120e3, persi
   const cli = findGeminiCli();
   if (!cli) return Promise.reject(new Error('Gemini CLI not found (set CODETYCOON_GEMINI, or install Claude Code)'));
   const model = modelFor(want, 'gemini');
-  const mode = tools === 'task' ? (perm === 'full' ? 'yolo' : 'auto_edit') : tools === 'edit' ? 'auto_edit' : 'plan';
+  const mode = tools === 'task' ? (perm === 'full' ? 'yolo' : perm === 'manual' ? 'default' : perm === 'plan' ? 'plan' : 'auto_edit') : tools === 'edit' ? 'auto_edit' : 'plan';
   const args = [...cli.slice(1), '-o', 'json', '--skip-trust', '--approval-mode', mode, ...(model ? ['-m', model] : []),
     ...(resume ? ['--resume', resume] : []), ...(dirs.length ? ['--include-directories', dirs.join(',')] : [])];
   const home = persist ? null : geminiJobHome();
