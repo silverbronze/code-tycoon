@@ -283,6 +283,8 @@ export interface BoardTask {
   tldr?: string | null; seen?: boolean;
   // answer: the full answer when the task asked a question (kept across later runs)
   answer?: string | null;
+  // written on the Analytics page (askbox.ts), which lists only these
+  analytics?: 'plan' | 'api' | null;
   // group: the text it was split from (i of n); after/wait: the task it waits for, while that one isn't done
   group: { id: string; i: number; n: number; source: string; fan?: boolean; names?: string[] } | null; after: string | null;
   // fan: one change for several projects, waiting (state 'targets') for the user to confirm them
@@ -432,7 +434,9 @@ export const api = {
   boardLite: (pid: string) => get<Board>(`/api/board?pid=${enc(pid)}&lite=1`),
   // every installed CLI's models and effort levels, and what this project's tasks run on by default
   taskModels: (pid: string) => get<ModelData>('/api/board/models?pid=' + enc(pid)),
-  addTask: async (b: { id?: string; text: string; pid?: string | null; mode: PermMode; autoRun: boolean; pause?: boolean; model?: string | null; effort?: string | null }) => {
+  addTask: async (b: { id?: string; text: string; pid?: string | null; mode: PermMode; autoRun: boolean; pause?: boolean; model?: string | null; effort?: string | null;
+    // written on the Analytics page, which shows amounts in this unit
+    scope?: 'analytics'; unit?: 'plan' | 'api' }) => {
     const r = await post('/api/board', b), d = await r.json();
     if (!r.ok) throw new Error(d.error || String(r.status));
     return d as { task: BoardTask };
@@ -448,12 +452,6 @@ export const api = {
   track: (id: string) => post(`/api/projects/${enc(id)}/track`),
   untrack: (id: string) => post(`/api/projects/${enc(id)}/untrack`),
   trends: (days: number) => get<Trends>(`/api/trends?days=${days}`),
-  // a question about the analytics, answered by one model call (server/askanalytics.mjs)
-  askAnalytics: async (q: string, mode: 'plan' | 'api') => {
-    const r = await post('/api/analytics/ask', { q, mode }), d = await r.json().catch(() => ({}));
-    if (!r.ok || !d.answer) throw new Error(d.error || String(r.status));
-    return d.answer as string;
-  },
   coach: (days: number, pid?: string | null) => get<Coach>(`/api/coach?days=${days}${pid ? '&pid=' + enc(pid) : ''}`),
   coachSession: (sid: string) => get<CoachSession>(`/api/coach/session/${enc(sid)}`),
   alerts: (pid?: string) => get<{ alerts: Alert[] }>(`/api/alerts${pid ? '?pid=' + enc(pid) : ''}`),

@@ -13,7 +13,8 @@ function dbFile() {
     return now;
   } catch { return old; }
 }
-export const db = new DatabaseSync(process.env.CODETYCOON_DB || dbFile());
+export const DB_FILE = process.env.CODETYCOON_DB || dbFile();
+export const db = new DatabaseSync(DB_FILE);
 db.exec(`
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous = NORMAL;

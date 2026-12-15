@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { foldTurns, foldWords, makeFold, endWords, liveWords } from '../web/src/convfold.ts';
 import { boardTurn, withoutReport } from '../server/boardprompt.mjs';
+import { analyticsNote } from '../server/askanalytics.mjs';
 import { parseConversation } from '../server/conversation.mjs';
 
 let n = 0;
@@ -64,6 +65,7 @@ End your reply with this JSON report as the very last thing: {"status": "done"}`
 test('a board session shows the words you typed, not the board\'s instructions', () => {
   assert.deepEqual(boardTurn(FIRST), { text: 'Fix the login\n\nIt breaks on Safari', notes: [] });
   assert.deepEqual(boardTurn(FIRST + '\n\nThe board planned this task in steps:\n1. Look: not started\n\nNow do step 1: Look\nDo only this step'), { text: 'Fix the login\n\nIt breaks on Safari', notes: ['Step 1: Look'] });
+  assert.equal(boardTurn(FIRST.replace('This task is one part of a longer message; the other parts', () => analyticsNote({}))).text, 'Fix the login\n\nIt breaks on Safari', 'the page\'s numbers are not your words');
   assert.equal(boardTurn('Fix the login'), null);
 });
 

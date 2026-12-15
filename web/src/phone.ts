@@ -20,7 +20,7 @@ import { withoutSessions } from './sessiontasks';
 import { resetsAt } from './pulse';
 import { settingsButton } from './settings';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
-import { phoneSessions, chatHash, limitWarning, phoneTab, tabHash, type PhoneTab } from './phonelist';
+import { phoneSessions, chatHash, limitWarning, phoneTab, homeTab, tabHash, type PhoneTab } from './phonelist';
 import { SetupBanner } from './setupbanner';
 import { answered } from './busy';
 import { newTaskId, pendingTask, startStage, withPending } from './sending';
@@ -83,7 +83,7 @@ export class PhoneHome {
   private todoNone = h('div', { class: 'ph-slot ph-todo-none' });
   private tab: PhoneTab = phoneTab(location.hash);
   private tabs = h('nav', { class: 'ph-tabs', role: 'tablist' });
-  private onHash = () => this.show(phoneTab(location.hash));
+  private onHash = () => { const t = homeTab(location.hash); if (t) this.show(t); };
   private off: () => void;
   private tick: ReturnType<typeof refresher>;
   private stopLimits: () => void;

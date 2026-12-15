@@ -4,6 +4,7 @@
 // The wordings are board.mjs's (firstPrompt, stepPrompt, followUp, cutShortPrompt, a failed ship).
 const OPEN = "You are working on a task from the user's task board.";
 const AFTER_TASK = [
+  'The user wrote this on the Analytics page of Code Tycoon,',
   "This is a question about the user's projects as a whole,",
   'The user asked for this same change in ',
   'This task is one part of a longer message; the other parts',

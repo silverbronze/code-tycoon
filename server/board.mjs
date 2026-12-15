@@ -30,10 +30,15 @@
 // sites still use Stripe v2") is neither: it needs one answer that looks at all of them.
 // It runs as ONE session in a folder of its own (ACROSS_CWD) that can read every project
 // folder (--add-dir) and is told not to change anything (t.across).
+//
+// A task written on the Analytics page (create({ scope: 'analytics' }), t.analytics) is an across
+// task under the project name "Analytics": the same session, follow-ups, questions and list as any
+// other, with the page's numbers in its prompt (askanalytics.mjs) and allowed to do what it asks.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { db } from './db.mjs';
+import { digest, analyticsNote } from './askanalytics.mjs';
 import { SUMMARIZER_CWD, OWN_DIR_RE, CLAUDE_PROJECT_DIRS, DATA_DIR } from './paths.mjs';
 import { listProjects } from './indexer.mjs';
 import { runAgent, provider, codexBlocked, modelGroups, isPickable, providerOf, effectiveModel, modelFor, effortFor, refreshCatalogs } from './llm.mjs';
@@ -53,6 +58,7 @@ const SURE = 0.7; // below this the user picks the project
 // it out of the project list and the city
 const ACROSS_CWD = path.join(DATA_DIR, 'across');
 const ALL = 'All projects';
+const ANALYTICS_CWD = path.join(DATA_DIR, 'analytics');
 const ASK_KINDS = new Set(['decision', 'secret', 'action', 'info', 'approval']);
 
 const listeners = [];
@@ -166,6 +172,21 @@ const acrossList = () => profiles().filter(p => fs.existsSync(p.root));
 function setAcross(t, route) {
   fs.mkdirSync(ACROSS_CWD, { recursive: true });
   Object.assign(t, { pid: null, project: ALL, root: ACROSS_CWD, route, state: 'ready', fan: null, across: true });
+}
+
+// a task from the Analytics page: nothing to route, it reads the page's numbers
+function setAnalytics(t, unit) {
+  fs.mkdirSync(ANALYTICS_CWD, { recursive: true });
+  Object.assign(t, { pid: null, project: 'Analytics', root: ANALYTICS_CWD, route: { how: 'you', why: 'Written on the Analytics page', conf: 1, picks: [] },
+    state: 'ready', fan: null, across: true, analytics: unit === 'api' ? 'api' : 'plan',
+    planned: true }); // mostly questions: no planning call first (the session can still report a plan)
+}
+// the page's numbers as they are now, also left in the task's folder for follow-ups
+function analyticsData() {
+  const data = digest(), file = path.join(ANALYTICS_CWD, 'analytics.json');
+  fs.mkdirSync(ANALYTICS_CWD, { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(data, null, 1));
+  return { data, file };
 }
 
 // several lines, or a list: may hold tasks for several projects
@@ -298,6 +319,10 @@ function runNote(t) {
   return 'The user answers while you work: a permission prompt, a question you ask with the AskUserQuestion tool and a plan you present with ExitPlanMode all reach them live, and you wait for the answer. Use AskUserQuestion for a choice that changes the result; leave in your report\'s "asks" only what they must do outside this session, or what nobody answered in time.'
     + (t.mode === 'plan' ? ' You start in plan mode: look around first, then present your plan with ExitPlanMode. Once the user approves it, carry it out in this same turn.' : '');
 }
+function analyticsPart(t) {
+  const { data, file } = analyticsData();
+  return analyticsNote(data, { unit: t.analytics, file });
+}
 function firstPrompt(t) {
   // plan mode has Claude Code's own plan and its approval, so no board plan on top
   const d = depOf(t), planning = !t.steps.length && t.mode !== 'plan';
@@ -305,7 +330,11 @@ function firstPrompt(t) {
 
 Task:
 ${t.text}
-${t.across ? `
+${t.analytics ? `
+${analyticsPart(t)}
+The user's projects (name: folder), which you can read:
+${acrossList().map(p => `- ${p.name}: ${p.root}`).join('\n')}
+` : t.across ? `
 This is a question about the user's projects as a whole, so you are not in any one of them: you run in a scratch folder and can read every project folder below. Look at each project the question is about (files, git state, configs; read-only commands such as \`git -C <folder> status\` are fine), then answer the question itself in your reply: the list, the names, the comparison, with the project names the user knows. Change nothing: do not edit, create or delete files in any project, and do not commit, install or push. A project whose folder can't be read: say so, don't guess.
 The user's projects (name: folder):
 ${acrossList().map(p => `- ${p.name}: ${p.root}`).join('\n')}
@@ -559,6 +588,7 @@ function run(t, retry = true) {
   // a run that ended without its report goes on in the same session, on the same step
   const cut = resume && t.cutShort;
   t.cutShort = null;
+  if (t.analytics && last >= 0) { try { analyticsData(); } catch (e) { console.error('[board] analytics:', e.message); } } // today's numbers for a follow-up
   const step = cut ? t.steps.find(s => s.n === cut.step) || null : pickStep(t, retry);
   const prompt = cut ? cutShortPrompt(cut)
     : step ? stepPrompt(t, step, resume) : last < 0 ? firstPrompt(t) : resume ? followUp(t)
@@ -1060,13 +1090,14 @@ function treeFor(t) {
   return TREES && !!t.root && !!repoOf(t.root);
 }
 // a run in the main folder (no worktree): one per project at a time
-const rootBusy = pid => [...tasks.values()].some(x => x.pid === pid && x.state === 'running' && !x.tree);
+// (a task without a project runs in a scratch folder: any number side by side)
+const rootBusy = pid => !!pid && [...tasks.values()].some(x => x.pid === pid && x.state === 'running' && !x.tree);
 function next(pid) {
   let free = !rootBusy(pid);
   const qs = [...tasks.values()].filter(x => x.pid === pid && x.state === 'queued' && !blockedBy(x)).sort((a, b) => a.created - b.created);
   for (const q of qs) {
     if (treeFor(q)) run(q);
-    else if (free) { run(q); free = false; }
+    else if (free) { run(q); free = !pid; }
   }
 }
 // a task finished: whatever waited for it may start now
@@ -1091,7 +1122,8 @@ const taskProv = t => t.model && isPickable(t.model) ? providerOf(t.model) : pro
 const taskEffort = t => { const prov = taskProv(t); return effortFor(t.effort, modelFor(taskModel(t), prov), prov); };
 
 // id: picked by the page, which already shows the task under it (web/src/sending.ts)
-export function create({ id, text, pid, mode, autoRun, pause, model, effort }) {
+// scope 'analytics': written on the Analytics page; unit: how that page shows amounts
+export function create({ id, text, pid, mode, autoRun, pause, model, effort, scope, unit }) {
   text = String(text || '').trim();
   if (!text) return { error: 'write a task first' };
   if (text.length > 8000) return { error: 'task is too long (8000 characters at most)' };
@@ -1099,6 +1131,12 @@ export function create({ id, text, pid, mode, autoRun, pause, model, effort }) {
   const t = { ...blank(), text, mode: toMode(mode), autoRun: !!autoRun, pause: !!pause, model: isPickable(model) ? model : null, effort: isEffort(effort) ? effort : null };
   if (/^[0-9a-f]{10}$/.test(id || '') && !tasks.has(id)) t.id = id;
   tasks.set(t.id, t);
+  if (scope === 'analytics') {
+    setAnalytics(t, unit);
+    save(t);
+    if (t.autoRun) start(t.id);
+    return { task: view(t) };
+  }
   const p = pid && pid !== '*' && profiles().find(x => x.id === pid);
   if (pid && pid !== '*' && !p) { tasks.delete(t.id); return { error: 'unknown project' }; }
   if (pid === '*') {

@@ -1,7 +1,7 @@
 // Phone lists show each session once (web/src/phonelist.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-const { phoneSessions, chatHash, foldReply, plainPreview, replyBar, needsAnswer, phoneReply, limitWarning, phoneTab, tabHash, rowPicker } = await import('../web/src/phonelist.ts');
+const { phoneSessions, chatHash, foldReply, plainPreview, replyBar, needsAnswer, phoneReply, limitWarning, phoneTab, homeTab, tabHash, rowPicker } = await import('../web/src/phonelist.ts');
 
 const s = (id, state, since = 1) => ({ id, state, since });
 
@@ -111,4 +111,10 @@ test('a task waiting for its project carries the picker on its row', () => {
   assert.equal(rowPicker('unrouted'), 'route');
   assert.equal(rowPicker('targets'), 'targets');
   for (const s of ['routing', 'ready', 'running', 'needs-you', 'done', 'failed']) assert.equal(rowPicker(s), null);
+});
+
+// regression: leaving the home for Analytics, the home took the new address as its own and put '#/' back; Analytics' Home button then did nothing
+test('the home page only follows its own addresses', () => {
+  assert.deepEqual(['', '#', '#/', '#/todo'].map(homeTab), ['sessions', 'sessions', 'sessions', 'todo']);
+  for (const x of ['#/analytics', '#/analytics/llm', '#/p/c%3A%2Fx', '#/p/c%3A%2Fx/chat/a']) assert.equal(homeTab(x), null, x);
 });

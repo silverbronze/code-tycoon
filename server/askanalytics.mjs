@@ -1,16 +1,11 @@
-// The Analytics page's question box (POST /api/analytics/ask): a question about usage, sessions,
-// models, tokens or tools is answered by one tool-less model call over a digest of the same
-// numbers the page charts (trends.mjs, plus per-project spend and the plan's week). It only
-// answers about the analytics: a request to do work ("fix the login", "start a task") is turned
-// down, since work goes through the task box on the home page.
-import { db } from './db.mjs';
+// What a task from the Analytics page gets to read (board.mjs, t.analytics): the same numbers the
+// page charts (trends.mjs, plus per-project spend and the plan's week), in its first prompt and in
+// a file in its folder that is written again before every run, so a follow-up sees today's numbers.
+import { db, DB_FILE } from './db.mjs';
 import { trends } from './trends.mjs';
 import { planUsage } from './planshare.mjs';
-import { SUMMARIZER_CWD } from './paths.mjs';
-import { runAgent } from './llm.mjs';
 
 const DAY = 864e5;
-export const MAX_Q = 1000;
 
 const r2 = n => (typeof n === 'number' && isFinite(n) ? Math.round(n * 100) / 100 : n);
 
@@ -48,38 +43,16 @@ export function digest({ days = 30, now = Date.now(), plan = planUsage() } = {})
   };
 }
 
-// mode: how the page shows amounts ('plan' = share of the plan's week, 'api' = dollars)
-export function promptFor(q, data, mode = 'plan') {
-  const plan = mode === 'plan' && data.plan?.percentOfWeekPerDollar;
-  return `You answer questions on the Analytics page of Code Tycoon, a local app that tracks a developer's coding-agent sessions (Claude Code, Codex, Gemini CLI) across their projects. Below is the page's data as JSON. Answer the developer's question from it.
-
-Rules:
-- Only answer questions about this data: usage, spend, plan limits, sessions, projects, models, tokens, cache, tools, when they work, and what the numbers suggest.
-- You cannot do anything: no code changes, no tasks, no sessions, no settings. If the question asks you to do work or is not about this data, say in one sentence that this box only answers questions about the analytics, and that work goes in the task box on the home page. Do not attempt it.
-- Use only numbers that are in the data or follow from it; if the data cannot answer, say what is missing. Never invent figures.
-- "cost" values are API-equivalent US dollars (what the same calls would cost on the API), not money paid.${plan ? ` The developer reads amounts as a share of their plan's weekly limit: one dollar is about ${data.plan.percentOfWeekPerDollar}% of the week, so give amounts as a percent of the week (dollars only if asked).` : ''}
-- Be short and plain: a direct answer first, then at most a few short lines or a short list. No headings, no tables, no markdown bold. Answer in the language of the question.
+// The part of the task's prompt about the analytics. unit: how the page shows amounts ('plan' =
+// share of the plan's week, 'api' = dollars); file: where the same data is on disk
+export function analyticsNote(data, { unit = 'plan', file = 'analytics.json' } = {}) {
+  const plan = unit !== 'api' && data.plan?.percentOfWeekPerDollar;
+  return `The user wrote this on the Analytics page of Code Tycoon, a local app that tracks their coding-agent sessions (Claude Code, Codex, Gemini CLI) across their projects. It is about that page's numbers: usage, spend, plan limits, sessions, projects, models, tokens, cache, tools, when they work. The page's data is below as JSON, and in ${file}, which is written again before each of your turns.
+- A question: answer it in the report's "answer", from these numbers. Most questions need nothing more: answer at once, without looking around. Never invent figures. When the data is not detailed enough (one day by project, one session's prompts), read more from the app's SQLite database ${DB_FILE}: open it read-only (node:sqlite, \`new DatabaseSync(file, { readOnly: true })\`; tables usage, sessions, tasks, projects; ts in milliseconds) and never write to it.
+- "cost" values are API-equivalent US dollars (what the same calls would cost on the API), not money paid.${plan ? ` The user reads amounts as a share of their plan's weekly limit: one dollar is about ${data.plan.percentOfWeekPerDollar}% of the week, so give amounts as a percent of the week (dollars only if asked).` : ''}
+- Be short and plain: a direct answer first, then at most a few short lines, a short list or a small table. Answer in the language of the question.
+- Work the user asks for (a report file, a fix for a habit that wastes usage, a change in a project's settings or CLAUDE.md): do it. You run in a scratch folder, so put new files there unless the task says where. Change a project's files only when the task asks for a change there, only what it asks, and name every file you changed; a question changes nothing.
 
 Data:
-${JSON.stringify(data)}
-
-Question:
-"""${q}"""
-
-Reply with JSON only: {"answer": "..."}`;
-}
-
-// -> { answer } | { error }
-export async function askAnalytics({ q, mode, days } = {}, { run = runAgent, now = Date.now(), plan } = {}) {
-  q = String(q || '').trim();
-  if (!q) return { error: 'ask a question' };
-  if (q.length > MAX_Q) return { error: `keep the question under ${MAX_Q} characters` };
-  let data;
-  try { data = digest({ days: Number(days) || 30, now, plan }); } catch (e) { return { error: 'could not read the analytics: ' + e.message }; }
-  try {
-    const { res, text } = await run({ want: 'map', tools: 'none', cwd: SUMMARIZER_CWD, prompt: promptFor(q, data, mode === 'api' ? 'api' : 'plan'), timeoutMs: 120e3 });
-    const answer = String(res?.answer ?? text ?? '').trim();
-    if (!answer) return { error: 'no answer came back' };
-    return { answer: answer.slice(0, 6000) };
-  } catch (e) { return { error: e.message }; }
+${JSON.stringify(data)}`;
 }
