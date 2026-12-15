@@ -22,6 +22,10 @@ function addProject(name, root) {
 for (const name of ['alpha', 'beta', 'gamma', 'delta']) addProject(name, repo({ 'README.md': `# ${name}\n`, 'src/app.js': 'export const v = 1;\n' }, name));
 { const d = scratch('plainproj'); write(d, { 'package.json': '{"name":"plainproj"}' }); addProject('plainproj', d); }
 
+// a project whose package goes by another name than its folder, and one with a template's name
+addProject('oldfolder', repo({ 'package.json': '{"name":"@me/zebra-tycoon"}' }, 'oldfolder'));
+addProject('starter1', repo({ 'package.json': '{"name":"my-app"}' }, 'starter1'));
+
 const recipe = (check, ship) => ({ recipe: { check: [{ run: check, when: null }], ship: [{ run: ship, when: null }], verify: null, live: null, screenshot: false, notes: null }, confirmed: true, off: false });
 const ok = 'node -e "process.exit(0)"', fail = 'node -e "console.error(\'2 tests failed\'); process.exit(1)"';
 const shipCmd = 'node -e "require(\'fs\').writeFileSync(\'SHIPPED\', \'1\')"';
@@ -30,7 +34,7 @@ kvSet('ship:' + P.delta.pid, recipe(fail, shipCmd));
 
 const board = await import('../server/board.mjs');
 await new Promise(r => setImmediate(r)); // the module re-routes saved tasks right after load
-const { create, start, answer, fanOut, boardAction, listBoard, denialAsks } = board;
+const { create, start, answer, fanOut, boardAction, listBoard, denialAsks, taskOfSession } = board;
 const { promptFor } = await import('../server/suggest.mjs');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -58,6 +62,43 @@ test('create: a picked project, and the errors', () => {
   assert.equal(create({ text: 'x', pid: 'no/such/project' }).error, 'unknown project');
   assert.match(create({ text: 'x'.repeat(8001) }).error, /too long/);
   boardAction(r.task.id, 'delete');
+});
+
+test('create: takes the id the page already shows the task under, never one in use', () => {
+  const a = create({ id: 'abcdef0123', text: '[t-id] tidy', pid: P.alpha.pid }).task;
+  assert.equal(a.id, 'abcdef0123');
+  const b = create({ id: 'abcdef0123', text: '[t-id] tidy', pid: P.alpha.pid }).task;
+  assert.notEqual(b.id, a.id);
+  const c = create({ id: '../x', text: '[t-id] tidy', pid: P.alpha.pid }).task;
+  assert.match(c.id, /^[0-9a-f]{10}$/);
+  for (const t of [a, b, c]) boardAction(t.id, 'delete');
+});
+
+test('a project is also known by its package name, so naming it needs no model call', async () => {
+  for (const text of ['[t-alias] On Zebra Tycoon: fix the header', '[t-alias] zebra-tycoon header is off']) {
+    const { task: t } = create({ text });
+    assert.equal(t.project, 'oldfolder');
+    assert.equal(t.route.how, 'named');
+    boardAction(t.id, 'delete');
+  }
+  // a template's name is plain words: not a name
+  agent.route('[t-myapp]', { tasks: [{ text: 'x', project: null, confidence: 0 }] });
+  const { task: t } = create({ text: '[t-myapp] fix my app login' });
+  assert.equal(t.state, 'routing');
+  await until('the route', () => task(t.id).state === 'unrouted');
+  boardAction(t.id, 'delete');
+});
+
+test('a session is matched to the task it runs for from its first run on, by its worktree', async () => {
+  let seen;
+  const other = P.alpha.root;
+  agent.task('[t-own]', { run: o => {
+    db.prepare('INSERT INTO transcripts(file, slug, session_id) VALUES(?,?,?)').run('x.jsonl', path.resolve(o.cwd).replace(/[^a-zA-Z0-9]/g, '-'), 'nohooks');
+    seen = { nohooks: taskOfSession('nohooks'), own: taskOfSession('new-sid', path.join(o.cwd, 'src')), byHand: taskOfSession('mine', other), unknown: taskOfSession('nobody') }; } });
+  const { task: t } = create({ text: '[t-own] tidy', pid: P.alpha.pid, autoRun: true });
+  const d = await settle(t.id);
+  assert.deepEqual(seen, { nohooks: t.id, own: t.id, byHand: null, unknown: null });
+  assert.equal(taskOfSession(d.sid), null); // over: its session is nobody's
 });
 
 test('a task that names one project is routed there without a model call', async () => {

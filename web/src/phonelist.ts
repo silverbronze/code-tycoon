@@ -4,12 +4,14 @@
 // Sessions on a phone: only those that wait on you or are working, each once.
 // - ended, idle and "your turn" (finished a turn) sessions never show: a finished turn that asks
 //   something shows as its reply card in the to-do instead (phoneReply)
+// - a session of a running board task never shows: the task's own row does, the same one from the
+//   moment the prompt was sent until it is done
 // - a session already shown elsewhere on the same page (a reply card, a board task) is left out
-type S = { id: string; state: 'needs-you' | 'working' | 'waiting' | 'idle' | 'ended'; since: number };
+type S = { id: string; state: 'needs-you' | 'working' | 'waiting' | 'idle' | 'ended'; since: number; task?: string | null };
 const ORDER = ['needs-you', 'working'];
 
 export function phoneSessions<T extends S>(list: T[], shownElsewhere: Set<string> = new Set()) {
-  return list.filter(s => ORDER.includes(s.state) && !shownElsewhere.has(s.id))
+  return list.filter(s => ORDER.includes(s.state) && !s.task && !shownElsewhere.has(s.id))
     .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || b.since - a.since);
 }
 
