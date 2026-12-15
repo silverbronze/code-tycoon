@@ -79,8 +79,9 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .ph-tab-n.alert { min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: var(--red); color: #fff; font-weight: 600; }
 .phone.home .phone-board { display: flex; flex-direction: column; }
 .phone.home .phone-board > .bd-compose { order: 0; }
-.phone.home .ph-run, .phone.home .phone-board > .bd-todo { order: 1; }
-.phone.home .phone-board > .bd-list { order: 2; }
+/* the tasks right under the box: a sent prompt shows where the eye is, not below the sessions */
+.phone.home .phone-board > .bd-todo, .phone.tab-sessions .phone-board > .bd-list { order: 1; }
+.phone.home .ph-run, .phone.tab-todo .phone-board > .bd-list { order: 2; }
 .phone.home .ph-todo-none { order: 3; }
 .phone.tab-sessions .phone-board > .bd-todo, .phone.tab-sessions .ph-fin, .phone.tab-sessions .ph-todo-none { display: none; }
 .phone.tab-todo .phone-board > .bd-compose, .phone.tab-todo .ph-run, .phone.tab-todo .bd-list > :not(.ph-fin) { display: none; }
@@ -108,8 +109,8 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
   .phone-board .bd-compose .bd-row > .attach { grid-row: 4; grid-column: 1; }
   .phone-board .bd-compose .bd-row .chip.go { grid-row: 4; grid-column: 2 / 4; width: 100%; }
 }
-.phone-board .bd-compose > .bd-wait, .phone-board .bd-compose > .bd-err { grid-column: 1 / -1; margin-top: 0; }
-.phone-board .bd-compose > .bd-wait:empty, .phone-board .bd-compose > .bd-err:empty { display: none; }
+.phone-board .bd-compose > .bd-err { grid-column: 1 / -1; margin-top: 0; }
+.phone-board .bd-compose > .bd-err:empty { display: none; }
 /* Sessions lists what runs; a task that waits on you is a To-do card */
 .phone.tab-sessions .bd-list .bd-task-row:has(> .bd-main > .bd-state.needs-you) { display: none; }
 .phone-board .bd-compose .bd-text { max-height: 30vh; font-size: 16px; }

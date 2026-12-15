@@ -17,6 +17,12 @@ test('only sessions that need you or are working show', () => {
   assert.deepEqual(r.map(x => x.id), ['d', 'e']);
 });
 
+// regression: a board task showed twice while it ran: its row, and an unnamed session card
+test('the session of a running board task is left to the task\'s own row', () => {
+  const r = phoneSessions([{ ...s('a', 'working'), task: 'abcdef0123' }, { ...s('b', 'working'), task: null }]);
+  assert.deepEqual(r.map(x => x.id), ['b']);
+});
+
 test('cards go needs-you first, then newest first within a state', () => {
   const r = phoneSessions([s('old', 'working', 1), s('new', 'working', 5), s('ask', 'needs-you', 0)]);
   assert.deepEqual(r.map(x => x.id), ['ask', 'new', 'old']);

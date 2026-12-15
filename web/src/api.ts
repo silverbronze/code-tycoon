@@ -73,6 +73,7 @@ export interface LiveSession {
   action: { kind: string; tool: string; path: string | null; target: string | null; detail: string | null; agentId: string | null } | null;
   needs: { type: string; msg: string } | null; agents: { id: string; type?: string | null; ts: number }[];
   health?: SessionHealth | null;
+  task?: string | null; // the running board task it works for (lists show the task instead)
 }
 // How the current task of a session is going (server/analytics.mjs)
 export interface CheckRun { ok: boolean; ts: number; res: string | null; fails: number; runs: number }
@@ -295,6 +296,10 @@ export interface BoardTask {
   ship?: BoardShip | null;
   // live: what a running Agent SDK run is doing now (server/claudesdk.mjs); it takes messages (say)
   live?: BoardLive | null;
+  // pending: drawn by this page, not confirmed by the server yet (sending.ts)
+  pending?: boolean;
+  // ran: in the lite list, which leaves the runs out: whether it has any
+  ran?: boolean;
 }
 export interface BoardLive { at: number; log: { at: number; kind: 'tool' | 'you' | 'wait'; label: string }[]; say: string | null }
 export type ShipState = 'queued' | 'checking' | 'shipping' | 'restarting' | 'verifying' | 'live' | 'fixing' | 'failed' | 'unconfirmed' | 'off' | 'nothing' | 'stopped';
@@ -302,7 +307,8 @@ export interface BoardShip {
   state: ShipState; tries: number; shas: string[]; files: string[] | null; at: number;
   stage?: 'check' | 'ship' | 'verify' | null; step?: string | null; log?: string | null; why?: string | null; sha?: string | null; started?: number;
   proof?: { why: string; url: string | null; sha: string | null; shot: boolean; checked: boolean; at: number } | null;
-  back?: { ok: boolean; sha?: string; why?: string; reship?: string } | null;
+  // kept: not reverted on purpose, the cause was outside the change
+  back?: { ok: boolean; sha?: string; why?: string; reship?: string; kept?: boolean } | null;
 }
 export interface ShipStep { run: string; when: string | null }
 export interface ShipRecipe { check: ShipStep[]; ship: ShipStep[]; verify: { url?: string; expect?: string; within?: number; self?: boolean } | null; live: string | null; screenshot: boolean; notes: string | null }
@@ -416,7 +422,7 @@ export const api = {
   boardLite: (pid: string) => get<Board>(`/api/board?pid=${enc(pid)}&lite=1`),
   // every installed CLI's models and effort levels, and what this project's tasks run on by default
   taskModels: (pid: string) => get<ModelData>('/api/board/models?pid=' + enc(pid)),
-  addTask: async (b: { text: string; pid?: string | null; mode: 'ask' | 'full'; autoRun: boolean; pause?: boolean; model?: string | null; effort?: string | null }) => {
+  addTask: async (b: { id?: string; text: string; pid?: string | null; mode: 'ask' | 'full'; autoRun: boolean; pause?: boolean; model?: string | null; effort?: string | null }) => {
     const r = await post('/api/board', b), d = await r.json();
     if (!r.ok) throw new Error(d.error || String(r.status));
     return d as { task: BoardTask };

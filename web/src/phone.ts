@@ -22,6 +22,8 @@ import { settingsButton } from './settings';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
 import { phoneSessions, chatHash, limitWarning, phoneTab, tabHash, type PhoneTab } from './phonelist';
 import { SetupBanner } from './setupbanner';
+import { answered } from './busy';
+import { newTaskId, pendingTask, startStage, withPending } from './sending';
 import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
 import { openHistory } from './history';
 
@@ -38,6 +40,9 @@ const sect = (title: string, n: number, ...kids: any[]) =>
   h('section', { class: 'ph-sect', 'data-key': 'sect:' + title }, h('h2', { class: 'ph-h' }, title, n ? h('span', {}, n) : null), ...kids);
 // the conversation page's code, fetched while the list sits idle, so a tap opens it at once
 const warmChat = () => { const go = () => { import('./chat').catch(() => {}); }; if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 3000 }); else setTimeout(go, 1500); };
+
+// running board task -> the session it works in
+const taskSids = (all: LiveSession[]) => new Map(all.filter(s => s.task).map(s => [s.task!, s.id]));
 
 // Refresh on live messages, at most once per `gap`, plus the fallback timer.
 function refresher(run: () => void, gap: number) {
@@ -152,14 +157,14 @@ export class PhoneHome {
     if (!all || !this.board) return;
     if (heldBy(this.root, () => this.draw())) return;
     // a session with a reply card in "Needs you" shows there only; a running task is listed
-    // once, as its session (the board's task list leaves those out)
+    // once, as its own row in the board's list: the same row from Enter until it is done
     const cards = phoneSessions(all, this.board.sids());
-    this.board.showSessions(cards.map(s => s.id));
-    // tasks not yet in a session (routing, queued) list under the sessions, in the board's list
+    this.board.showSessions(cards.map(s => s.id), taskSids(all));
+    // the tasks stand first, right under the box, in the board's list
     // (one that waits on you, needs-you or not merged, is a To-do card: phone.css hides it here)
     const tasks = [...this.board.el.querySelectorAll('.bd-list .bd-task-row')].filter(r => !r.closest('.ph-fin') && !r.querySelector(':scope > .bd-main > .bd-state.needs-you')).length;
     this.runN = cards.length + tasks;
-    morph(this.runEl, cards.length ? sect('Running', cards.length, h('div', { class: 'ph-list' }, ...cards.map(s => sessionCard(s, null))))
+    morph(this.runEl, cards.length ? sect('Your sessions', cards.length, h('div', { class: 'ph-list' }, ...cards.map(s => sessionCard(s, null))))
       : !tasks ? h('p', { class: 'ph-none ph-quiet', 'data-key': 'quiet' }, 'Nothing runs right now. Write a task above to start one.') : null);
     const noTodo = !this.board.needN && !this.board.el.querySelector('.bd-todo > *, .ph-fin');
     morph(this.todoNone, noTodo ? h('p', { class: 'ph-none ph-quiet', 'data-key': 'quiet' }, 'Nothing waits on you.') : null);
@@ -181,6 +186,7 @@ export class PhoneProject {
   private tick: ReturnType<typeof refresher>;
   private sessions: LiveSession[] | null = null;
   private tasks: BoardTask[] | null = null;
+  private pending = new Map<string, BoardTask>(); // sent, not confirmed by the server yet (sending.ts)
   private scrolled = false;
 
   constructor(parent: HTMLElement, private pid: string, private sid: string | null) {
@@ -237,14 +243,25 @@ export class PhoneProject {
   private async add() {
     if (uploading(this.text)) { this.addMsg.textContent = 'Wait a moment: a file is still uploading.'; return; }
     const text = promptOf(this.text); if (!text) { this.text.focus(); return; }
-    this.addBtn.disabled = true; this.addBtn.textContent = 'Adding…'; this.addMsg.replaceChildren(thinking('add:' + text.length, 'Sending your task'));
+    // in the list at once, the box free for the next one; live messages keep it current from here
+    const id = newTaskId();
+    this.pending.set(id, pendingTask({ id, text, pid: this.pid, project: null, mode: this.perm }));
+    this.text.value = ''; clearFiles(this.text); this.addMsg.textContent = '';
+    if (matchMedia('(pointer: coarse)').matches) this.text.blur();
+    this.draw();
+    answered();
     try {
-      const r = await api.addTask({ text, pid: this.pid, mode: this.perm, autoRun: true, pause: false, ...this.model.value() });
-      this.text.value = ''; clearFiles(this.text); this.text.blur(); this.addMsg.textContent = 'Added. It runs on its own; questions land in Needs you.';
-      // show it at once; the board's live messages keep it current from here
-      if (this.tasks && r.task && !this.tasks.some(t => t.id === r.task.id)) { this.tasks.unshift(r.task); this.draw(); }
-    } catch (e) { this.addMsg.textContent = (e as Error).message; }
-    this.addBtn.disabled = false; this.addBtn.textContent = 'Add task';
+      const { task } = await api.addTask({ id, text, pid: this.pid, mode: this.perm, autoRun: true, pause: false, ...this.model.value() });
+      this.tasks ||= [];
+      if (!this.tasks.some(t => t.id === task.id)) this.tasks.unshift(task);
+    } catch (e) {
+      if (!this.tasks?.some(t => t.id === id)) {
+        this.text.value = [text, this.text.value.trim()].filter(Boolean).join('\n\n');
+        this.addMsg.textContent = 'Not sent: ' + (e as Error).message;
+      }
+    }
+    this.pending.delete(id);
+    this.draw();
   }
 
   private async loadTasks() {
@@ -259,13 +276,13 @@ export class PhoneProject {
 
   // draws from what is already here: a tap answers at once, no fetch
   private draw() {
-    const all = this.sessions;
+    const all = this.sessions || (this.pending.size ? [] : null);
     if (!all) return;
     if (heldBy(this.root, () => this.draw())) return;
     const sessions = phoneSessions(all);
-    // a running task is also an open session: list it once, as the session; the tasks shown are
-    // the ones with no session (being routed, queued, waiting on you, failed lately)
-    const tasks = withoutSessions(this.tasks || [], all.filter(s => s.state !== 'ended').map(s => s.id))
+    // a running task is also an open session: list it once, as the task (phoneSessions)
+    this.taskSid = taskSids(all);
+    const tasks = withoutSessions(withPending(this.tasks || [], this.pending.values()), all.filter(s => s.state !== 'ended' && !s.task).map(s => s.id))
       .filter(t => t.state !== 'failed' || t.updated > Date.now() - DAY).sort((a, b) => b.updated - a.updated);
     morph(this.body,
       sessions.length || tasks.length
@@ -277,11 +294,15 @@ export class PhoneProject {
     }
   }
 
+  private taskSid = new Map<string, string>();
   private task(t: BoardTask) {
+    const sid = this.taskSid.get(t.id) || t.sid;
     // the state and title only: a tap opens its conversation (or the to-do, for a question)
-    return h('div', { class: 'ph-task ' + t.state + (t.sid ? ' link' : ''), 'data-key': 't:' + t.id, onclick: t.state === 'needs-you' ? () => { location.hash = '#/todo'; } : t.sid ? () => { location.hash = chatHash(this.pid, t.sid!); } : null },
-      h('div', { class: 'ph-row' }, h('span', { class: 'ph-tstate ' + t.state }, TASK[t.state] || t.state)),
-      h('div', { class: 'ph-title' }, t.text.split('\n')[0].slice(0, 140)));
+    const stage = startStage(t);
+    return h('div', { class: 'ph-task ' + t.state + (t.pending ? ' sending' : '') + (sid ? ' link' : ''), 'data-key': 't:' + t.id, onclick: t.state === 'needs-you' ? () => { location.hash = '#/todo'; } : sid ? () => { location.hash = chatHash(this.pid, sid); } : null },
+      h('div', { class: 'ph-row' }, h('span', { class: 'ph-tstate ' + t.state }, t.pending ? 'Starting' : TASK[t.state] || t.state)),
+      h('div', { class: 'ph-title' }, t.text.split('\n')[0].slice(0, 140)),
+      stage ? h('div', { class: 'bd-line bd-going' }, thinking(t.id, stage), h('span', {}, ' · ' + stage)) : null);
   }
 
   dispose() { this.tick.stop(); this.off?.(); this.root.remove(); }
