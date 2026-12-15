@@ -9,10 +9,10 @@ import type { PermMode, BoardTask } from './api';
 // opened over plain http from a phone, where randomUUID does not exist.
 export const newTaskId = () => [...crypto.getRandomValues(new Uint8Array(5))].map(b => b.toString(16).padStart(2, '0')).join('');
 
-type New = { id: string; text: string; pid: string | null; project: string | null; mode: PermMode; now?: number };
-export function pendingTask({ id, text, pid, project, mode, now = Date.now() }: New): BoardTask {
+type New = { id: string; text: string; pid: string | null; project: string | null; mode: PermMode; now?: number; analytics?: 'plan' | 'api' | null };
+export function pendingTask({ id, text, pid, project, mode, now = Date.now(), analytics = null }: New): BoardTask {
   return { id, text, created: now, updated: now, pid, project, root: null, route: null, mode, autoRun: true, state: 'routing', runs: [], sid: null, cost: 0,
-    asks: [], summary: null, error: null, open: 0, group: null, after: null, wait: null, steps: [], pause: false, pending: true };
+    asks: [], summary: null, error: null, open: 0, group: null, after: null, wait: null, steps: [], pause: false, pending: true, analytics };
 }
 
 // the list to draw: prompts still on their way first (the server's copy wins once it is here),
@@ -33,8 +33,8 @@ export function guess(t: BoardTask, action: string, b: Record<string, unknown>, 
 }
 
 // a sent prompt on its way to its session: what happens right now, in two or three words
-export function startStage(t: Pick<BoardTask, 'state' | 'pid' | 'runs' | 'pending' | 'ran'>): string | null {
-  if (t.state === 'routing') return t.pending && t.pid ? 'Starting' : 'Finding the project';
+export function startStage(t: Pick<BoardTask, 'state' | 'pid' | 'runs' | 'pending' | 'ran' | 'analytics'>): string | null {
+  if (t.state === 'routing') return t.pending && (t.pid || t.analytics) ? 'Starting' : 'Finding the project';
   if (t.state === 'running' && !t.runs.length && !t.ran) return 'Planning the work';
   return null;
 }

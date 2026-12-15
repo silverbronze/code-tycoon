@@ -427,7 +427,7 @@ export class Overview {
       cell('wait', w.waitMedian ? dur(w.waitMedian) : '–', w.waitMedian, p.waitMedian, 'down', 'Median time a finished reply waited for your next prompt. Shorter means sessions spend less time idle.'));
   }
 
-  dispose() { this.stopTick(); clearTimeout(this.soon); this.off?.(); this.offView?.(); this.pulse.dispose(); this.coach.dispose(); this.setupAudit.dispose(); this.root.remove(); }
+  dispose() { this.stopTick(); clearTimeout(this.soon); this.off?.(); this.offView?.(); this.ask.dispose(); this.pulse.dispose(); this.coach.dispose(); this.setupAudit.dispose(); this.root.remove(); }
 }
 
 const stat = (n: string, label: string, cls = '', tip = '') => h('div', { class: 'an-stat ' + cls, title: tip || null }, h('b', {}, n), h('span', {}, label));

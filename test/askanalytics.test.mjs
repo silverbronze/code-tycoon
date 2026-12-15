@@ -1,9 +1,8 @@
-// The Analytics page's question box (server/askanalytics.mjs): a digest of the page's numbers,
-// one tool-less model call, and a prompt that refuses to do work.
+// What a task from the Analytics page reads (server/askanalytics.mjs): a digest of the page's numbers.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { db } from '../server/db.mjs';
-import { digest, promptFor, askAnalytics, MAX_Q } from '../server/askanalytics.mjs';
+import { db, DB_FILE } from '../server/db.mjs';
+import { digest, analyticsNote } from '../server/askanalytics.mjs';
 
 const MIN = 60e3, DAY = 864e5;
 const now = new Date(2026, 11, 14, 15, 0).getTime();
@@ -30,25 +29,11 @@ test('digest: per-project spend over 7 and 30 days, the plan, no session ids', (
   assert.equal(digest({ now, plan: { mode: 'unknown' } }).plan, null);
 });
 
-test('prompt: answers from the data only, turns down work, plan share when the page shows it', () => {
+test('the note a task gets: the numbers, the unit the page shows, and where to read more', () => {
   const d = digest({ now, plan });
-  const p = promptFor('which project cost the most?', d, 'plan');
-  assert.match(p, /only answers questions about the analytics/);
-  assert.match(p, /task box on the home page/);
+  const p = analyticsNote(d, { unit: 'plan', file: 'X:/a/analytics.json' });
+  assert.ok(p.includes(JSON.stringify(d)));
+  assert.ok(p.includes('X:/a/analytics.json') && p.includes(DB_FILE));
   assert.match(p, /0\.5% of the week/);
-  assert.match(p, /which project cost the most\?/);
-  assert.doesNotMatch(promptFor('x', d, 'api'), /% of the week/);
-});
-
-test('ask: one tool-less call, the answer back; empty and long questions refused without a call', async () => {
-  const calls = [];
-  const run = async o => { calls.push(o); return { res: { answer: 'Asky, at 3.5.' }, text: '' }; };
-  assert.deepEqual(await askAnalytics({ q: 'top project?' }, { run, now, plan }), { answer: 'Asky, at 3.5.' });
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].tools, 'none');
-  assert.ok((await askAnalytics({ q: '  ' }, { run, now, plan })).error);
-  assert.ok((await askAnalytics({ q: 'x'.repeat(MAX_Q + 1) }, { run, now, plan })).error);
-  assert.equal(calls.length, 1);
-  const failing = async () => { throw new Error('timed out'); };
-  assert.deepEqual(await askAnalytics({ q: 'top?' }, { run: failing, now, plan }), { error: 'timed out' });
+  assert.doesNotMatch(analyticsNote(d, { unit: 'api' }), /% of the week/);
 });

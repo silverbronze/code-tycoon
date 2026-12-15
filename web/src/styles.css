@@ -291,16 +291,13 @@ select.ctl { background: var(--panel-solid); flex: none; }
 .an-home:hover { border-color: var(--line-2); background: rgba(0, 0, 0, 0.06); }
 /* the question box under the tabs (askbox.ts) */
 .an-ask { margin: 0 0 28px; max-width: 860px; }
-.an-ask-bar { display: flex; gap: 8px; }
-.an-ask-in { flex: 1; min-width: 0; height: 42px; padding: 0 14px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg); color: var(--text); font: 15px var(--ui); }
-.an-ask-in:focus { outline: none; border-color: var(--text); }
-.an-ask-go { height: 42px; padding: 0 18px; border: 0; border-radius: 10px; background: var(--text); color: var(--bg); font: 600 14px var(--ui); cursor: pointer; }
-.an-ask-go:disabled { opacity: 0.4; cursor: default; }
 .an-ask-hints { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; color: var(--muted); font-size: 12.5px; }
-.an-ask-turn { margin-top: 14px; padding-left: 12px; border-left: 2px solid var(--line); }
-.an-ask-q { margin: 0 0 4px; font-weight: 600; }
-.an-ask-a { margin: 0; white-space: pre-wrap; line-height: 1.55; }
-.an-ask-a.err { color: var(--red); }
+/* the board panel without a project picker: the model takes the whole row */
+.an-board.phone-board { margin-top: 0; }
+.an-board.phone-board .bd-compose .bd-row .mp-btn { grid-column: 1 / -1; }
+.an-board .bd-list:not(:empty) { margin-top: 12px; }
+.an-board .bd-list:has(> .ph-fin:only-child) { padding: 0; border: 0; background: none; }
+.an-board .ph-fin:only-child { margin-top: 0; }
 .an-title { margin: 0; font: 600 26px/1.2 var(--ui); }
 .an-grow { flex: 1; }
 .an-top .ov-switches { padding-top: 0; align-self: center; }

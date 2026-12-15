@@ -60,6 +60,7 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .ph-proj { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* home: the board panel (board.ts, phone layout): the task box, then Needs you, then the tasks */
 .phone-board { margin: 14px 0 0; }
+.phone-board .bd-list:empty { display: none; } /* its border drew an empty bar */
 .phone-board .bd-todo { margin: 20px 0 8px; }
 .phone-board .bd-todo-h em { display: none; }
 .phone-board .bd-todo-h b { font-size: 17px; }

@@ -181,6 +181,32 @@ test('a question about all projects runs once, in a folder of its own', async ()
   boardAction(t.id, 'delete');
 });
 
+// regression: the Analytics box was a chat of its own, unlike every other task box
+test('a task from the Analytics page runs as a task named Analytics, with the numbers, and takes follow-ups', async () => {
+  let release;
+  const gate = new Promise(r => { release = r; });
+  agent.task('[t-an]', { answer: 'alpha, 3% of the week.', run: () => gate }, { answer: 'beta, 1%.' });
+  agent.task('[t-an2]', { answer: 'Two.' });
+  const t = create({ text: '[t-an] which project used the most?', scope: 'analytics', unit: 'api', autoRun: true }).task;
+  assert.deepEqual([t.project, t.pid, t.analytics], ['Analytics', null, 'api']);
+  // a second question does not wait for the first
+  const t2 = create({ text: '[t-an2] how many?', scope: 'analytics', autoRun: true }).task;
+  assert.equal((await settle(t2.id)).answer, 'Two.');
+  assert.equal(task(t.id).state, 'running');
+  release();
+  const r = await settle(t.id);
+  assert.deepEqual([r.state, r.answer, r.seen], ['done', 'alpha, 3% of the week.', false]);
+  const run = agent.runs('[t-an]')[0];
+  assert.match(run.prompt, /projectsLast7Days/);
+  const file = path.join(run.cwd, 'analytics.json');
+  fs.rmSync(file);
+  boardAction(t.id, 'again', { note: 'and the second?' });
+  assert.equal((await settle(t.id)).answer, 'beta, 1%.');
+  assert.ok(agent.runs('[t-an]')[1].resume, 'the same session');
+  assert.ok(fs.existsSync(file), 'the numbers are written again for a follow-up');
+  for (const x of [t, t2]) boardAction(x.id, 'delete');
+});
+
 // ---------------------------------------------------------------- running, merging, shipping
 test('a finished task is merged into main and shipped after its checks pass', async () => {
   agent.task('[t-ship]', { write: { 'src/feature.js': 'export const feature = true;\n' }, summary: 'Added the feature.' });

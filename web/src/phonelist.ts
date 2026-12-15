@@ -74,6 +74,10 @@ export function replyBar(m: RM) {
 // Finished tasks) when the link asks for it (#/todo: a notification of a question)
 export type PhoneTab = 'sessions' | 'todo';
 export const phoneTab = (hash: string): PhoneTab => /^#\/todo\/?$/.test(hash) ? 'todo' : 'sessions';
+// The tab a changed address asks for; null when the address is another page. The home page is still
+// on screen while that page's code loads, and taking any hash as its own put '#/' back in the
+// address: Analytics then sat under '#/', and its Home link (to '#/') did nothing.
+export const homeTab = (hash: string): PhoneTab | null => /^(#\/?)?$/.test(hash) || phoneTab(hash) === 'todo' ? phoneTab(hash) : null;
 export const tabHash = (t: PhoneTab) => t === 'todo' ? '#/todo' : '#/';
 
 // A task that waits for its project (the router wasn't sure: 'unrouted') or for the projects of
