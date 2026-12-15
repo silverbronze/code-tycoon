@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { repo, commit, git, write, read } from './helpers.mjs';
-import { repoOf, makeWorktree, dropWorktree, commitAll, ahead, changedFiles, predict, mergeIntoBase, followBase, revertMerges, worktreeDir } from '../server/worktree.mjs';
+import { repoOf, makeWorktree, dropWorktree, commitAll, ahead, changedFiles, predict, mergeIntoBase, followBase, revertMerges, worktreeDir, mergeBaseIn, abortMerge } from '../server/worktree.mjs';
 
 const NOTES = 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n';
 
@@ -93,6 +93,29 @@ test('uncommitted lines added at the same place as the task\'s are both kept', (
   assert.equal(read(r, 'NOTES.md'), NOTES + '\n## user section\nuser line\n\n## task section\ntask line\n');
   assert.doesNotMatch(git(r, 'show', 'HEAD:NOTES.md'), /user line/, 'the user\'s section stays uncommitted');
   assert.match(git(r, 'show', 'HEAD:NOTES.md'), /task line/);
+});
+
+// regression: two tasks each added a line at the end of CLAUDE.md, and the second sat on "Not merged"
+test('notes two tasks added at the same spot merge by themselves, code and real conflicts do not', () => {
+  const r = repo({ 'NOTES.md': NOTES, 'a.js': NOTES });
+  const w = task(r, 'n1', { 'NOTES.md': NOTES + '- task\n' });
+  commit(r, { 'NOTES.md': NOTES + '- other\n' });
+  assert.equal(predict(w).clean, false);
+  assert.deepEqual(mergeBaseIn(w), { clean: true, files: [] });
+  assert.equal(git(w.dir, 'status', '--porcelain'), '', 'the merge is committed');
+  assert.ok(predict(w).clean);
+  assert.ok(mergeIntoBase(w, 'merge n1').ok);
+  assert.equal(read(r, 'NOTES.md').replace(/\r/g, ''), NOTES + '- other\n- task\n');
+
+  const c = task(r, 'n2', { 'a.js': NOTES + 'task\n', 'NOTES.md': read(r, 'NOTES.md') + '- two\n' });
+  commit(r, { 'a.js': NOTES + 'other\n', 'NOTES.md': read(r, 'NOTES.md') + '- three\n' });
+  assert.deepEqual(mergeBaseIn(c), { clean: false, files: ['a.js'] }, 'code goes to the session');
+  abortMerge(c);
+
+  const d = task(r, 'n3', { 'NOTES.md': read(r, 'NOTES.md').replace('two', 'TWO (task)') });
+  commit(r, { 'NOTES.md': read(r, 'NOTES.md').replace('two', 'TWO (other)') });
+  assert.deepEqual(mergeBaseIn(d), { clean: false, files: ['NOTES.md'] });
+  abortMerge(d);
 });
 
 test('an insert next to a changed line still stops the merge', () => {
