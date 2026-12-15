@@ -3,6 +3,7 @@
 // alone (questions, secrets, manual steps, commands it was not allowed to run) shows up
 // in "Your to-do"; answering the last one sends the answers back and the session carries on.
 import { api, live, type PermRequest, type Reply, type Board, type BoardTask, type BoardAsk, type BoardStep, type BoardLive, type ShipInfo, type ShipRecipe, type ShipStep } from './api';
+import { Optimist } from './optimistic';
 import { h, skeleton, morph, heldBy, ago, dur, autoGrow, every, keepPlace, refit } from './util';
 import { cost as spend, view } from './view';
 import { notify } from './notify';
@@ -40,6 +41,8 @@ export class BoardPanel {
   private drafts = new Map<string, string>();
   private errors = new Map<string, string>();
   private busy = new Set<string>();
+  // cards a click took away (OK, an answered request, a deleted task) leave at once, not after the round trip
+  private opt = new Optimist(() => this.render());
   private open = new Set<string>();
   private ticks = new Map<string, Set<string>>(); // fan-out: the projects ticked so far, per task
   private moreOpen = new Set<string>();
@@ -206,8 +209,34 @@ export class BoardPanel {
     this.addBtn.disabled = false;
   }
 
-  private async act(t: BoardTask, action: Parameters<typeof api.taskAction>[1], b: Record<string, unknown> = {}, key = t.id) {
+  // gone: the to-do items this action answers; they leave at once (OK, Delete, an answer) and
+  // come back with the error if the server says no
+  private async act(t: BoardTask, action: Parameters<typeof api.taskAction>[1], b: Record<string, unknown> = {}, key = t.id, gone: string[] = []) {
     if (this.busy.has(key)) return;
+    if (action === 'seen') gone = [t.id + ':seen'];
+    if (action === 'delete') gone = ['del:' + t.id];
+    if (gone.length) {
+      this.busy.add(key); this.errors.delete(key);
+      await this.opt.run(gone, () => api.taskAction(t.id, action, b), {
+        ok: r => { if (!this.data) return;
+          if (action === 'delete') { this.data.tasks = this.data.tasks.filter(x => x.id !== t.id); return; }
+          const i = this.data.tasks.findIndex(x => x.id === t.id);
+          if (i >= 0 && r.task) this.data.tasks[i] = r.task;
+          else if (i >= 0 && action === 'seen') this.data.tasks[i] = { ...this.data.tasks[i], seen: true };
+          if (action === 'answer') {
+            this.drafts.delete(key);
+            // until a live message brings the task back with it, keep the answer here (no flash back)
+            // (gone holds "<task>:<ask>" of every fan-out twin answered together)
+            for (const g of gone) {
+              const at = g.indexOf(':'), tk = this.data.tasks.find(x => x.id === g.slice(0, at));
+              const ask = tk?.asks.find(x => x.id === g.slice(at + 1));
+              if (ask && ask.answer == null) ask.answer = String(b.answer);
+            }
+          } },
+        err: e => this.errors.set(key, e.message) });
+      this.busy.delete(key); this.render();
+      return;
+    }
     this.busy.add(key); this.errors.delete(key); this.render();
     try {
       const r = await api.taskAction(t.id, action, b);
@@ -268,8 +297,9 @@ export class BoardPanel {
   sids() { return new Set<string>(this.shownReplies().map(r => r.sid)); }
   // phone: only the replies that ask for a decision; "X is done" stays on the desktop
   private shownReplies() {
-    if (!this.opts.phone) return this.repliesList;
-    return this.repliesList.filter(r => {
+    const list = this.repliesList.filter(r => !this.opt.hides('reply:' + r.sid));
+    if (!this.opts.phone) return list;
+    return list.filter(r => {
       const key = 'reply:' + r.sid, running = r.follow?.state === 'running';
       return phoneReply({ text: r.text, asks: running ? 0 : r.follow?.asks?.length || 0, running, failed: !!r.follow?.error,
         draft: !!this.drafts.get(key)?.trim(), error: this.errors.has(key) });
@@ -296,7 +326,7 @@ export class BoardPanel {
   // ---------------------------------------------------------------- your to-do
   private todo(d: Board) {
     const items: HTMLElement[] = [], finished: HTMLElement[] = [];
-    const sorted = [...d.tasks].sort((a, b) => a.updated - b.updated);
+    const sorted = d.tasks.filter(t => !this.opt.hides('del:' + t.id)).sort((a, b) => a.updated - b.updated);
     // the same open question from several projects of one fan-out: one item, one answer for all
     const twins = new Map<string, { t: BoardTask; a: BoardAsk }[]>();
     const twinKey = (t: BoardTask, a: BoardAsk) => t.group?.fan && !this.apart.has(t.group.id + ':' + (a.twin || a.id)) ? t.group.id + ':' + (a.twin || a.id) : null;
@@ -310,14 +340,14 @@ export class BoardPanel {
       if (t.state === 'paused') items.push(this.reviewItem(t));
       let first = true; // a task's answer shows once, with its first open question
       for (const a of t.asks) {
-        if (a.answer != null) continue;
+        if (a.answer != null || this.opt.hides(t.id + ':' + a.id)) continue; // answered, or being answered
         const k = twinKey(t, a), all = k ? twins.get(k)! : [];
         if (all.length > 1) { if (all[0].a === a) items.push(this.askItem(t, a, all)); }
         else { items.push(this.askItem(t, a, [], first)); first = false; }
       }
       // finished, but its work never reached the main folder: that needs the user, it is not done
       if (stuck(t)) items.push(this.mergeItem(t));
-      else if (t.state === 'done' && t.seen === false && !shipPending(t) && !this.opts.phone) finished.push(this.doneItem(t));
+      else if (t.state === 'done' && t.seen === false && !shipPending(t) && !this.opts.phone && !this.opt.hides(t.id + ':seen')) finished.push(this.doneItem(t));
     }
     // projects whose finished tasks wait for the user to confirm, once, how the project goes live
     const waiting = new Map<string, BoardTask[]>();
@@ -326,7 +356,7 @@ export class BoardPanel {
     // the last reply of each prompt you asked in a session of your own, newest first
     const reps = this.shownReplies().map(r => this.replyItem(r));
     // requests Claude is waiting on right now come first: the session is paused until answered
-    items.unshift(...this.permsList.filter(p => p.until > Date.now()).map(p => this.permItem(p)));
+    items.unshift(...this.permsList.filter(p => p.until > Date.now() && !this.opt.hides('perm:' + p.id)).map(p => this.permItem(p)));
     const fl = this.flash && this.flash.until > Date.now() ? h('div', { class: 'bd-flash', 'data-key': 'flash' }, this.flash.text) : null;
     const n = this.needN = items.length + reps.length;
     if (!items.length && !finished.length && !reps.length) return fl ? [fl] : [];
@@ -397,11 +427,13 @@ export class BoardPanel {
     const whose = p.owner.kind === 'task' ? 'Task' : p.owner.kind === 'reply' ? 'Follow-up' : 'Session';
     const allAs = p.owner.kind === 'task' ? 'Allow all for this task' : 'Allow all for this session';
     const fallback = p.owner.kind === 'session' ? 'then the session asks in its own window' : 'then it is blocked and comes back here as a question';
+    // the card leaves at once; it comes back with the error if the answer did not get through
     const act = async (answer: string) => {
       if (this.busy.has(key)) return;
-      this.busy.add(key); this.errors.delete(key); this.render();
-      try { await api.answerPerm(p.id, answer); this.permsList = this.permsList.filter(x => x.id !== p.id); }
-      catch (e) { this.errors.set(key, (e as Error).message); this.loadPerms(); }
+      this.busy.add(key); this.errors.delete(key);
+      await this.opt.run([key], () => api.answerPerm(p.id, answer), {
+        ok: () => { this.permsList = this.permsList.filter(x => x.id !== p.id); },
+        err: e => { this.errors.set(key, e.message); this.loadPerms(); } });
       this.busy.delete(key); this.render();
     };
     return h('div', { class: 'bd-item perm-live', 'data-key': key },
@@ -420,14 +452,31 @@ export class BoardPanel {
   private async replyAct(r: Reply, action: 'ok' | 'merge' | 'follow' | 'allow' | 'perm', b: Record<string, unknown> = {}) {
     const key = 'reply:' + r.sid;
     if (this.busy.has(key)) return;
+    // OK: the card leaves at once and the server catches up behind it
+    if (action === 'ok') {
+      this.busy.add(key); this.errors.delete(key);
+      await this.opt.run([key], () => api.replyAction(r.sid, 'ok'), {
+        ok: () => { this.repliesList = this.repliesList.filter(x => x.sid !== r.sid); },
+        err: e => this.errors.set(key, e.message) });
+      this.busy.delete(key);
+      return;
+    }
     this.busy.add(key); if (action === 'merge') this.busy.add(key + ':merge');
-    this.errors.delete(key); this.render();
+    this.errors.delete(key);
+    // a sent follow-up shows as working at once, an answered blocked command leaves at once;
+    // both are put back if the server says no
+    const follow = r.follow, draft = this.drafts.get(key);
+    if (action === 'follow') { r.follow = { state: 'running', prompt: String(b.note || ''), at: Date.now(), error: null, asks: [] }; this.drafts.delete(key); }
+    if (action === 'allow' && follow) r.follow = { ...follow, asks: follow.asks.filter(a => a.id !== b.ask) };
+    this.render();
     try {
       const res = await api.replyAction(r.sid, action, b);
-      if (action === 'follow') this.drafts.delete(key);
-      if (action === 'ok') this.repliesList = this.repliesList.filter(x => x.sid !== r.sid);
       if (res.done) { this.flash = { text: `${r.project}: ${res.done}`, until: Date.now() + 12e3 }; setTimeout(() => this.render(), 12.5e3); }
-    } catch (e) { this.errors.set(key, (e as Error).message); }
+    } catch (e) {
+      this.errors.set(key, (e as Error).message);
+      r.follow = follow;
+      if (action === 'follow' && draft && !this.drafts.get(key)) this.drafts.set(key, draft);
+    }
     this.busy.delete(key); this.busy.delete(key + ':merge');
     await this.loadReplies();
   }
@@ -494,8 +543,9 @@ export class BoardPanel {
   }
 
   private async replyOkAll() {
-    try { await api.repliesOkAll(); this.repliesList = this.repliesList.filter(x => x.follow?.state === 'running'); } catch {}
-    this.render();
+    // every card leaves at once; on a failure they come back
+    const keys = this.repliesList.filter(x => x.follow?.state !== 'running').map(x => 'reply:' + x.sid);
+    await this.opt.run(keys, () => api.repliesOkAll(), { ok: () => { this.repliesList = this.repliesList.filter(x => x.follow?.state === 'running'); } });
   }
 
   // a finished task: one line on what was done, the full reply one click away
@@ -539,7 +589,7 @@ export class BoardPanel {
       h('div', { class: 'bd-why' }, mergeLine(t)),
       t.tldr ? h('div', { class: 'bd-why' }, 'The session said: ' + t.tldr) : null,
       h('div', { class: 'bd-opts' },
-        h('button', { class: 'chip go', disabled: busy, title: `Merge ${t.wt!.branch} into the branch the main folder is on now`, onclick: () => this.act(t, 'merge', {}, key) }, 'Merge now'),
+        h('button', { class: 'chip go', disabled: busy, title: `Merge ${t.wt!.branch} into the branch the main folder is on now`, onclick: () => this.act(t, 'merge', {}, key) }, busy ? 'Merging…' : 'Merge now'),
         t.sid ? h('button', { class: 'chip', onclick: () => showOutput(t, this.data?.projects.find(p => p.id === t.pid)?.tracked ?? false) }, 'Full output') : null),
       this.err(key));
   }
@@ -613,7 +663,7 @@ export class BoardPanel {
   private askItem(t: BoardTask, a: BoardAsk, all: { t: BoardTask; a: BoardAsk }[] = [], withAnswer = false) {
     const reply = withAnswer ? this.answerBox(t) : null;
     const key = t.id + ':' + a.id, busy = this.busy.has(key), many = all.length > 1;
-    const send = (v: string) => this.act(t, 'answer', { ask: a.id, answer: v, all: many }, key);
+    const send = (v: string) => this.act(t, 'answer', { ask: a.id, answer: v, all: many }, key, many ? all.map(x => x.t.id + ':' + x.a.id) : [key]);
     const proj = many ? all.map(x => x.t.project).join(', ') : undefined;
     const tag = (k: string) => many ? `${k} ×${all.length}` : k;
     const apart = many ? h('button', { class: 'chip ghost', disabled: busy, title: 'Show this question once per project, to answer each one differently',
@@ -754,7 +804,8 @@ export class BoardPanel {
   }
 
   private list(board: Board) {
-    const d = this.openSids ? { ...board, tasks: withoutSessions(board.tasks, this.openSids, true) } : board;
+    const live = board.tasks.filter(t => !this.opt.hides('del:' + t.id)); // a deleted task leaves at once
+    const d = { ...board, tasks: this.openSids ? withoutSessions(live, this.openSids, true) : live };
     if (!d.tasks.length) return this.openSids ? [] : [h('div', { class: 'bd-empty' }, 'No tasks yet. Write one above: the session runs on its own and lists here whatever it needs from you.')];
     // newest first, with the pieces of one split together and in their order
     const firstOf = new Map<string, number>();
@@ -830,8 +881,13 @@ export class BoardPanel {
     this.busy.add(key); this.errors.delete(key); this.render();
     const errs: string[] = [];
     await Promise.all(list.map(async t => {
+      const a = action(t);
+      // deleted tasks leave the list at once (back on a failure)
+      if (a === 'delete') return this.opt.run(['del:' + t.id], () => api.taskAction(t.id, a), {
+        ok: () => { if (this.data) this.data.tasks = this.data.tasks.filter(x => x.id !== t.id); },
+        err: e => errs.push(`${t.project}: ${e.message}`) });
       try {
-        const r = await api.taskAction(t.id, action(t));
+        const r = await api.taskAction(t.id, a);
         if (r.task && this.data) { const i = this.data.tasks.findIndex(x => x.id === t.id); if (i >= 0) this.data.tasks[i] = r.task; }
       } catch (e) { errs.push(`${t.project}: ${(e as Error).message}`); }
     }));

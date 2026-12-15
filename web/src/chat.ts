@@ -125,12 +125,14 @@ export class ChatView {
     const bar = replyBar(r.merge);
     const act = async (action: 'ok' | 'merge') => {
       if (this.replyBusy) return;
-      this.replyBusy = true; this.replyMsg = ''; this.drawReply();
+      this.replyBusy = true; this.replyMsg = action === 'merge' ? 'Merging…' : '';
+      // OK answers at once; the bar comes back with the error if the server says no
+      if (action === 'ok') { this.reply = null; this.replyMsg = 'Marked as seen.'; }
+      this.drawReply();
       try {
         const res = await api.replyAction(r.sid, action);
-        if (action === 'ok') { this.reply = null; this.replyMsg = 'Marked as seen.'; }
-        else this.replyMsg = res.done || 'Done.';
-      } catch (e) { this.replyMsg = 'Not done: ' + (e as Error).message; }
+        if (action !== 'ok') this.replyMsg = res.done || 'Done.';
+      } catch (e) { if (action === 'ok') this.reply = r; this.replyMsg = 'Not done: ' + (e as Error).message; }
       this.replyBusy = false; this.replyAt = 0;
       this.drawReply(); this.loadReply();
     };
