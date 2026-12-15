@@ -8,7 +8,8 @@ import { replyBar } from './phonelist';
 import { PermCard } from './permcard';
 import { permSwitch, nextPerm, type PermMode } from './permswitch';
 import { api, live, type Reply, type Conversation, type NextMode, type NextPreview } from './api';
-import { h, morph, every, ago, autoGrow } from './util';
+import { h, morph, every, ago, autoGrow, keepPlace } from './util';
+import { keepRead } from './convfold';
 import { ConvList } from './conv';
 import { goBack } from './nav';
 import { thinking } from './thinking';
@@ -38,7 +39,12 @@ export class ChatView {
   private limit = this.first;
   private slowTimer = 0;
   private offViewport = () => {};
-  private conv = new ConvList(this.list, () => this.render());
+  // at the latest message: new ones, the keyboard or a growing prompt box keep it in view
+  private atEnd = true;
+  private fit: ResizeObserver;
+  private upBtn = h('button', { hidden: true, title: 'To the start', 'aria-label': 'To the start of the conversation', onclick: () => this.scroller.scrollTo({ top: 0 }) }, '↑');
+  private downBtn = h('button', { hidden: true, title: 'To the latest', 'aria-label': 'To the latest message', onclick: () => this.toEnd() }, '↓');
+  private conv = new ConvList(this.list, () => { this.render(); this.scrolled(); });
   private stop: () => void;
   private busy = false;
   private disposed = false;
@@ -49,8 +55,11 @@ export class ChatView {
   constructor(parent: HTMLElement, public pid: string, public sid: string) {
     this.sentAt = takeFresh(sid);
     this.scroller = h('div', { class: 'ch-scroll' }, h('div', { class: 'ch-col' }, this.list));
+    this.scroller.addEventListener('scroll', () => this.scrolled(), { passive: true });
+    this.fit = new ResizeObserver(() => { if (this.atEnd) this.toEnd(); else this.scrolled(); });
+    this.fit.observe(this.scroller);
     this.composer = new Composer(this);
-    this.root = h('div', { class: 'chat', role: 'main' }, h('div', { class: 'ch-head' }, this.head, h('span', { class: 'vc-slot' })), this.scroller, this.replyEl, this.permEl, this.composer.el);
+    this.root = h('div', { class: 'chat', role: 'main' }, h('div', { class: 'ch-head' }, this.head, h('span', { class: 'vc-slot' })), this.scroller, h('div', { class: 'ch-jump' }, h('div', {}, this.upBtn, this.downBtn)), this.replyEl, this.permEl, this.composer.el);
     parent.appendChild(this.root);
     this.waiting();
     this.load(true);
@@ -71,7 +80,15 @@ export class ChatView {
     this.perm = null; this.permEl.replaceChildren(); this.loadPerms();
   }
 
-  dispose() { this.disposed = true; this.stop(); clearTimeout(this.slowTimer); this.offViewport(); this.conv.dispose(); this.composer.dispose(); this.root.remove(); }
+  dispose() { this.disposed = true; this.stop(); clearTimeout(this.slowTimer); this.fit.disconnect(); this.offViewport(); this.conv.dispose(); this.composer.dispose(); this.root.remove(); }
+
+  private toEnd() { this.scroller.scrollTop = this.scroller.scrollHeight; this.atEnd = true; this.scrolled(); }
+  private scrolled() {
+    const s = this.scroller, below = s.scrollHeight - s.scrollTop - s.clientHeight;
+    this.atEnd = below < 80;
+    this.upBtn.hidden = s.scrollTop < s.clientHeight;
+    this.downBtn.hidden = below < s.clientHeight / 2;
+  }
 
   // Until the conversation arrives: the header with its back button and a moving "loading" line,
   // never a blank page. A slow answer says so after a while and offers to try again.
@@ -88,7 +105,7 @@ export class ChatView {
   private retry() { return h('button', { class: 'chip ch-retry', onclick: () => { this.busy = false; this.waiting(); this.load(true); } }, 'Try again'); }
   private back() { return h('a', { class: 'back', href: '#/p/' + encodeURIComponent(this.pid), title: 'Back', 'aria-label': 'Back', onclick: goBack }, '←'); }
   get state() { return this.data?.state || null; }
-  sent() { this.sentAt = Date.now(); if (this.data) this.render(); this.scroller.scrollTop = this.scroller.scrollHeight; }
+  sent() { this.sentAt = Date.now(); if (this.data) this.render(); this.toEnd(); }
 
   private async load(first: boolean) {
     if (this.busy || this.disposed) return;
@@ -99,13 +116,14 @@ export class ChatView {
       if (this.disposed || sid !== this.sid) return;
       clearTimeout(this.slowTimer);
       if ('same' in r) { if (this.sentAt && Date.now() - this.sentAt > 90e3) { this.sentAt = 0; this.render(); } return; }
-      const atEnd = first || this.scroller.scrollHeight - this.scroller.scrollTop - this.scroller.clientHeight < 80;
-      this.data = r;
+      const atEnd = first || this.atEnd;
+      // reading further up: what is on screen stays, though the server now sends a later stretch
+      this.data = atEnd || !this.data ? r : keepRead(this.data, r);
       if (r.state === 'working' || Date.now() - this.sentAt > 90e3) this.sentAt = 0;
-      this.render();
+      if (atEnd) this.render(); else keepPlace(this.list, () => this.render());
       this.composer.sync();
       if (r.state !== 'working' && r.state !== 'needs-you') this.loadReply();
-      if (atEnd) this.scroller.scrollTop = this.scroller.scrollHeight;
+      if (atEnd) this.toEnd(); else this.scrolled();
     } catch (e: any) {
       if (!this.data && this.sentAt && e.status === 404 && Date.now() - this.sentAt < 120e3) morph(this.list, h('div', { class: 'ch-working', 'data-key': 'working' }, thinking(sid, 'Starting the new session')));
       else if (!this.data) { clearTimeout(this.slowTimer); morph(this.list, h('div', { class: 'ch-empty' }, e.status === 404 ? 'This session is not in Code Tycoon’s index.' : 'Could not load the conversation: ' + e.message, e.status === 404 ? null : h('br', {}), e.status === 404 ? null : this.retry())); }
@@ -335,6 +353,8 @@ function fitKeyboard(root: HTMLElement) {
     root.style.height = kb ? vv.height + 'px' : '';
     root.style.bottom = kb ? 'auto' : '';
     root.style.transform = kb && vv.offsetTop ? `translateY(${vv.offsetTop}px)` : '';
+    // iOS can leave the page scrolled when the keyboard closes, with the header and Back off screen
+    if (!kb && scrollY) scrollTo(0, 0);
   };
   vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
   return () => { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); };

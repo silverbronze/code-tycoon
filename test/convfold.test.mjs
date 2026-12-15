@@ -1,7 +1,7 @@
 // A conversation folded the way VS Code folds it (web/src/convfold.ts, server/boardprompt.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { foldTurns, foldWords, makeFold, endWords, liveWords } from '../web/src/convfold.ts';
+import { foldTurns, foldWords, makeFold, endWords, liveWords, keepRead } from '../web/src/convfold.ts';
 import { boardTurn, withoutReport } from '../server/boardprompt.mjs';
 import { analyticsNote } from '../server/askanalytics.mjs';
 import { parseConversation } from '../server/conversation.mjs';
@@ -111,4 +111,17 @@ test('a transcript gives thoughts, line counts and the diff with the lines aroun
 test('an update written as a thinking block shows as Claude\'s words', () => {
   const m = parseConversation([JSON.stringify({ type: 'assistant', timestamp: '2026-12-01T10:00:00.000Z', thinkingDisplay: 'updates', thinkingDurationMs: 1, message: { id: 'a', content: [{ type: 'thinking', thinking: 'Checking the tests now.\n\n' }] } })]);
   assert.deepEqual(m.map(x => [x.k, x.text, x.summed]), [['text', 'Checking the tests now.', true]]);
+});
+
+// regression: reading back in a working session on a phone (last 80 messages only), each new
+// message dropped the first one on the page and the text jumped under the finger
+test('messages already on the page stay while you read further up', () => {
+  const all = Array.from({ length: 12 }, (_, i) => say('m' + i));
+  const had = { total: 10, messages: all.slice(5, 10) }, now = { total: 12, messages: all.slice(7, 12) };
+  const r = keepRead(had, now);
+  assert.deepEqual(r.messages.map(m => m.text), ['m5', 'm6', 'm7', 'm8', 'm9', 'm10', 'm11']);
+  assert.equal(r.total - r.messages.length, 5); // keys count from here: they stay the same
+  // a gap between the two, or a transcript that started over: only what the server sent
+  assert.equal(keepRead({ total: 3, messages: all.slice(0, 3) }, now), now);
+  assert.equal(keepRead({ total: 40, messages: all.slice(0, 5) }, now), now);
 });
