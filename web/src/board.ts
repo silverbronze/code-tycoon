@@ -9,7 +9,7 @@ import { cost as spend, view } from './view';
 import { notify } from './notify';
 import { thinking } from './thinking';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
-import { foldReply, phoneReply } from './phonelist';
+import { foldReply, phoneReply, rowPicker } from './phonelist';
 import { withoutSessions } from './sessiontasks';
 import { pickAuto, type SugCand } from './autosug';
 import './board.css';
@@ -617,24 +617,39 @@ export class BoardPanel {
   }
 
   private routeItem(t: BoardTask, d: Board) {
-    const key = t.id + ':route', busy = this.busy.has(key);
-    const sel = h('select', { class: 'bd-sel', 'aria-label': 'Another project' }, h('option', { value: '' }, 'Another project…'), ...d.projects.map(p => h('option', { value: p.id }, p.name)));
-    const picks = t.route?.picks || [];
+    const key = t.id + ':route';
     return h('div', { class: 'bd-item', 'data-key': key },
       this.head(t, 'Project?', 'alarm'),
       h('div', { class: 'bd-q' }, 'Which project is this task for?'),
+      ...this.routeOpts(t, d, key));
+  }
+
+  // the project picker of a task the router couldn't place: its guesses, "All projects", any
+  // project from the list, or drop it. Shown in the to-do and on the task's own row (rowPicker).
+  private routeOpts(t: BoardTask, d: Board, key: string) {
+    const busy = this.busy.has(key);
+    const sel = h('select', { class: 'bd-sel', 'aria-label': 'Another project' }, h('option', { value: '' }, 'Another project…'), ...d.projects.map(p => h('option', { value: p.id }, p.name)));
+    const picks = t.route?.picks || [];
+    return [
       t.route?.why ? h('div', { class: 'bd-why' }, t.route.why, t.route.conf ? ` (${Math.round(t.route.conf * 100)}% sure)` : '') : null,
       h('div', { class: 'bd-opts' },
         ...picks.map(p => h('button', { class: 'chip', disabled: busy, title: p.why, onclick: () => this.act(t, 'route', { pid: p.pid }, key) }, p.name)),
         h('button', { class: 'chip', disabled: busy, title: 'A question about all your projects: one session reads them all and answers', onclick: () => this.act(t, 'route', { pid: '*' }, key) }, 'All projects'),
         sel, h('button', { class: 'chip', disabled: busy, onclick: () => { if (sel.value) this.act(t, 'route', { pid: sel.value }, key); } }, 'Use'),
         h('button', { class: 'chip ghost', disabled: busy, onclick: () => this.act(t, 'delete', {}, key) }, 'Drop task')),
-      this.err(key));
+      this.err(key)];
   }
 
   // one change for several projects: the user ticks the projects it runs in
   private targetsItem(t: BoardTask, d: Board) {
-    const key = t.id + ':fan', busy = this.busy.has(key);
+    const key = t.id + ':fan';
+    return h('div', { class: 'bd-item', 'data-key': key },
+      this.head(t, 'Projects?', 'alarm'),
+      ...this.targetsOpts(t, d, key));
+  }
+
+  private targetsOpts(t: BoardTask, d: Board, key: string) {
+    const busy = this.busy.has(key);
     const picks = t.fan?.picks || [];
     let on = this.ticks.get(t.id);
     if (!on) { on = new Set(picks.map(p => p.pid)); this.ticks.set(t.id, on); }
@@ -645,8 +660,7 @@ export class BoardPanel {
         this.render(); } }), name);
     const rest = d.projects.filter(p => !picks.some(x => x.pid === p.id));
     const n = ticked.size;
-    return h('div', { class: 'bd-item', 'data-key': key },
-      this.head(t, 'Projects?', 'alarm'),
+    return [
       h('div', { class: 'bd-q' }, `The same change for ${picks.length} projects. Which should it run in?`),
       t.route?.why ? h('div', { class: 'bd-why' }, t.route.why) : null,
       h('div', { class: 'bd-ticks' }, ...picks.map(p => box(p.pid, p.name))),
@@ -656,7 +670,7 @@ export class BoardPanel {
         h('button', { class: 'chip go', disabled: busy || !n, title: 'One session per project, all at once', onclick: () => this.act(t, 'fan', { pids: [...ticked] }, key) },
           n === 1 ? 'Run in 1 project' : `Run in ${n} projects`),
         h('button', { class: 'chip ghost', disabled: busy, onclick: () => this.act(t, 'delete', {}, key) }, 'Drop task')),
-      this.err(key));
+      this.err(key)];
   }
 
   // all: the same question from other projects of a fan-out, answered together
@@ -922,6 +936,8 @@ export class BoardPanel {
       : t.state === 'paused' ? `${doneN} of ${N} steps done. Check it, then continue`
       : t.state === 'needs-you' && N ? `${t.open} thing${t.open === 1 ? '' : 's'} in your to-do. ${doneN} of ${N} steps done`
       : t.state === 'routing' ? 'Reading your projects to find where this belongs…'
+      : t.state === 'unrouted' ? 'Not sure which project this is for: pick it below'
+      : t.state === 'targets' ? 'Tick the projects it should run in below'
       : t.state === 'queued' && t.wait ? `Waits for “${short(t.wait.text, 70)}”${t.wait.project ? ` in ${t.wait.project}` : ''} to be done`
       : t.state === 'queued' ? `Waits for the task running in this project${t.tree ? '' : ': it is not a git repo, so its tasks share one folder'}`
       : t.state === 'done' && unmerged(t) ? mergeLine(t)!
@@ -936,7 +952,7 @@ export class BoardPanel {
         stuck(t) ? h('span', { class: 'bd-state needs-you' }, 'Not merged') : h('span', { class: 'bd-state ' + stateOf(t)[0] }, stateOf(t)[1]),
         h('span', { class: 'bd-proj' }, t.project || '—'),
         h('div', { class: 'bd-body' }, h('div', { class: 'bd-text-1' }, short(t.text.split('\n')[0], 120)))),
-      this.err(t.id));
+      this.rowPick(t), this.err(t.id));
     return h('div', { class: 'bd-task-row ' + t.state + (isOpen ? ' open' : ''), 'data-key': 'row:' + t.id },
       h('div', { class: 'bd-main', onclick: () => { if (isOpen) this.open.delete(t.id); else this.open.add(t.id); this.render(); } },
         stuck(t) ? h('span', { class: 'bd-state needs-you', title: mergeLine(t) || '' }, 'Not merged') : h('span', { class: 'bd-state ' + stateOf(t)[0] }, stateOf(t)[1]),
@@ -948,8 +964,18 @@ export class BoardPanel {
         h('span', { class: 'bd-meta' }, N ? h('span', { class: 'bd-dots', title: t.steps.map(s => `${MARK[s.state]} ${s.n}. ${s.title}`).join('\n') }, t.steps.map(s => MARK[s.state]).join('')) : null,
           t.cost ? spend(t.cost) : '', h('i', {}, ago(t.updated))),
         h('div', { class: 'bd-acts' }, ...acts)),
+      this.rowPick(t),
       isOpen ? this.detail(t, busy) : null,
       this.err(t.id));
+  }
+
+  // the project picker on the row of a task that waits for one (the same keys as its to-do item)
+  private rowPick(t: BoardTask) {
+    const k = rowPicker(t.state), d = this.data;
+    if (!k || !d) return null;
+    return h('div', { class: 'bd-pick' }, ...(k === 'route'
+      ? [h('div', { class: 'bd-q' }, 'Which project is this task for?'), ...this.routeOpts(t, d, t.id + ':route')]
+      : this.targetsOpts(t, d, t.id + ':fan')));
   }
 
   private detail(t: BoardTask, busy: boolean) {

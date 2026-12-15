@@ -73,3 +73,9 @@ export function replyBar(m: RM) {
 export type PhoneTab = 'sessions' | 'todo';
 export const phoneTab = (hash: string): PhoneTab => /^#\/todo\/?$/.test(hash) ? 'todo' : 'sessions';
 export const tabHash = (t: PhoneTab) => t === 'todo' ? '#/todo' : '#/';
+
+// A task that waits for its project (the router wasn't sure: 'unrouted') or for the projects of
+// a fan-out ('targets') carries its picker on its own row too: the Sessions tab lists the task
+// as "Pick project", while the to-do with the same picker sits on the other tab.
+export const rowPicker = (state: string): 'route' | 'targets' | null =>
+  state === 'unrouted' ? 'route' : state === 'targets' ? 'targets' : null;
