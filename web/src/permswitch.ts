@@ -22,6 +22,9 @@ export function permDefault(): PermMode {
 export function rememberPerm(m: PermMode) { try { localStorage.setItem(KEY, m); } catch {} }
 
 let closeMenu: (() => void) | null = null;
+// is this the button the open menu belongs to? (a redraw may have replaced it: then the one on the same card)
+let opener: ((sw: Element | null) => boolean) | null = null;
+const cardOf = (el: Element) => el.closest('[data-key]')?.getAttribute('data-key') ?? null;
 function openMenu(by: HTMLElement, cur: PermMode, scope: string, pick: (m: PermMode) => void) {
   closeMenu?.();
   const items = MODES.map(([m, l, t]) => h('button', { type: 'button', role: 'menuitemradio', 'aria-checked': String(m === cur), onclick: () => { close(); pick(m); } }, l, h('span', {}, t)) as HTMLButtonElement);
@@ -30,9 +33,12 @@ function openMenu(by: HTMLElement, cur: PermMode, scope: string, pick: (m: PermM
     if (e.key === 'Escape') { e.stopPropagation(); close(); by.focus(); }
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus(); }
   } }, ...items, h('p', {}, scope ? scope[0].toUpperCase() + scope.slice(1) + '.' : ''));
-  const away = (e: Event) => { if (!el.contains(e.target as Node)) close(); };
-  const close = () => { el.remove(); removeEventListener('pointerdown', away, true); removeEventListener('resize', close); closeMenu = null; };
-  closeMenu = close;
+  const card = cardOf(by);
+  const mine = (sw: Element | null) => !!sw && (sw === by || (!by.isConnected && cardOf(sw) === card));
+  // a press on the menu's own button is left to its click: closing here made that click open it again
+  const away = (e: Event) => { const t = e.target as Element; if (!el.contains(t) && !mine(t.closest?.('.perm-sw') ?? null)) close(); };
+  const close = () => { el.remove(); removeEventListener('pointerdown', away, true); removeEventListener('resize', close); closeMenu = opener = null; };
+  closeMenu = close; opener = mine;
   document.body.appendChild(el);
   const r = by.getBoundingClientRect(), b = el.getBoundingClientRect();
   el.style.left = Math.max(8, Math.min(r.left, innerWidth - b.width - 8)) + 'px';
@@ -49,7 +55,7 @@ export function permSwitch(mode: PermMode, onChange: (m: PermMode) => void,
   let cur = MODES[at(mode)][0];
   const lbl = h('span', { class: 'perm-lbl' });
   const b = h('button', { type: 'button', 'aria-haspopup': 'menu', disabled: !!o.disabled,
-    onclick: (e: Event) => { e.preventDefault(); openMenu(b, cur, o.scope || '', pick); } },
+    onclick: (e: Event) => { e.preventDefault(); if (opener?.(b)) closeMenu?.(); else openMenu(b, cur, o.scope || '', pick); } },
     h('span', { class: 'perm-dot', 'aria-hidden': 'true' }), lbl, h('span', { 'aria-hidden': 'true' }, '▾')) as HTMLButtonElement;
   const paint = () => {
     const m = MODES[at(cur)];
