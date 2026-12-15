@@ -313,13 +313,32 @@ function bothAdded(out, conflicts) {
 }
 function readSame(abs, buf) { try { return fs.readFileSync(abs).equals(buf); } catch { return false; } }
 
+// Notes files (pitfalls, history logs) where two tasks each added lines at the same spot
+// need nobody to resolve them: both are kept, the base's first. Code is left to the session.
+const NOTES_RE = /\.(md|markdown|txt)$/i;
+function keepBothNotes(w, files) {
+  return files.filter(f => {
+    if (!NOTES_RE.test(f)) return true;
+    try {
+      const [base, ours, theirs] = [1, 2, 3].map(n => blob(w.dir, `:${n}:${f}`)); // throws when a side has no such file
+      if ([base, ours, theirs].some(b => b.includes(0))) return true;
+      const merged = merge3(theirs, base, ours);
+      if (!merged) return true;
+      fs.writeFileSync(path.join(w.dir, f), merged);
+      return !tryGit(w.dir, ['add', '--', f]).ok;
+    } catch { return true; }
+  });
+}
+
 // bring the base into the task branch inside the worktree, leaving conflicts to resolve
 export function mergeBaseIn(w) {
   const r = tryGit(w.dir, ['merge', '--no-ff', '--no-edit', w.base]);
   if (r.ok) return { clean: true, files: [] };
   const files = tryGit(w.dir, ['diff', '--name-only', '--diff-filter=U']).out.split('\n').filter(Boolean);
   if (!files.length) { tryGit(w.dir, ['merge', '--abort']); throw new Error('git merge failed: ' + r.out.slice(0, 300)); }
-  return { clean: false, files };
+  const left = keepBothNotes(w, files);
+  if (!left.length) { finishMerge(w); return { clean: true, files: [] }; }
+  return { clean: false, files: left };
 }
 export function unresolved(w, files) {
   return files.filter(f => { try { return /^(<{7}|>{7})( |$)/m.test(fs.readFileSync(path.join(w.dir, f), 'utf8')); } catch { return false; } });

@@ -1136,7 +1136,7 @@ function mergeLine(t: BoardTask) {
     case 'nothing': return 'Changed no tracked files, so there was nothing to merge';
     case 'resolving': return `Resolving conflicts with ${w.base}${fs}`;
     case 'waiting': return `Waits to merge into ${w.base}: ${m.why || 'not yet'}${fs}. Tried again every 3 minutes`;
-    case 'conflict': return `Can't merge into ${w.base}: ${m.why || 'conflicts'}${fs}. Fix it on ${w.branch} in ${w.dir}, then press Merge`;
+    case 'conflict': return `Can't merge into ${w.base}: ${m.why || 'conflicts'}${fs}. ${/folder is gone/.test(m.why || '') ? `Merge ${w.branch} by hand, then press Merge now` : 'Press Merge now and its session sorts it out'}`;
     case 'failed': return `Merge failed: ${m.why || 'unknown error'}`;
   }
 }
@@ -1155,6 +1155,7 @@ function stateOf(t: BoardTask): [string, string] {
   if (t.pending && (t.pid || t.analytics)) return ['routing', 'Starting'];
   if (t.state !== 'done' || !s) return [t.state, STATE[t.state]];
   if (s === 'live') return ['done', 'Live'];
+  if (s === 'queued') return ['queued', 'Waits to ship']; // not working yet: its label stays still
   if (SHIP_BUSY.includes(s)) return ['running', 'Shipping'];
   if (s === 'unconfirmed') return ['paused', 'Not shipped'];
   if (s === 'failed' || s === 'stopped') return ['failed', 'Not shipped'];

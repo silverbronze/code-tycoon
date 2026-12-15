@@ -748,6 +748,9 @@ function grant(t, a) {
 // folder on another branch) waits and is tried again every few minutes.
 const MERGED = new Set(['merged', 'nothing']);
 const merging = new Set();
+const RESOLVE_TRIES = 3;
+// the base moved on during the last round; the session itself never failed to resolve it
+const outrun = t => t.wt?.merge?.state === 'conflict' && /^Still conflicts with /.test(t.wt.merge.why || '');
 const taskTitle = t => (t.tldr || t.text).replace(/\s+/g, ' ').trim().slice(0, 72);
 async function integrate(t) {
   const w = t.wt;
@@ -773,12 +776,13 @@ async function integrate(t) {
     }
     if (rootBusy(t.pid)) return setM({ state: 'waiting', why: 'Another task is working in the main folder' });
     let p = predict(w);
-    if (!p.clean) {
+    // other tasks merge while the session resolves, which can conflict again: go another round
+    for (let i = 0; !p.clean; i++) {
       if (!here) return setM({ state: 'conflict', files: p.files, why: `Conflicts with ${w.base}, and the worktree folder is gone` });
+      if (i === RESOLVE_TRIES) return setM({ state: 'conflict', files: p.files, why: `Still conflicts with ${w.base}` });
       setM({ state: 'resolving', files: p.files });
       if (!await resolve(t, w)) return;
       p = predict(w);
-      if (!p.clean) return setM({ state: 'conflict', files: p.files, why: `Still conflicts with ${w.base}` });
     }
     const files = changedFiles(w);
     const r = mergeIntoBase(w, `Merge task: ${taskTitle(t)}`);
@@ -1478,7 +1482,7 @@ for (const t of tasks.values()) {
   save(t, false);
 }
 setTimeout(() => {
-  for (const t of tasks.values()) if (t.state === 'done' && t.wt && !MERGED.has(t.wt.merge?.state) && t.wt.merge?.state !== 'conflict') integrate(t).finally(() => settled(t));
+  for (const t of tasks.values()) if (t.state === 'done' && t.wt && !MERGED.has(t.wt.merge?.state) && (t.wt.merge?.state !== 'conflict' || outrun(t))) integrate(t).finally(() => settled(t));
   // shipping cut off by a restart: a restart it asked for goes on with verify; anything else ships again
   // (verifies first: behind another ship they would hold up, and be held up by, its restart)
   const cut = [...tasks.values()].filter(t => SHIP_BUSY.has(t.ship?.state));

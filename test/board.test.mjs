@@ -448,3 +448,19 @@ test('a report after code with braces is still found', async () => {
   assert.equal(d.summary, 'Fixed with braces around.');
   assert.equal(d.tldr, 'Fixed.');
 });
+
+// regression: another task merged while the session was resolving, so the result conflicted
+// again and the task was left on "Not merged" after a single round
+test('a base that moves while conflicts are resolved gets another round', async () => {
+  const root = P.alpha.root, app = v => ({ 'src/app.js': `export const v = ${v};\n` });
+  const land = v => { write(root, app(v)); git(root, 'commit', '-qam', 'other ' + v); };
+  agent.task('[t-moved]',
+    { write: app("'task'"), run: () => land("'one'") },
+    { write: app("'task+one'"), run: () => land("'two'") },
+    { write: app("'task+one+two'") });
+  const { task: t } = create({ text: '[t-moved] change v', pid: P.alpha.pid, autoRun: true });
+  const d = await until('the merge', () => { const x = task(t.id); return ['merged', 'conflict', 'failed'].includes(x.wt?.merge?.state) && x; });
+  assert.equal(d.wt.merge.state, 'merged', d.wt.merge.why);
+  assert.equal(agent.pending('[t-moved]'), 0);
+  assert.match(fs.readFileSync(path.join(root, 'src/app.js'), 'utf8'), /task\+one\+two/);
+});
