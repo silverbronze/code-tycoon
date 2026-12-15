@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { cleanRecipe, stepsFor, runCmd, SELF_RECIPE } from '../server/ship.mjs';
+import { cleanRecipe, stepsFor, runCmd, failLines, SELF_RECIPE } from '../server/ship.mjs';
 import { REPO } from './helpers.mjs';
 
 test('cleanRecipe keeps valid steps and drops the rest', () => {
@@ -47,4 +47,21 @@ test('runCmd reports exit codes and output', async () => {
   const bad = await runCmd('node -e "process.exit(3)"', REPO);
   assert.equal(bad.ok, false);
   assert.equal(bad.code, 3);
+});
+
+// regression: the card showed the last four lines, a banner and advice, and not what had failed
+test('failLines picks the lines that say what went wrong', () => {
+  const out = failLines([
+    '[hc] --- smoke: 26 pass, 2 warn, 0 fail (40s)',
+    '[hc]   FAIL [flows] shopper: page.goto: Timeout 20000ms exceeded.',
+    '[hc] [17:12:25] ABORT: rolled back', '',
+    '!!!!!!!!!!!!!!!!!!!!',
+    '!! PROMOTE FAILED ON hc - release.sh rolled hc back to its previous release.',
+    '!! ALREADY LIVE with 17d58e31: main  -> the boxes now run DIFFERENT commits.',
+    '!! Fix and re-run:  bash release.sh', '!!!!!!!!!!!!!!!!!!!!'].join('\n')).split('\n');
+  assert.equal(out.length, 4);
+  assert.match(out[0], /Timeout 20000ms/);
+  assert.match(out[2], /^PROMOTE FAILED ON hc/);
+  assert.match(out[3], /^ALREADY LIVE/);
+  assert.equal(failLines('one\ntwo\n!!!!'), 'one\ntwo', 'nothing recognised: the last lines');
 });

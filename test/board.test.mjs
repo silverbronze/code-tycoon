@@ -19,7 +19,7 @@ function addProject(name, root) {
   db.prepare('INSERT OR REPLACE INTO projects(id, root, name, prompts) VALUES(?,?,?,1)').run(id, root, name);
   return (P[name] = { name, root, pid: id });
 }
-for (const name of ['alpha', 'beta', 'gamma', 'delta']) addProject(name, repo({ 'README.md': `# ${name}\n`, 'src/app.js': 'export const v = 1;\n' }, name));
+for (const name of ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta']) addProject(name, repo({ 'README.md': `# ${name}\n`, 'src/app.js': 'export const v = 1;\n' }, name));
 { const d = scratch('plainproj'); write(d, { 'package.json': '{"name":"plainproj"}' }); addProject('plainproj', d); }
 
 // a project whose package goes by another name than its folder, and one with a template's name
@@ -31,6 +31,9 @@ const ok = 'node -e "process.exit(0)"', fail = 'node -e "console.error(\'2 tests
 const shipCmd = 'node -e "require(\'fs\').writeFileSync(\'SHIPPED\', \'1\')"';
 kvSet('ship:' + P.gamma.pid, recipe(ok, shipCmd));
 kvSet('ship:' + P.delta.pid, recipe(fail, shipCmd));
+// ships only while an (untracked) file UP is in the main folder, and counts its tries
+const upCmd = 'node -e "const f=require(\'fs\');f.appendFileSync(\'TRIES\',\'x\');if(!f.existsSync(\'UP\')){console.error(\'FAIL: page.goto timeout\');process.exit(1)}"';
+for (const n of ['epsilon', 'zeta', 'eta']) kvSet('ship:' + P[n].pid, recipe(ok, upCmd));
 
 const board = await import('../server/board.mjs');
 await new Promise(r => setImmediate(r)); // the module re-routes saved tasks right after load
@@ -199,6 +202,64 @@ test('a failing check never ships: the session gets the output, then the merge i
   assert.match(ask.question, /Shipping failed/);
   answer(t.id, ask.id, 'Leave it');
   assert.equal(task(t.id).state, 'done');
+});
+
+const shipTries = p => { try { return fs.readFileSync(path.join(p.root, 'TRIES'), 'utf8').length; } catch { return 0; } };
+const setUp = p => fs.writeFileSync(path.join(p.root, 'UP'), '1');
+
+// regression: a slow server failed the ship, and the board kept shipping again, tried to take the
+// good change out of main, and left a "What now?" card that a later release never closed
+test('a ship that fails for an outside cause stops, keeps the change, and a later ship closes it', async () => {
+  agent.task('[t-slow]', { write: { 'src/slow.js': 'export const a = 1;\n' }, summary: 'Added it.' },
+    { summary: 'The server is overloaded; the code is fine.', ship: 'hold', cause: 'outside' });
+  const t = create({ text: '[t-slow] add it', pid: P.epsilon.pid, autoRun: true }).task;
+  const stuck = await until('the ship to stop', () => task(t.id)?.state === 'needs-you' && task(t.id), 30e3);
+  assert.equal(shipTries(P.epsilon), 1, 'not shipped again for nothing');
+  assert.equal(stuck.ship.state, 'failed');
+  assert.ok(fs.existsSync(path.join(P.epsilon.root, 'src/slow.js')), 'the change stays in main');
+  const ask = stuck.asks.find(a => a.shipAsk && a.answer == null);
+  assert.match(ask.question, /The server is overloaded; the code is fine\./);
+  assert.match(ask.question, /still in the main branch/);
+  assert.match(ask.why, /FAIL: page\.goto timeout/);
+  assert.match(agent.runs('[t-slow]')[1].prompt, /"hold"/);
+
+  setUp(P.epsilon);
+  agent.task('[t-later]', { write: { 'src/later.js': 'export const b = 1;\n' }, summary: 'Added more.' });
+  const l = create({ text: '[t-later] add more', pid: P.epsilon.pid, autoRun: true }).task;
+  await until('the later task to be live', () => task(l.id)?.ship?.state === 'live', 30e3);
+  const closed = await until('the stuck task to close', () => task(t.id).state === 'done' && task(t.id));
+  assert.equal(closed.ship.state, 'live');
+  assert.equal(closed.open, 0);
+  assert.match(closed.ship.proof.why, /later task's release/);
+});
+
+// regression: the session said "already live with another release", and the board shipped again
+test('a session that finds its change already live only gets the live check', async () => {
+  agent.task('[t-already]', { write: { 'src/x.js': 'export const x = 1;\n' }, summary: 'Added it.' },
+    { summary: 'Live since the other release.', ship: 'live', cause: 'outside' });
+  const t = create({ text: '[t-already] add x', pid: P.zeta.pid, autoRun: true }).task;
+  const d = await until('live', () => task(t.id)?.ship?.state === 'live' && task(t.id), 30e3);
+  assert.equal(shipTries(P.zeta), 1);
+  assert.equal(d.state, 'done');
+  assert.match(d.ship.proof.why, /already live/);
+});
+
+// regression: "Try again" started a session, and when that changed no file the ship ended as "nothing"
+test('"Try again" ships again without a session; words of your own go to the session and then ship', async () => {
+  const hold = { summary: 'Busy server.', ship: 'hold', cause: 'outside' };
+  agent.task('[t-retry]', { write: { 'src/r.js': 'export const r = 1;\n' }, summary: 'Added it.' }, hold, hold, { summary: 'Restarted it.' });
+  const t = create({ text: '[t-retry] add r', pid: P.eta.pid, autoRun: true }).task;
+  const stuck = () => until('the question', () => task(t.id)?.state === 'needs-you' && task(t.id).asks.find(a => a.shipAsk && a.answer == null), 30e3);
+  const first = await stuck();
+  answer(t.id, first.id, 'Try again');
+  assert.equal(agent.runs('[t-retry]').length, 2, 'no session was started to ship again');
+  const second = await stuck();
+  assert.equal(shipTries(P.eta), 2);
+  setUp(P.eta);
+  answer(t.id, second.id, 'Restart the server first');
+  await until('live', () => task(t.id)?.ship?.state === 'live', 30e3);
+  assert.equal(shipTries(P.eta), 3);
+  assert.match(agent.runs('[t-retry]').at(-1).prompt, /Restart the server first/);
 });
 
 // regression: a run that ended "waiting for" its agents was reported as done

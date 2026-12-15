@@ -40,7 +40,7 @@ import { runAgent, provider, codexBlocked, modelGroups, isPickable, providerOf, 
 import { projectModel } from './optimize.mjs';
 import { syncSoon } from './gitsync.mjs';
 import { repoOf, makeWorktree, dropWorktree, commitAll, ahead, followBase, mergedAlready, changedFiles, predict, mergeIntoBase, mergeBaseIn, unresolved, finishMerge, abortMerge, revertMerges } from './worktree.mjs';
-import { shipInfo, setShip, detect, onShip, stepsFor, runCmd, killTree, verifyLive, screenshot, restartSelf, devWatch, headSha } from './ship.mjs';
+import { shipInfo, setShip, detect, onShip, stepsFor, runCmd, killTree, verifyLive, screenshot, restartSelf, devWatch, headSha, failLines, contains } from './ship.mjs';
 
 db.exec('CREATE TABLE IF NOT EXISTS board (id TEXT PRIMARY KEY, created INTEGER, v TEXT)');
 
@@ -593,6 +593,8 @@ function run(t, retry = true) {
       t.asks.push(...asks);
       const summary = String(j?.summary || prose.slice(-700) || '').slice(0, 1200);
       const status = asks.length ? 'needs-you' : j?.status === 'failed' ? 'failed' : 'done';
+      // after a failed ship the session also says where the cause is and whether to ship again
+      if (t.ship?.state === 'fixing') Object.assign(t.ship, { next: ['live', 'hold'].includes(j?.ship) ? j.ship : 'again', cause: j?.cause === 'outside' ? 'outside' : 'change', finding: summary.slice(0, 400) });
       // the answer to a question the task asked: kept across later runs (an approval or a fix
       // must not replace it), replaced only by a new one
       const ans = typeof j?.answer === 'string' && j.answer.trim() ? j.answer.trim().slice(0, 8000) : null;
@@ -781,6 +783,9 @@ setInterval(() => retryMerges(null), 3 * 60e3).unref();
 // folder, one task per project at a time: check, ship, verify, a screenshot for the card.
 // A failure goes back to the same session with the output, FIX_TRIES times; after that the
 // task's merges are reverted (and shipped again, when anything went out) and it needs the user.
+// The session can also answer that its change is already live (only the live check runs) or that
+// shipping again is pointless now (the board stops). A cause outside the change never reverts it.
+// When a later ship of the project goes live with the stuck task's commits, that closes it too.
 // A project whose recipe the user has not confirmed yet ships nothing: the task waits
 // ('unconfirmed') and the to-do asks once how that project goes live.
 const FIX_TRIES = 2;
@@ -814,7 +819,12 @@ function queueShip(t, { sha = null, files = null } = {}) {
     if (!info.recipe && t.root) detect(t.pid, t.root).catch(() => {});
     return;
   }
-  setShipState(t, { state: 'queued', shas, files: all, why: null, log: null, proof: null, stopped: false });
+  if (prev.next === 'hold') {
+    setShipState(t, { shas, files: all, next: null });
+    shipGaveUp(t, { held: true }).catch(e => { console.error('[board] ship:', e); setShipState(t, { state: 'failed', why: e.message }); });
+    return;
+  }
+  setShipState(t, { state: 'queued', shas, files: all, why: null, log: null, proof: null, back: null, stopped: false });
   const before = shipChain.get(t.pid) || Promise.resolve();
   const p = before.then(() => shipTask(t)).catch(e => { console.error('[board] ship:', e); setShipState(t, { state: 'failed', why: e.message }); })
     .finally(() => { if (shipChain.get(t.pid) === p) shipChain.delete(t.pid); });
@@ -825,6 +835,12 @@ const shipTop = t => t.wt?.top || repoOf(t.root)?.top || t.root;
 async function shipTask(t) {
   if (!tasks.has(t.id) || t.ship?.state !== 'queued') return; // deleted or stopped meanwhile
   const r = shipInfo(t.pid).recipe, top = shipTop(t), changed = t.ship.files;
+  const already = t.ship.next === 'live';
+  Object.assign(t.ship, { next: null, already });
+  if (already) { // it went out with another release: look, don't ship
+    setShipState(t, { sha: t.ship.shas.at(-1) || headSha(top), started: Date.now(), stage: null, restarted: stepsFor(r.ship, changed).some(s => s.run === '@restart') });
+    return verifyTask(t);
+  }
   setShipState(t, { state: 'checking', sha: headSha(top), started: Date.now(), restarted: false, stage: null, step: null });
   const steps = async (list, stage) => {
     for (const s of stepsFor(list, changed)) {
@@ -868,28 +884,61 @@ async function quietForRestart(t) {
 async function verifyTask(t) {
   const r = shipInfo(t.pid).recipe;
   setShipState(t, { state: 'verifying', step: r.verify?.url || null, why: null });
-  const v = await verifyLive(r.verify, { sha: t.ship.sha, since: t.ship.started, restarted: t.ship.restarted });
+  // already live with another release: the page may show that one's commit, not this task's
+  const how = t.ship.already && r.verify?.expect === 'sha' ? { ...r.verify, expect: 'ok' } : r.verify;
+  const v = await verifyLive(how, { sha: t.ship.sha, since: t.ship.started, restarted: t.ship.restarted });
   if (t.ship.stopped) return setShipState(t, { state: 'stopped', step: null, why: 'Stopped by you' });
   if (!v.ok) return shipFailed(t, 'verify', r.verify?.url || 'the live check', v.why);
   const url = r.live || r.verify?.url || null;
   const shot = r.screenshot && url ? await screenshot(url, t.id) : null;
-  setShipState(t, { state: 'live', step: null, why: null, log: null, tries: 0, proof: { why: v.why, url, sha: t.ship.sha, shot: !!shot, checked: !!r.verify, at: Date.now() } });
+  setShipState(t, { state: 'live', step: null, why: null, log: null, tries: 0, proof: { why: t.ship.already ? `its session found it already live; ${v.why}` : v.why, url, sha: t.ship.sha, shot: !!shot, checked: !!r.verify, at: Date.now() } });
   t.seen = false; // its one line, now with the proof, waits in the to-do
   save(t);
+  if (!t.ship.already) closeShippedWith(t, r, url);
+}
+
+// This ship took everything on the main branch live, so also the tasks whose own ship had failed
+// and whose commits are in it: they are live, and their "What now?" is answered.
+function closeShippedWith(t, r, url) {
+  const ran = new Set(stepsFor(r.ship, t.ship.files).map(s => s.run)), top = shipTop(t);
+  for (const u of tasks.values()) {
+    const s = u.ship;
+    if (u === t || u.pid !== t.pid || !['failed', 'stopped'].includes(s?.state) || !['done', 'needs-you'].includes(u.state)) continue;
+    if (!s.shas?.length || s.back?.ok || !stepsFor(r.ship, s.files).every(x => ran.has(x.run))) continue;
+    if (!s.shas.every(sha => contains(t.ship.sha, sha, top))) continue;
+    for (const a of openAsks(u)) if (a.shipAsk) Object.assign(a, { answer: '(closed)', answeredAt: Date.now(), sent: true });
+    if (u.state === 'needs-you' && !openAsks(u).length) u.state = 'done';
+    setShipState(u, { state: 'live', step: null, why: null, log: null, tries: 0, back: null,
+      proof: { why: `went out with a later task's release, commit ${t.ship.sha}`, url, sha: t.ship.sha, shot: false, checked: !!r.verify, at: Date.now() } });
+    settled(u);
+  }
 }
 
 // a step failed: back to the session with the output, or (after FIX_TRIES) undo and ask the user
 async function shipFailed(t, stage, step, out) {
   const tries = (t.ship.tries || 0) + 1, log = String(out).slice(-3000);
   if (tries <= FIX_TRIES && t.runs.length) {
-    setShipState(t, { state: 'fixing', stage, step, log, tries, why: `${stage} failed` });
-    const note = `Shipping your work failed at the ${stage} step \`${step}\` (attempt ${tries} of ${FIX_TRIES}). Its output ends with:\n\`\`\`\n${log.slice(-2500)}\n\`\`\`\nFind the cause and fix it in the code (or, if it is outside the code, say exactly what the user must do in asks). The step ran in the main folder ${shipTop(t)}, which may hold other people's work in progress: if the failure comes from files your task did not change, do not edit them; leave an ask that says so. The board ships again when you finish.`;
+    setShipState(t, { state: 'fixing', stage, step, log, tries, why: `${stage} failed`, next: null, cause: null, finding: null });
+    const note = `Shipping your work failed at the ${stage} step \`${step}\` (attempt ${tries} of ${FIX_TRIES}). Its output ends with:\n\`\`\`\n${log.slice(-2500)}\n\`\`\`\nFind the cause and fix it in the code (or, if it is outside the code, say exactly what the user must do in asks). The step ran in the main folder ${shipTop(t)}, which may hold other people's work in progress: if the failure comes from files your task did not change, do not edit them; leave an ask that says so.\n\n${SHIP_REPORT}`;
     const r = addFollowUp(t, 'Fix: shipping failed at ' + stage, note);
     if (!r.error) return;
   }
-  // give up: take the task's change out of the main branch, and ship that if anything went out
+  setShipState(t, { stage, step, log, tries });
+  return shipGaveUp(t);
+}
+
+// what the session adds to its report after a failed ship
+const SHIP_REPORT = `When you finish, the board runs every check and ship step again, on the live servers, unless you say otherwise. Add two fields to the JSON report:
+"cause": "change" (something this task changed) or "outside" (a slow or busy server, another release, someone else's code, the network). The board takes your change back out of the main branch when shipping keeps failing, but not when the cause is outside it.
+"ship": "again" (you fixed it, or the outside cause has passed), "live" (you checked that your change is already live, for example with another task's release, and nothing since needs to go out: the board only checks the live address), or "hold" (shipping again now would fail the same way: the board stops and shows the user your summary, so say there what is wrong and what it needs).`;
+
+// Give up: take the task's change out of the main branch (and ship that, if anything went out),
+// unless the cause is outside the change; then ask the user. held: the session said to stop.
+async function shipGaveUp(t, { held = false } = {}) {
+  const { stage, step, tries } = t.ship, log = t.ship.log || '';
   let back = null;
-  if (t.wt && t.ship.shas.length) {
+  if (t.ship.shas.length && t.ship.cause === 'outside') back = { ok: false, kept: true, why: 'the cause is outside the change' };
+  else if (t.wt && t.ship.shas.length) {
     const top = shipTop(t);
     const rv = revertMerges(top, t.ship.shas);
     back = rv.ok ? { ok: true, sha: rv.sha } : { ok: false, why: rv.why };
@@ -902,11 +951,13 @@ async function shipFailed(t, stage, step, out) {
       }
     }
   }
-  setShipState(t, { state: 'failed', stage, step, log, tries, why: `${stage} failed`, back });
-  const undo = back?.ok ? ` Your change was taken back out of the main branch (revert ${back.sha}${stage !== 'check' ? ', and the previous version shipped again' : ''}); \`git revert ${back.sha}\` brings it back.` : back ? ` It could not be rolled back: ${back.why}.` : '';
+  setShipState(t, { state: 'failed', why: `${stage} failed`, back });
+  const undo = back?.ok ? ` Your change was taken back out of the main branch (revert ${back.sha}${stage !== 'check' ? ', and the previous version shipped again' : ''}); \`git revert ${back.sha}\` brings it back.`
+    : back ? ` Your change is still in the main branch${back.kept ? '' : ` (git could not undo it: ${back.why}; this says nothing about the live site)`}. If you leave it, it goes out with this project's next release.` : '';
+  const found = t.ship.finding ? ` What the session found: ${t.ship.finding.replace(/([^.!?…])$/, '$1.')}` : '';
   t.asks.push({ id: newId(), run: t.runs.length - 1, step: null, kind: 'decision', shipAsk: true,
-    question: `Shipping failed ${tries > 1 ? tries + ' times ' : ''}at the ${stage} step \`${step}\`.${undo} What now?`,
-    why: log.split('\n').filter(l => l.trim()).slice(-4).join('\n').slice(0, 400),
+    question: `Shipping failed ${tries > 1 ? tries + ' times ' : ''}at the ${stage} step \`${step}\`${held ? ', and trying again now would fail the same way' : ''}.${found}${undo} What now?`,
+    why: failLines(log),
     options: ['Try again', 'Leave it'], answer: null });
   t.state = 'needs-you';
   save(t);
@@ -925,6 +976,16 @@ function addFollowUp(t, title, note) {
   return start(t.id);
 }
 
+// The user's answer to "Shipping failed. What now?" other than leaving it. A plain "Try again"
+// ships again as it is, without a session; words of their own, or a change that was taken out of
+// the main branch and has to come back first, go to the session.
+function retryShip(t, v) {
+  const s = t.ship, undone = s?.back?.ok ? s.back.sha : null;
+  if (!undone && /^try again[.!]?$/i.test(v)) return shipNow(t.id);
+  Object.assign(s, { state: 'fixing', tries: 0, next: null, cause: null, finding: null, back: null, shas: undone ? [] : s.shas });
+  return addFollowUp(t, 'Ship again', `Shipping your work had failed at the ${s.stage} step \`${s.step}\`, and the user now says: ${v}\n${undone ? `The board had taken your change back out of the main branch with the commit ${undone}. Bring it back in your worktree with \`git revert --no-commit ${undone}\` (the board commits it), with whatever fix it needs.\n` : ''}\n${SHIP_REPORT}`);
+}
+
 // ship a finished task again by hand (after fixing something outside the code, or confirming the recipe)
 export function shipNow(id) {
   const t = get(id);
@@ -935,7 +996,8 @@ export function shipNow(id) {
   for (const a of openAsks(t)) if (a.shipAsk) Object.assign(a, { answer: '(closed)', answeredAt: Date.now(), sent: true });
   if (t.state === 'needs-you' && !openAsks(t).length) t.state = 'done';
   if (t.state !== 'done') return { error: 'the task is not done yet' };
-  if (t.ship) Object.assign(t.ship, { state: 'unconfirmed', tries: 0 }); // keeps its merges and files
+  if (t.ship?.back?.ok) { const r = retryShip(t, 'Try again'); return r.error ? r : { task: view(t) }; } // its change is out of main: shipping main would not ship it
+  if (t.ship) Object.assign(t.ship, { state: 'unconfirmed', tries: 0, next: null, cause: null, finding: null }); // keeps its merges and files
   queueShip(t);
   return { task: view(t) };
 }
@@ -1109,6 +1171,12 @@ function answerOne(t, a, v) {
     if (t.state === 'needs-you' && !openAsks(t).length) t.state = 'done';
     save(t);
     return { task: view(t) };
+  }
+  if (a.shipAsk && t.state === 'needs-you' && !openAsks(t).length) {
+    a.sent = true;
+    const r = retryShip(t, v);
+    if (r.error) save(t);
+    return r.error ? r : { task: view(t) };
   }
   save(t);
   // the last answer sends them all back to the session; in a plan, the last answer a
