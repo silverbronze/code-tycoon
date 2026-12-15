@@ -302,7 +302,7 @@ export class PhoneProject {
     return h('div', { class: 'ph-task ' + t.state + (t.pending ? ' sending' : '') + (sid ? ' link' : ''), 'data-key': 't:' + t.id, onclick: t.state === 'needs-you' ? () => { location.hash = '#/todo'; } : sid ? () => { location.hash = chatHash(this.pid, sid); } : null },
       h('div', { class: 'ph-row' }, h('span', { class: 'ph-tstate ' + t.state }, t.pending ? 'Starting' : TASK[t.state] || t.state)),
       h('div', { class: 'ph-title' }, t.text.split('\n')[0].slice(0, 140)),
-      stage ? h('div', { class: 'bd-line bd-going' }, thinking(t.id, stage), h('span', {}, ' · ' + stage)) : null);
+      stage ? h('div', { class: 'bd-line bd-going' }, thinking(t.id, stage), h('span', {}, stage)) : null);
   }
 
   dispose() { this.tick.stop(); this.off?.(); this.root.remove(); }

@@ -896,7 +896,7 @@ button:disabled { cursor: default; }
 
 /* "Still working" words for a sent prompt (thinking.ts): five glyph + word slots stacked in one
    cell, each shown for 2.4 s of a 12 s round (SLOTS / STEP_S there) */
-.th { display: inline-flex; align-items: baseline; gap: 0; color: var(--text); font-size: inherit; white-space: nowrap; vertical-align: baseline; max-width: 100%; }
+.th { display: inline-flex; align-items: center; gap: 0; color: var(--text); font-size: inherit; white-space: nowrap; vertical-align: bottom; max-width: 100%; }
 .th-deck { display: inline-grid; overflow: hidden; }
 /* a hidden slot takes no width (max-width 0), so the dots and any text after follow the shown word */
 .th-slot { grid-area: 1 / 1; display: inline-flex; align-items: center; gap: 6px; overflow: hidden; max-width: 0; opacity: 0; transform: translateY(70%);
