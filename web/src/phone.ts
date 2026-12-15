@@ -21,6 +21,7 @@ import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswit
 import { phoneSessions, chatHash, limitWarning, phoneTab, tabHash, type PhoneTab } from './phonelist';
 import { SetupBanner } from './setupbanner';
 import { attachable, attachButton, pending } from './attach';
+import { openHistory } from './history';
 
 // phones in portrait, and phones on their side (short and touch-only); tablets keep the maps
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
@@ -188,6 +189,7 @@ export class PhoneProject {
     const back = h('button', { class: 'ph-back', 'aria-label': 'Home', onclick: () => { location.hash = '#/'; } }, '←');
     this.body = h('div', { class: 'ph-body' });
     this.root.append(h('header', { class: 'ph-top' }, back, h('h1', { class: 'ph-name' }, tail(pid, 1)), h('span', { class: 'ph-grow' }),
+      h('button', { class: 'chip ph-analytics', title: 'Every prompt this project ever had, from every session, account, agent and machine: search, open the conversation, export', onclick: () => openHistory(pid, tail(pid, 1)) }, 'History'),
       desk ? h('a', { class: 'chip ph-analytics', href: '#/analytics/projects', title: 'Usage, sessions, how the models work, every project with its city and maps' }, 'Analytics') : null,
       h('span', { class: 'vc-slot' })),
       this.taskBox(), this.body);
