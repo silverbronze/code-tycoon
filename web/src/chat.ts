@@ -10,7 +10,7 @@ import { api, type Reply, type Conversation, type ConvMsg, type NextMode, type N
 import { h, morph, every, ago, shortTime, autoGrow } from './util';
 import { goBack } from './nav';
 import { thinking } from './thinking';
-import { attachable, attachButton, pending as uploading } from './attach';
+import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
 
 type Child = Node | string | null | false;
 // a fresh session just started from a Composer: its page shows the wait until the new transcript is indexed
@@ -243,7 +243,7 @@ class Composer {
     this.preview();
   }
 
-  reset() { this.ta.value = ''; this.pv = null; this.status = ''; this.warmed = ''; this.draw(); this.preview(); }
+  reset() { this.ta.value = ''; clearFiles(this.ta); this.pv = null; this.status = ''; this.warmed = ''; this.draw(); this.preview(); }
   dispose() { clearTimeout(this.tPreview); clearTimeout(this.tWarm); }
   // the conversation reloaded: the session may have started or stopped working
   sync() { this.draw(); }
@@ -297,18 +297,18 @@ class Composer {
     if (this.sending) morph(this.hint, thinking('send:' + this.view.sid, 'Sending your prompt'), this.status ? h('span', { class: 'ch-hint-after' }, ' ' + this.status) : null);
     else this.hint.textContent = hint;
     this.hint.classList.toggle('warn', !!(blockContinue || (noResume && this.mode === 'continue')));
-    this.sendBtn.disabled = this.sending || !this.ta.value.trim() || blockContinue || !!(noResume && this.mode === 'continue');
+    this.sendBtn.disabled = this.sending || !promptOf(this.ta) || blockContinue || !!(noResume && this.mode === 'continue');
     this.sendBtn.textContent = this.sending ? 'Sending…' : r ? (r === 'continue' ? 'Continue' : 'Start fresh') : 'Send';
   }
 
   private async send() {
-    const prompt = this.ta.value.trim();
+    const prompt = promptOf(this.ta);
     if (!prompt || this.sending || this.sendBtn.disabled) return;
-    if (uploading(prompt)) { this.status = 'Wait a moment: a file is still uploading.'; this.draw(); return; }
+    if (uploading(this.ta)) { this.status = 'Wait a moment: a file is still uploading.'; this.draw(); return; }
     this.sending = true; this.status = this.mode === 'continue' ? '' : 'Writing the handoff brief and starting the new session…'; this.draw();
     try {
       const r = await api.sendNext(this.view.sid, prompt, this.mode);
-      this.ta.value = ''; this.ta.dispatchEvent(new Event('input'));
+      this.ta.value = ''; clearFiles(this.ta); this.ta.dispatchEvent(new Event('input'));
       if (r.mode === 'fresh' && r.sid) { freshSent = { sid: r.sid, at: Date.now() }; location.hash = '#/p/' + encodeURIComponent(this.view.pid) + '/chat/' + encodeURIComponent(r.sid); return; }
       if (r.mode === 'continue') this.view.sent();
       this.status = r.mode === 'continue' ? `Sent to this session (${r.why}).` : 'Started a fresh session with a brief: it shows in the project when it has run.';
