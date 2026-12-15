@@ -24,9 +24,13 @@ export function morph(el: Element, ...children: Child[]) {
   return el;
 }
 const keyOf = (n: Node) => n instanceof Element ? n.getAttribute('data-key') : null;
+// data-side: an element another module put next to a morphed one (the attachment tray in front
+// of its prompt box, attach.ts). morph never compares it, removes it or counts it.
+const SIDE = '[data-side]';
 function sig(n: Node) {
   if (!(n instanceof Element)) return n.nodeType + ':' + n.nodeValue;
   let s = n.outerHTML;
+  if (n.querySelector(SIDE)) { const c = n.cloneNode(true) as Element; c.querySelectorAll(SIDE).forEach(x => x.remove()); s = c.outerHTML; }
   const walk = (e: Element) => { const o = ON.get(e); if (o) s += '|' + o; for (const c of e.children) walk(c); };
   walk(n);
   return s;
@@ -43,6 +47,14 @@ function plain(o: Element, n: Element) {
   return true;
 }
 function patch(el: Element, fresh: Node[]) {
+  // side elements step out while the children are matched, then go back in front of the node
+  // they stood before (if it is still here)
+  const side = [...el.children].filter(c => c.matches(SIDE)).map(x => ({ x, at: x.nextSibling }));
+  side.forEach(s => s.x.remove());
+  patchKids(el, fresh);
+  for (const s of side) if (s.at && s.at.parentNode === el) el.insertBefore(s.x, s.at);
+}
+function patchKids(el: Element, fresh: Node[]) {
   const old = [...el.childNodes];
   const byKey = new Map<string, Node>();
   for (const o of old) { const k = keyOf(o); if (k != null && !byKey.has(k)) byKey.set(k, o); }

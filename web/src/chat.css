@@ -95,6 +95,9 @@
 .ch-ccol { max-width: 860px; margin: 0 auto; padding: 10px 20px 12px; }
 .ch-cbox { display: flex; align-items: flex-end; gap: 8px; border: 1px solid var(--line-2); border-radius: 10px; padding: 6px 6px 6px 12px; background: var(--bg); }
 .ch-cbox:focus-within { border-color: var(--text); }
+/* attached files sit inside the box, on their own line above the text (attach.ts) */
+.ch-cbox { flex-wrap: wrap; }
+.ch-cbox > .att-tray { flex: 0 0 100%; padding: 6px 0 2px; }
 .ch-input { flex: 1 1 auto; min-width: 0; border: 0; outline: 0; resize: none; background: none; font: inherit; line-height: 1.5; padding: 4px 0; max-height: 220px; color: var(--text); }
 .ch-send { flex: none; border: 1px solid var(--text); background: var(--text); color: var(--bg); border-radius: 8px; padding: 6px 14px; font-family: inherit; font-weight: 600; font-size: 13px; cursor: pointer; }
 .ch-send:disabled { background: none; color: var(--dim); border-color: var(--line-2); cursor: default; }

@@ -20,7 +20,7 @@ import { settingsButton } from './settings';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
 import { phoneSessions, chatHash, limitWarning, phoneTab, tabHash, type PhoneTab } from './phonelist';
 import { SetupBanner } from './setupbanner';
-import { attachable, attachButton, pending } from './attach';
+import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
 import { openHistory } from './history';
 
 // phones in portrait, and phones on their side (short and touch-only); tablets keep the maps
@@ -228,12 +228,12 @@ export class PhoneProject {
   }
 
   private async add() {
-    const text = this.text.value.trim(); if (!text) { this.text.focus(); return; }
-    if (pending(text)) { this.addMsg.textContent = 'Wait a moment: a file is still uploading.'; return; }
+    if (uploading(this.text)) { this.addMsg.textContent = 'Wait a moment: a file is still uploading.'; return; }
+    const text = promptOf(this.text); if (!text) { this.text.focus(); return; }
     this.addBtn.disabled = true; this.addBtn.textContent = 'Adding…'; this.addMsg.replaceChildren(thinking('add:' + text.length, 'Sending your task'));
     try {
       const r = await api.addTask({ text, pid: this.pid, mode: this.perm, autoRun: true, pause: false, model: null });
-      this.text.value = ''; this.text.blur(); this.addMsg.textContent = 'Added. It runs on its own; questions land in Needs you.';
+      this.text.value = ''; clearFiles(this.text); this.text.blur(); this.addMsg.textContent = 'Added. It runs on its own; questions land in Needs you.';
       // show it at once; the board's live messages keep it current from here
       if (this.tasks && r.task && !this.tasks.some(t => t.id === r.task.id)) { this.tasks.unshift(r.task); this.draw(); }
     } catch (e) { this.addMsg.textContent = (e as Error).message; }
