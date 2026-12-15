@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 
 const DIR = path.join('.claude', 'worktrees');
 const COPY_MAX = 5 * 1024 * 1024; // ignored files above this are linked, not copied
@@ -272,15 +272,44 @@ function carryPlan(w, entries) {
 function blob(top, rev) {
   return execFileSync('git', ['-C', top, 'cat-file', '--filters', rev], { windowsHide: true, maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
 }
-// clean 3-way text merge (git merge-file), or null on a conflict
+// clean 3-way text merge (git merge-file), or null on a conflict. A conflict where both
+// sides only added lines at the same spot (two sessions each appending a section to a
+// history log) keeps both: the user's lines first, then the branch's.
 function merge3(ours, base, theirs) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-carry-'));
   try {
     const p = ['ours', 'base', 'theirs'].map(n => path.join(dir, n));
     fs.writeFileSync(p[0], ours); fs.writeFileSync(p[1], base); fs.writeFileSync(p[2], theirs);
-    try { return execFileSync('git', ['merge-file', '-p', ...p], { windowsHide: true, maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }); }
-    catch { return null; } // exit > 0: conflicts
+    const r = spawnSync('git', ['merge-file', '-p', '--diff3', '-L', 'ours', '-L', 'base', '-L', 'theirs', ...p], { windowsHide: true, maxBuffer: 256 * 1024 * 1024 });
+    if (r.status === 0) return r.stdout;
+    if (!(r.status > 0 && r.status < 127) || !r.stdout) return null; // an error, or too many conflicts to count
+    return bothAdded(r.stdout, r.status);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+// resolve diff3 output whose every conflict has an empty base part, or null
+function bothAdded(out, conflicts) {
+  const lines = out.toString('latin1').split(/(?<=\n)/);
+  const res = [];
+  let part = null, a = [], seen = 0;
+  for (const l of lines) {
+    const m = /^(<{7}|\|{7}|={7}|>{7})( (ours|base|theirs))?\r?\n?$/.exec(l);
+    const mark = m && (m[1][0] === '=' ? !m[2] : !!m[2]) ? m[1][0] : null;
+    if (part === null) {
+      if (mark === '<' && m[3] === 'ours') { part = 'ours'; a = []; }
+      else if (mark) return null;
+      else res.push(l);
+    } else if (part === 'ours') {
+      if (mark === '|' && m[3] === 'base') part = 'base'; else if (mark) return null; else a.push(l);
+    } else if (part === 'base') {
+      if (mark === '=') part = 'theirs'; else return null; // the base part must be empty
+    } else {
+      if (mark === '>' && m[3] === 'theirs') { res.push(...a); part = null; seen++; }
+      else if (mark) return null;
+      else a.push(l);
+    }
+  }
+  if (part !== null || seen !== conflicts) return null; // a marker-like line in the text itself
+  return Buffer.from(res.join(''), 'latin1');
 }
 function readSame(abs, buf) { try { return fs.readFileSync(abs).equals(buf); } catch { return false; } }
 
