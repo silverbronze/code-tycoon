@@ -1,0 +1,136 @@
+/* A conversation as Claude Code's VS Code panel draws it (conv.ts): sizes, spacing and the dot
+   colours are the extension's own (new look, light theme). The one place the app uses a green:
+   the dots and the +/- counts read as they do in VS Code. */
+.cv-list, .ch-list { --cv-ok: #2b9459; --cv-bad: #c74e39; --cv-warn: #b98a2f; --cv-add: #22713f; --cv-del: #a8321f; --cv-quiet: #6b6b6b; --cv-well: #f8f8f8;
+  --cv-ui: 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; --cv-bg: var(--bg);
+  isolation: isolate; display: flex; flex-direction: column; gap: 0; font: 13px/1.5 var(--cv-ui); color: var(--text); }
+
+/* your prompt: pinned at the top while its turn scrolls by, the next one takes its place */
+.cv-user { position: sticky; top: 0; z-index: 2; padding: 10px 0; background: linear-gradient(var(--cv-bg) calc(100% - 10px), transparent); }
+.cv-prompt { position: relative; border: 1px solid var(--line); border-radius: 12px; background: #f3f3f3; padding: 7px 11px; }
+.cv-words { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.cv-prompt.open .cv-words { display: block; max-height: 40vh; overflow-y: auto; overscroll-behavior: contain; }
+.cv-more { display: none; align-items: center; gap: 2px; margin: 4px -3px -2px auto; height: 24px; padding: 0 4px 0 8px; border: 0; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line-2); background: #f3f3f3; font: 11.5px/1 var(--cv-ui); color: var(--text); cursor: pointer; }
+.cv-more:hover { background: #e9e9e9; }
+.cv-prompt.more .cv-more, .cv-prompt.open .cv-more { display: flex; width: max-content; }
+.cv-prompt.more .cv-more .cv-chev { rotate: 90deg; }
+.cv-prompt.open .cv-more .cv-chev { rotate: -90deg; }
+
+/* Claude's words */
+.cv-text { padding: 6px 0; line-height: 1.55; overflow-wrap: anywhere; }
+.cv-text.summed > p:last-child::after { content: ' · summarized'; color: var(--cv-quiet); }
+.cv-still { color: var(--cv-quiet); }
+.cv-note { align-self: center; color: var(--cv-quiet); font-size: 12px; padding: 2px 10px; margin: 6px 0; }
+.cv-work { display: flex; align-items: center; color: var(--cv-quiet); padding: 8px 0 4px; min-width: 0; }
+.cv-earlier { align-self: center; margin: 8px 0; cursor: pointer; }
+
+/* a step: its dot on the rail at the left */
+.cv-step { position: relative; padding: 4px 0 4px 20px; min-width: 0; }
+.cv-step::before { content: ''; position: absolute; left: 3px; top: calc(4px + 0.75em - 3.5px); width: 7px; height: 7px; border-radius: 50%; background: #a5a5a5; z-index: 1; }
+.cv-step.ok::before { background: var(--cv-ok); }
+.cv-step.bad::before { background: var(--cv-bad); }
+.cv-step.warn::before { background: var(--cv-warn); }
+.cv-step.live::before { background: var(--text); box-shadow: 0 0 0 2.5px rgba(0, 0, 0, 0.14); animation: cv-blink 1.2s ease-in-out infinite; }
+@keyframes cv-blink { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .cv-step.live::before { animation: none; } }
+.cv-in { margin-left: 16px; }
+/* the thin line between the steps of an open fold */
+.cv-step.cv-in::after { content: ''; position: absolute; left: 6px; top: 0; bottom: 0; width: 1px; background: var(--line); }
+
+/* the folded line: what the calls did */
+.cv-fold { display: block; width: fit-content; max-width: 100%; border: 0; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; border-radius: 6px; padding-right: 6px; overflow-wrap: anywhere; }
+.cv-fold:hover { background: rgba(0, 0, 0, 0.045); }
+.cv-chev { display: inline-flex; vertical-align: -1px; margin-left: 4px; color: var(--cv-quiet); transition: rotate 0.15s; }
+.cv-fold.open > .cv-chev, .cv-think.open > .cv-chev, .cv-hline.open > .cv-chev { rotate: 90deg; }
+.cv-close { color: var(--cv-quiet); }
+.cv-close::before { content: none; }
+.cv-close .cv-chev { rotate: -90deg; }
+.cv-q { color: var(--cv-quiet); }
+.cv-add { color: var(--cv-add); white-space: nowrap; }
+.cv-del { color: var(--cv-del); white-space: nowrap; }
+.cv-end i { font-style: normal; color: var(--cv-quiet); }
+.cv-end.failed i { color: var(--cv-bad); }
+.cv-end.blocked i { color: var(--cv-warn); }
+
+/* one call */
+.cv-head { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.cv-head b { font-weight: 600; margin-right: 5px; }
+.cv-head .cv-add, .cv-head .cv-del { margin-left: 5px; font-size: 12px; }
+.cv-mono { font: 0.9em var(--mono); }
+.cv-plain { color: var(--cv-quiet); }
+.cv-second { display: block; border: 0; background: none; padding: 1px 0 0; font: inherit; font-size: 12px; color: var(--cv-quiet); text-align: left; }
+.cv-second.link { cursor: pointer; }
+.cv-second.link:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.cv-well { border: 1px solid var(--line); border-radius: 8px; background: var(--cv-well); margin: 6px 0 4px; overflow: hidden; }
+.cv-row { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; min-width: 0; }
+.cv-row + .cv-row { border-top: 1px solid var(--line); }
+.cv-lbl { flex: none; font: 11px var(--mono); color: var(--cv-quiet); user-select: none; }
+.cv-io { flex: 1 1 auto; min-width: 0; }
+.cv-io pre { margin: 0; font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* a few lines, the last one fading, until clicked */
+.cv-io:not(.open) pre { max-height: 6em; overflow: hidden; }
+.cv-io.err:not(.open) pre { max-height: 12em; }
+.cv-io.tall:not(.open) pre { max-height: 18em; }
+.cv-io.more { cursor: pointer; }
+.cv-io.more pre { mask-image: linear-gradient(#000 calc(100% - 2em), transparent); }
+.cv-io.open:not(.all) { cursor: pointer; }
+.cv-io.open pre { max-height: 60vh; overflow: auto; overscroll-behavior: contain; }
+.cv-io.err pre { color: var(--cv-del); }
+.cv-diff .cv-row { padding: 4px 0; }
+.cv-diff pre { padding: 0; }
+.cv-diff span { display: block; padding: 0 10px; min-height: 1.5em; }
+.cv-diff span.add { background: #e4f3e7; }
+.cv-diff span.del { background: #fbe5e2; }
+.cv-diff span.gap { color: var(--cv-quiet); background: rgba(0, 0, 0, 0.03); }
+.cv-diff .cv-io > pre:not(:has(span)) { padding: 0 10px; }
+.cv-todo { list-style: none; margin: 4px 0; padding: 0; }
+.cv-todo li { position: relative; padding-left: 20px; margin: 3px 0; }
+.cv-todo li::before { content: ''; position: absolute; left: 1px; top: 3px; width: 11px; height: 11px; border: 1px solid var(--line-2); border-radius: 3px; }
+.cv-todo li.done { color: var(--cv-quiet); text-decoration: line-through; }
+.cv-todo li.done::before { background: var(--cv-quiet); }
+.cv-todo li.now { font-weight: 600; }
+.cv-think, .cv-hline { border: 0; background: none; padding: 0; font: inherit; color: var(--cv-quiet); text-align: left; cursor: pointer; }
+.cv-think:hover { color: var(--text); }
+.cv-thought { color: var(--cv-quiet); padding: 2px 0 4px; overflow-wrap: anywhere; }
+.cv-thought.cv-in { margin-left: 20px; }
+
+/* a fresh session's first prompt: the handoff brief it got, folded */
+.cv-hline { display: block; font-size: 12px; padding: 8px 0 0; }
+.cv-hline a { color: var(--text); }
+.cv-brief { border-left: 2px solid var(--line-2); padding: 2px 0 2px 12px; margin: 6px 0; color: var(--cv-quiet); font-size: 12px; }
+
+/* Markdown (md.ts), in replies, thoughts, briefs and a plan waiting for approval */
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) :is(p, ul, ol, blockquote, .ch-tblw, .ch-pre) { margin: 0.65em 0 0; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) :is(ul, ol) { padding-left: 1.8em; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) p + :is(ul, ol) { margin-top: 0.35em; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) li { margin: 0.25em 0; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) li > :is(ul, ol, p) { margin: 0.2em 0 0; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) :is(h3, h4) { margin: 1.2em 0 0; font-weight: 600; line-height: 1.35; }
+.cv-text h3 { font-size: 1.21em; }
+.cv-text h4 { font-size: 1.08em; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) blockquote { padding-left: 12px; border-left: 2px solid var(--line-2); color: var(--cv-quiet, var(--muted)); }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) hr { border: 0; border-top: 1px solid var(--line); margin: 1em 0; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) code { font: 0.9em var(--mono); background: rgba(0, 0, 0, 0.06); padding: 1px 4px; border-radius: 4px; }
+.cv-text a { color: var(--text); }
+.ch-link { text-decoration: underline dotted; }
+.ch-tblw { overflow-x: auto; }
+.ch-tblw table { border-collapse: collapse; }
+.ch-tblw th, .ch-tblw td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+.ch-tblw th { font-weight: 600; }
+.ch-pre { font: 11.5px/1.5 var(--mono); background: #f8f8f8; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; overflow: auto; white-space: pre; max-height: 420px; }
+.ch-pre.diff .add { background: #e4f3e7; display: block; }
+.ch-pre.diff .del { background: #fbe5e2; display: block; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) > :first-child { margin-top: 0; }
+
+/* an open task on the board: the conversation in its own box, like the panel beside the code */
+.cv-box { isolation: isolate; max-height: min(66vh, 720px); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line-2); border-radius: 12px; background: var(--bg); padding: 0 14px 12px; outline: 0; }
+.cv-box:focus-visible { border-color: var(--text); }
+/* touch: easier lines to hit, a size that reads at arm's length */
+@media (pointer: coarse) {
+  .cv-list, .ch-list { font-size: 14px; }
+  .cv-fold.cv-step { padding-top: 9px; padding-bottom: 9px; }
+  .cv-fold.cv-step::before { top: calc(9px + 0.75em - 3.5px); }
+  .cv-more { height: 32px; padding: 0 8px 0 12px; font-size: 13px; }
+  .cv-second.link, .cv-think { padding: 6px 0; }
+  .cv-box { padding: 0 10px 10px; }
+}

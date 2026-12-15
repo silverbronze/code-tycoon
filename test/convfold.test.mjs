@@ -1,0 +1,112 @@
+// A conversation folded the way VS Code folds it (web/src/convfold.ts, server/boardprompt.mjs).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { foldTurns, foldWords, makeFold, endWords, liveWords } from '../web/src/convfold.ts';
+import { boardTurn, withoutReport } from '../server/boardprompt.mjs';
+import { parseConversation } from '../server/conversation.mjs';
+
+let n = 0;
+const T = (tool, title = '', x = {}) => ({ k: 'tool', ts: 1, id: 'i' + n++, tool, name: tool, title, input: '', out: 'ok', err: false, ...x });
+const say = text => ({ k: 'text', ts: 1, text });
+
+test('the calls between two messages become one line that says what they did', () => {
+  const items = foldTurns([{ k: 'user', ts: 1, text: 'go' }, T('Read', 'a.ts'), T('Read', 'a.ts (lines 5-20)'), T('Read', 'b.ts'), T('Bash', 'Run tests'), say('Found it.'), T('Edit', 'a.ts', { add: 12, del: 3 }), say('Done.')], false);
+  assert.deepEqual(items.map(i => i.kind === 'fold' ? i.fold.words : i.m.text), ['go', 'Read 2 files, ran a command', 'Found it.', 'Edited a file', 'Done.']);
+  assert.deepEqual([items[3].fold.add, items[3].fold.del, items[3].fold.dot], [12, 3, 'ok']);
+});
+
+test('more than four kinds: the three that matter most, the rest as tools', () => {
+  assert.equal(foldWords([T('Read', 'a'), T('Grep'), T('WebSearch'), T('Bash'), T('Edit', 'a')]), 'Read a file, ran a command, used 2 tools, edited a file');
+});
+
+test('a file it created and then edited counts once, as created', () => {
+  assert.equal(foldWords([T('Write', 'n.ts', { created: true }), T('Edit', 'n.ts'), T('Edit', 'm.ts')]), 'Created a file, edited a file');
+});
+
+test('failures are named, and a command that exits with an error still ran', () => {
+  const one = makeFold([T('Bash', '', { err: true, end: 'failed' })], 'k', false);
+  assert.equal(one.words, 'Ran a command');
+  assert.equal(one.dot, 'bad');
+  assert.equal(endWords(one, one.ends[0]), 'failed');
+  const two = makeFold([T('Read', 'x', { err: true, end: 'failed' }), T('Edit', 'x', { err: true, end: 'declined' })], 'k', false);
+  assert.equal(two.words, 'Tried to read a file, tried to edit a file');
+  assert.deepEqual(two.ends.map(e => endWords(two, e)), ['1 failed', '1 declined']);
+});
+
+test('a call without an answer runs while the session works, and was stopped otherwise', () => {
+  const msgs = [T('Read', 'a'), T('Bash', '', { out: null })];
+  const live = foldTurns(msgs, true)[0].fold, dead = foldTurns(msgs, false)[0].fold;
+  assert.deepEqual([live.live, live.words, live.dot], ['Running a command…', '2 tool calls', 'live']);
+  assert.deepEqual([dead.live, dead.words, dead.ends[0][1]], [null, 'Read a file', 'stopped']);
+  // an earlier turn's unanswered call is not the one running now
+  assert.equal(foldTurns([...msgs, say('x'), T('Read', 'b')], true)[0].fold.live, null);
+  assert.equal(liveWords(T('Write')), 'Writing a file…');
+});
+
+test('a lone thought reads as its length; keys hold when earlier messages load', () => {
+  const think = { k: 'think', ts: 5, text: 'hm', ms: 4200 };
+  assert.equal(foldTurns([think], false)[0].fold.words, 'Thought for 4s');
+  assert.equal(foldTurns([think], false, 10)[0].fold.key, foldTurns([say('a'), think], false, 9)[1].fold.key);
+});
+
+const FIRST = `You are working on a task from the user's task board. You run unattended.
+
+Task:
+Fix the login
+
+It breaks on Safari
+
+This task is one part of a longer message; the other parts went to other projects.
+
+Do as much of the task as you can on your own, and make sensible choices.
+End your reply with this JSON report as the very last thing: {"status": "done"}`;
+
+test('a board session shows the words you typed, not the board\'s instructions', () => {
+  assert.deepEqual(boardTurn(FIRST), { text: 'Fix the login\n\nIt breaks on Safari', notes: [] });
+  assert.deepEqual(boardTurn(FIRST + '\n\nThe board planned this task in steps:\n1. Look: not started\n\nNow do step 1: Look\nDo only this step'), { text: 'Fix the login\n\nIt breaks on Safari', notes: ['Step 1: Look'] });
+  assert.equal(boardTurn('Fix the login'), null);
+});
+
+test('follow-ups and answers come back as yours, the board\'s own turns as notes', () => {
+  assert.deepEqual(boardTurn('The user answered what you left for them:\n- You asked (info): A follow-up from the user\n  The user answered: Make it blue\nand bigger\n\nCarry on with the task from where you stopped. End with'), { text: 'Make it blue\nand bigger', notes: [] });
+  assert.deepEqual(boardTurn('The user answered what you left for them:\n- You asked (decision): Red or blue?\n  The user answered: Red\n\nThe plan so far:\n1. A: done\n\nNow do step 2: Paint\nDo only'), { text: 'Red or blue?\n→ Red', notes: ['Step 2: Paint'] });
+  assert.deepEqual(boardTurn('The user answered what you left for them:\n- From the board: Shipping your work failed at the check step `npm run gate` (attempt 1 of 2). Its output\n\nCarry on with the task from where you stopped.'), { text: null, notes: ['Shipping failed at the check step, sent back to fix'] });
+  assert.deepEqual(boardTurn('Your last turn ended without the JSON report, so').notes, ['Resumed to finish the task']);
+});
+
+test('the JSON report at the end of a reply is left out', () => {
+  assert.equal(withoutReport('Fixed it.\n\n```json\n{"status": "done", "tldr": "x"}\n```'), 'Fixed it.');
+  assert.equal(withoutReport('{"status":"done","summary":"All good."}'), 'All good.');
+  assert.equal(withoutReport('The shape is {"status": "done"} and more'), 'The shape is {"status": "done"} and more');
+});
+
+test('a transcript gives thoughts, line counts and the diff with the lines around it', () => {
+  const L = o => JSON.stringify({ timestamp: '2026-12-01T10:00:00.000Z', ...o });
+  const use = (id, name, input) => L({ type: 'assistant', message: { id: 'm' + id, content: [{ type: 'tool_use', id, name, input }] } });
+  const res = (id, content, x = {}, e = false) => L({ type: 'user', ...x, message: { content: [{ type: 'tool_result', tool_use_id: id, content, is_error: e }] } });
+  const m = parseConversation([
+    L({ type: 'user', message: { content: FIRST } }),
+    L({ type: 'assistant', thinkingDurationMs: 3000, message: { id: 'a', content: [{ type: 'thinking', thinking: 'Safari…' }] } }),
+    L({ type: 'assistant', message: { id: 'b', content: [{ type: 'thinking', thinking: '' }] } }),
+    L({ type: 'assistant', thinkingDurationMs: 12000, message: { id: 'b2', content: [{ type: 'thinking', thinking: '' }] } }),
+    use('1', 'Edit', { file_path: '/p/a.ts', old_string: 'x', new_string: 'y\nz' }),
+    res('1', 'updated', { toolUseResult: { structuredPatch: [{ lines: [' k', '-x', '+y', '+z'] }] } }),
+    use('2', 'Write', { file_path: '/p/n.ts', content: 'a\nb\n' }), res('2', 'created', { toolUseResult: { type: 'create', content: 'a\nb\n', structuredPatch: [] } }),
+    use('3', 'Bash', { command: 'ls' }), res('3', "The user doesn't want to proceed with this tool use.", {}, true),
+    L({ type: 'assistant', message: { id: 'z', content: [{ type: 'text', text: 'Fixed.\n{"status":"done","tldr":"Fixed."}' }] } }),
+  ]);
+  assert.deepEqual(m.map(x => x.k), ['user', 'think', 'think', 'tool', 'tool', 'tool', 'text']);
+  assert.equal(m[0].text, 'Fix the login\n\nIt breaks on Safari');
+  assert.equal(m[1].ms, 3000);
+  m.splice(2, 1);
+  assert.deepEqual([m[2].add, m[2].del, m[2].input], [2, 1, '  k\n- x\n+ y\n+ z']);
+  assert.deepEqual([m[3].add, m[3].created], [2, true]);
+  assert.equal(m[4].end, 'declined');
+  assert.equal(m[5].text, 'Fixed.');
+});
+
+// regression: what Claude says between its calls was missing (newer models store it as thinking)
+test('an update written as a thinking block shows as Claude\'s words', () => {
+  const m = parseConversation([JSON.stringify({ type: 'assistant', timestamp: '2026-12-01T10:00:00.000Z', thinkingDisplay: 'updates', thinkingDurationMs: 1, message: { id: 'a', content: [{ type: 'thinking', thinking: 'Checking the tests now.\n\n' }] } })]);
+  assert.deepEqual(m.map(x => [x.k, x.text, x.summed]), [['text', 'Checking the tests now.', true]]);
+});
