@@ -30,6 +30,7 @@ export class Tracker<T> {
   readonly jobs = new Map<T, Job<T>>();
   constructor(private now: () => number, private hooks: { show(o: T): void; done(o: T, ok: boolean | null): void; idle(busy: boolean): void }) {}
   clicked(owner: T) { this.last = { owner, at: this.now() }; }
+  release() { this.last = null; }
   // the control a request starting now belongs to, if any
   claim(): T | null { return this.last && this.now() - this.last.at <= CLAIM_MS ? this.last.owner : null; }
   // write: the request changes something (only those report ✓ / ✕)
@@ -174,6 +175,10 @@ function own<T>(p: Promise<T>, okOf: (v: T) => boolean = () => true, write = fal
 
 // Lets work that isn't a fetch (a lazy import of a page) show on the control that started it.
 export function busyWhile<T>(p: Promise<T>): Promise<T> { return own(p); }
+
+// The page has already answered this click itself (a sent prompt stands in the list and its box
+// is free again): the request behind it shows nothing on the control.
+export function answered() { tracker?.release(); }
 
 export function installBusy() {
   if (tracker || typeof document === 'undefined') return;

@@ -91,7 +91,7 @@ function save(t, pub = true) {
 // questions or worktrees, and without the picker lists; the whole board was ~330 KB a refresh
 const liteView = t => ({ id: t.id, pid: t.pid, project: t.project, state: t.state, text: t.text.slice(0, 300), tldr: t.tldr || null,
   summary: t.summary ? t.summary.slice(0, 300) : null, error: t.error ? String(t.error).slice(0, 300) : null,
-  created: t.created, updated: t.updated, open: openAsks(t).length, asks: [], runs: [], steps: [] });
+  created: t.created, updated: t.updated, open: openAsks(t).length, asks: [], runs: [], steps: [], ran: t.runs.length > 0 });
 // the sessions the board ran: their finished turns are on the board already, not in replies.mjs
 export function boardSids() {
   const s = new Set();
@@ -113,6 +113,16 @@ export function listBoard({ pid = null, lite = false } = {}) {
 
 // ------------------------------------------------------------------ routing
 let profCache = null;
+// The name a project goes by when it is not its folder's: the package name ("code-tycoon" in a
+// folder called Visualizer). Two words at least, and not a template's: "my-app" is also plain text.
+const PLAIN = /^(my|the|new|web|app|site|website|api|server|client|frontend|backend|react|next|nextjs|vue|vite|node|express|typescript|ts|js|project|starter|template|demo|test|example|monorepo|root|landing|page|admin|dashboard|mobile|ui)$/;
+function alias(root) {
+  let n; try { n = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).name; } catch { return null; }
+  const w = String(n || '').toLowerCase().replace(/^@[^/]*\//, '').split(/[-_.\s]+/).filter(Boolean);
+  return w.length >= 2 && !w.every(x => PLAIN.test(x)) ? w : null;
+}
+const names = (p, text) => p.name.length >= 3 && new RegExp(`(^|[^\\w-])${esc(p.name)}([^\\w-]|$)`, 'i').test(text)
+  || !!p.alias && new RegExp(`(^|[^\\w-])${p.alias.map(esc).join('[\\s_-]*')}([^\\w-]|$)`, 'i').test(text);
 function about(root) {
   let out = '';
   try { const pj = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')); if (pj.description) out = String(pj.description) + '. '; } catch {}
@@ -131,7 +141,7 @@ function profiles() {
   const qT = db.prepare("SELECT title FROM tasks WHERE project_id=? AND title IS NOT NULL AND title!='—' ORDER BY ts DESC LIMIT 6");
   const qS = db.prepare('SELECT title FROM sessions WHERE project_id=? AND title IS NOT NULL ORDER BY last_ts DESC LIMIT 4');
   const list = listProjects(false).filter(p => p.root && p.kind === 'project' && !OWN_DIR_RE.test(p.root + '/') && fs.existsSync(p.root)).slice(0, 40).map(p => ({
-    id: p.id, name: p.name, root: p.root, tracked: !!p.tracked, about: about(p.root),
+    id: p.id, name: p.name, root: p.root, tracked: !!p.tracked, about: about(p.root), alias: alias(p.root),
     recent: [...new Set([...qS.all(p.id), ...qT.all(p.id)].map(r => String(r.title).slice(0, 70)))].slice(0, 8) }));
   profCache = { at: Date.now(), list };
   return list;
@@ -160,7 +170,7 @@ async function route(t) {
   const ps = profiles();
   if (!ps.length) { Object.assign(t, { state: 'unrouted', route: { how: 'none', why: 'No projects found', picks: [] } }); return save(t); }
   // one request that names one project needs no model
-  const named = ps.filter(p => p.name.length >= 3 && new RegExp(`(^|[^\\w-])${esc(p.name)}([^\\w-]|$)`, 'i').test(t.text));
+  const named = ps.filter(p => names(p, t.text));
   if (named.length === 1 && (t.noSplit || !isList(t.text))) {
     setProject(t, named[0], { how: 'named', why: `The task names ${named[0].name}`, conf: 1, picks: [] });
     save(t);
@@ -993,12 +1003,14 @@ const taskModel = t => t.model && isPickable(t.model) ? t.model : projectModel(t
 // the CLI it runs on: the picked model's maker (Anthropic → Claude Code, OpenAI → Codex), else the default
 const taskProv = t => t.model && isPickable(t.model) ? providerOf(t.model) : provider();
 
-export function create({ text, pid, mode, autoRun, pause, model }) {
+// id: picked by the page, which already shows the task under it (web/src/sending.ts)
+export function create({ id, text, pid, mode, autoRun, pause, model }) {
   text = String(text || '').trim();
   if (!text) return { error: 'write a task first' };
   if (text.length > 8000) return { error: 'task is too long (8000 characters at most)' };
   // tasks bypass permissions unless the user picks "ask me"
   const t = { ...blank(), text, mode: mode === 'ask' ? 'ask' : 'full', autoRun: !!autoRun, pause: !!pause, model: isPickable(model) ? model : null };
+  if (/^[0-9a-f]{10}$/.test(id || '') && !tasks.has(id)) t.id = id;
   tasks.set(t.id, t);
   const p = pid && pid !== '*' && profiles().find(x => x.id === pid);
   if (pid && pid !== '*' && !p) { tasks.delete(t.id); return { error: 'unknown project' }; }
@@ -1179,6 +1191,18 @@ export function say(id, text) {
 // (not norm(): it folds a worktree into its project, which would match every task of the project)
 const plain = p => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 const under = (cwd, dir) => { const c = plain(cwd), d = plain(dir); return !!d && (c === d || c.startsWith(d + '/')); };
+// The running task an open session belongs to, or null. A run's session id is only known when it
+// ends, so a first run is matched by its worktree folder; a task without one (not a git repo)
+// shares its folder with the user's own sessions and is matched by id only.
+export function taskOfSession(sid, cwd = null) {
+  const live = [...tasks.values()].filter(t => t.state === 'running' && t.runs.length);
+  if (!live.length) return null;
+  const own = live.find(t => t.sid === sid) || (cwd && live.find(t => t.wt && under(cwd, t.wt.cwd)));
+  if (own) return own.id;
+  // no hook told its folder: the transcript's folder name does (sessions.cwd holds the project's)
+  const slug = db.prepare('SELECT slug FROM transcripts WHERE session_id=? AND agent_id IS NULL').get(sid)?.slug?.toLowerCase();
+  return (slug && live.find(t => t.wt && slug === plain(t.wt.cwd).replace(/[^a-z0-9]/g, '-')))?.id || null;
+}
 export function runningTaskFor({ sid, cwd }) {
   const live = [...tasks.values()].filter(t => procs.has(t.id));
   const t = live.find(x => sid && x.sid === sid) || live.find(x => under(cwd, x.wt ? x.wt.cwd : x.root));

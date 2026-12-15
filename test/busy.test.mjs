@@ -59,3 +59,12 @@ test('a read shows no ✓ or ✕, and a spinner only when it is really slow; a w
   at(SHOW_AFTER); tr.tick(); tr.end('save', true);
   assert.deepEqual(log.find(l => l[0] === 'done'), ['done', 'save', true], 'a write gets its ✓');
 });
+
+// regression: the sent prompt's box kept sweeping as if busy after it was already free again
+test('a click the page answered itself claims no request', () => {
+  const t = new Tracker(() => 0, { show() {}, done() {}, idle() {} });
+  t.clicked('box');
+  assert.equal(t.claim(), 'box');
+  t.release();
+  assert.equal(t.claim(), null);
+});
