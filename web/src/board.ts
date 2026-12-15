@@ -4,7 +4,7 @@
 // in "Your to-do"; answering the last one sends the answers back and the session carries on.
 import { api, live, type PermRequest, type Reply, type Board, type BoardTask, type BoardAsk, type BoardStep, type BoardLive, type ShipInfo, type ShipRecipe, type ShipStep } from './api';
 import { Optimist } from './optimistic';
-import { h, skeleton, morph, heldBy, ago, dur, autoGrow, every, keepPlace, refit } from './util';
+import { h, skeleton, morph, heldBy, ago, dur, autoGrow, every, keepPlace, refit, scrollerOf } from './util';
 import { cost as spend, view } from './view';
 import { notify } from './notify';
 import { thinking } from './thinking';
@@ -982,7 +982,16 @@ export class BoardPanel {
           // until its session starts: what is happening to it right now
           stage ? h('div', { class: 'bd-line bd-going' }, thinking(t.id, stage), h('span', {}, stage)) : null)),
       this.rowPick(t), this.err(t.id));
+    // phone: an open task is taller than the screen, so its way back stays pinned under the header
+    const shut = () => {
+      toggle!();
+      const row = this.listEl.querySelector(`[data-key="row:${CSS.escape(t.id)}"]`), head = document.querySelector('.ph-head');
+      if (!row) return;
+      const up = row.getBoundingClientRect().top - (head?.getBoundingClientRect().bottom || 0);
+      if (up < 0) scrollerOf(row).scrollTop += up - 12;
+    };
     return h('div', { class: 'bd-task-row ' + t.state + fresh + (isOpen ? ' open' : ''), 'data-key': 'row:' + t.id },
+      this.opts.phone && isOpen && toggle ? h('button', { class: 'bd-shut', onclick: shut }, '← Close') : null,
       h('div', { class: 'bd-main', onclick: toggle },
         stuck(t) ? h('span', { class: 'bd-state needs-you', title: mergeLine(t) || '' }, 'Not merged') : h('span', { class: 'bd-state ' + stateOf(t)[0] }, stateOf(t)[1]),
         h('span', { class: 'bd-proj' }, t.project || '—'),

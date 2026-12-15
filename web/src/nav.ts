@@ -18,5 +18,9 @@ export function cameFromApp(hist: Hist = history): boolean { return !!hist.state
 export function goBack(ev: Event, hist: Hist = history) {
   if (!cameFromApp(hist)) return;
   ev.preventDefault();
+  const href = (ev.currentTarget as HTMLAnchorElement | null)?.href, at = globalThis.location?.href;
   hist.back();
+  // a restored tab or home-screen app keeps the mark but not the pages behind it: back() then
+  // does nothing, so the link goes to the parent page after all
+  if (href && at) setTimeout(() => { if (location.href === at) location.href = href; }, 500);
 }

@@ -132,5 +132,10 @@
   .cv-fold.cv-step::before { top: calc(9px + 0.75em - 3.5px); }
   .cv-more { height: 32px; padding: 0 8px 0 12px; font-size: 13px; }
   .cv-second.link, .cv-think { padding: 6px 0; }
-  .cv-box { padding: 0 10px 10px; }
+  /* one finger, one scroller: your prompt scrolls away instead of covering a quarter of the screen,
+     and what you open shows whole, not as a box that holds the swipe */
+  .cv-user { position: static; }
+  .cv-prompt.open .cv-words, .cv-io.open pre { max-height: none; overflow-y: visible; }
+  /* a task open on the board: the page stays in reach around its conversation, and takes over at its ends */
+  .cv-box { padding: 0 10px 10px; max-height: 45vh; overscroll-behavior: auto; }
 }

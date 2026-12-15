@@ -7,7 +7,7 @@
 // No three.js here: the phone uses this too.
 import './conv.css';
 import { api, type Conversation, type ConvMsg } from './api';
-import { h, morph, every, shortTime } from './util';
+import { h, morph, every, shortTime, scrollerOf } from './util';
 import { md } from './md';
 import { thinking } from './thinking';
 import { endOf, endWords, foldTurns, keyOf, thoughtWords, type Ended, type Fold, type Step, type ToolMsg } from './convfold';
@@ -33,7 +33,15 @@ export class ConvList {
   }
   reset() { this.open.clear(); this.cut.clear(); }
   dispose() { this.ro.disconnect(); }
-  private toggle(key: string) { if (this.open.has(key)) this.open.delete(key); else this.open.add(key); this.redraw(); }
+  private toggle(key: string) {
+    if (this.open.has(key)) this.open.delete(key); else this.open.add(key);
+    this.redraw();
+    // closed from its far end ("Collapse", "Show less"): bring its line back on screen
+    const k = CSS.escape(key), el = this.list.querySelector(`[data-key="${k}"], [data-cut="${k}"]`);
+    if (!el || this.open.has(key)) return;
+    const sc = scrollerOf(this.list), up = el.getBoundingClientRect().top - sc.getBoundingClientRect().top;
+    if (up < 0) sc.scrollTop += up - 8;
+  }
 
   // after each draw: a box that holds more than it shows says so ("Show more", a pointer)
   measure() {

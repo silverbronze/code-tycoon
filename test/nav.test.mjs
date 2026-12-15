@@ -42,3 +42,20 @@ test('the mark keeps whatever state the entry already had', () => {
   markEntry(hist);
   assert.deepEqual(hist.state, { x: 1, vzFromApp: true });
 });
+
+// regression: in a restored tab or home-screen app the mark is there but no page is behind it,
+// so ← on a session did nothing at all
+test('back goes to the link when history has nowhere to go', async t => {
+  const was = globalThis.location;
+  t.after(() => { globalThis.location = was; });
+  const hist = fakeHistory(); markEntry(hist);
+  globalThis.location = { href: 'http://x/#/p/a/chat/s' };
+  goBack({ ...click(), currentTarget: { href: 'http://x/#/p/a' } }, hist);
+  await new Promise(r => setTimeout(r, 600));
+  assert.equal(globalThis.location.href, 'http://x/#/p/a');
+  // and stays out of the way when back() worked
+  goBack({ ...click(), currentTarget: { href: 'http://x/#/p/b' } }, hist);
+  globalThis.location.href = 'http://x/#/';
+  await new Promise(r => setTimeout(r, 600));
+  assert.equal(globalThis.location.href, 'http://x/#/');
+});

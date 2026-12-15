@@ -108,6 +108,13 @@ export const endWords = (f: Fold, [n, e]: [number, Ended]) => f.tools.length ===
 
 export const keyOf = (m: ConvMsg, i: number) => m.k === 'tool' && m.id ? 't:' + m.id : `${m.k}:${i}:${m.ts || 0}`;
 
+// The server sends the last N messages, so while a session works its first ones drop off the top.
+// For someone reading further up they must not: the ones already here stay in front of the new.
+export function keepRead<C extends { total: number; messages: ConvMsg[] }>(had: C, now: C): C {
+  const a = had.total - had.messages.length, b = now.total - now.messages.length;
+  return now.total < had.total || b <= a || b > had.total ? now : { ...now, messages: [...had.messages.slice(0, b - a), ...now.messages] };
+}
+
 // messages -> what is drawn. from: how many messages came before the first one here (keys stay
 // the same when "Show earlier" brings more). Only the last run of calls can still be running.
 export function foldTurns(msgs: ConvMsg[], live: boolean, from = 0): Item[] {

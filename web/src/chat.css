@@ -54,6 +54,7 @@
   .ch-head a.chip:last-child { display: none; }
   .ch-ccol { padding: 8px 10px 10px; }
   .ch-input { font-size: 16px; } /* iOS zooms into smaller fields */
+  .ch-ccol { padding-bottom: calc(10px + env(safe-area-inset-bottom)); } /* clear of the home bar */
   .ch-cmeta { flex-wrap: wrap; }
   /* one line that never changes height: a hint wrapping to 2-3 lines as you typed resized the
      box and shook the conversation above it. */
@@ -73,3 +74,17 @@
 }
 .ch-attach { flex: none; border: 1px solid var(--line-2); background: none; color: var(--text); border-radius: 8px; padding: 6px 10px; font-family: inherit; font-size: 13px; cursor: pointer; }
 .ch-attach:hover { border-color: var(--text); }
+/* phone: the text takes the whole width and the buttons sit under it, Attach always bottom left.
+   Beside the text, Attach moved sideways whenever Send changed its words (Continue, Start fresh). */
+@media (max-width: 760px) {
+  .ch-cbox { padding: 6px 8px 8px; }
+  .ch-cbox > .ch-input { flex: 1 0 100%; padding: 4px; }
+  .ch-cbox > .ch-send { margin-left: auto; }
+  .ch-cbox .ch-attach, .ch-cbox > .ch-send { height: 40px; padding: 0 14px; font-size: 14px; }
+}
+
+/* round buttons over the conversation: to its start, to its latest message */
+.ch-jump { position: relative; flex: none; height: 0; z-index: 3; max-width: 860px; width: 100%; margin: 0 auto; }
+.ch-jump > div { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 8px; }
+.ch-jump button { width: 44px; height: 44px; border: 1px solid var(--line-2); border-radius: 50%; background: var(--panel-solid); color: var(--text); font: 18px/1 var(--ui); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
+.ch-jump button[hidden] { display: none; }
