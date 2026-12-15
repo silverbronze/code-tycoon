@@ -1,0 +1,24 @@
+/* The model and effort picker (modelpick.ts): a button on the prompt boxes and its popup on <body>. */
+.mp-btn { display: inline-flex; align-items: center; min-width: 0; height: 30px; max-width: 300px; padding: 0 28px 0 11px; border: 1px solid var(--line); border-radius: 9px; font: 12.5px var(--ui); color: var(--text); text-align: left; cursor: pointer;
+  background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23666' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 11px center; }
+.mp-btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-btn:hover:not(:disabled), .mp-btn[aria-expanded="true"] { border-color: var(--text); }
+.mp-btn:disabled { opacity: 0.5; cursor: default; }
+.mp-pop { position: fixed; z-index: 200; display: flex; flex-direction: column; box-sizing: border-box; border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel-solid); color: var(--text); box-shadow: 0 12px 34px rgba(0, 0, 0, 0.18); overflow: hidden; font-family: var(--ui); }
+.mp-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px; }
+.mp-foot { flex: none; padding: 4px 12px 12px; border-top: 1px solid var(--line); }
+.mp-h { padding: 8px 8px 4px; font-size: 12px; color: var(--muted); }
+.mp-foot .mp-h { padding: 6px 0; }
+.mp-row { display: flex; flex-direction: column; gap: 1px; width: 100%; padding: 7px 10px 7px 30px; border: 0; border-radius: 9px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; position: relative; }
+.mp-row:hover { background: var(--bg); }
+.mp-row.on::before { content: '✓'; position: absolute; left: 10px; top: 7px; font-size: 13.5px; }
+.mp-name { font-size: 13.5px; font-weight: 600; }
+.mp-desc { font-size: 12px; line-height: 1.4; color: var(--muted); }
+.mp-more { padding: 7px 10px 7px 30px; border: 0; background: none; color: var(--muted); font: 12.5px var(--ui); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.mp-more:hover { color: var(--text); }
+.mp-effs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.mp-eff { height: 28px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 14px; background: none; color: inherit; font: 12.5px var(--ui); cursor: pointer; }
+.mp-eff:hover { border-color: var(--text); }
+.mp-eff.on { background: var(--text); border-color: var(--text); color: var(--panel-solid); }
+.mp-btn:focus-visible, .mp-row:focus-visible, .mp-more:focus-visible, .mp-eff:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+@media (pointer: coarse) { .mp-btn { height: 44px; font-size: 14px; } .mp-eff { height: 40px; padding: 0 14px; border-radius: 20px; } .mp-row, .mp-more { min-height: 44px; } }

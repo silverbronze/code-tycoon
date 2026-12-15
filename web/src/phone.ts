@@ -14,6 +14,8 @@ import { api, live, type LiveSession, type OpenSession, type BoardTask, type Pla
 import { h, morph, heldBy, tail, every } from './util';
 import { thinking } from './thinking';
 import { BoardPanel } from './board';
+import { modelPick } from './modelpick';
+import type { ModelData } from './modelchoice';
 import { withoutSessions } from './sessiontasks';
 import { resetsAt } from './pulse';
 import { settingsButton } from './settings';
@@ -214,6 +216,9 @@ export class PhoneProject {
 
   focusWhenReady(sid: string) { this.sid = sid; this.scrolled = false; this.draw(); }
 
+  // the model and effort picker in the task box, filled once its lists are here
+  private models: ModelData | null = null;
+  private model!: ReturnType<typeof modelPick>;
   // the task box is built once, so typing survives every refresh
   private taskBox() {
     this.text = h('textarea', { class: 'ph-text', rows: 2, placeholder: 'A task for this project', enterkeyhint: 'send',
@@ -222,7 +227,9 @@ export class PhoneProject {
     this.addBtn = h('button', { class: 'chip go', onclick: () => this.add() }, 'Add task') as HTMLButtonElement;
     this.addMsg = h('div', { class: 'ph-msg' }) as HTMLDivElement;
     const sw = permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, scope: 'for the tasks you add here' });
-    const box = h('section', { class: 'ph-add' }, this.text, h('div', { class: 'ph-addrow' }, sw, attachButton(() => this.text), this.addBtn), this.addMsg);
+    this.model = modelPick(() => this.models);
+    api.taskModels(this.pid).then(d => { this.models = d; this.model.paint(); }, () => {});
+    const box = h('section', { class: 'ph-add' }, this.text, h('div', { class: 'ph-addrow' }, this.model.el, sw, attachButton(() => this.text), this.addBtn), this.addMsg);
     attachable(box);
     return box;
   }
@@ -232,7 +239,7 @@ export class PhoneProject {
     const text = promptOf(this.text); if (!text) { this.text.focus(); return; }
     this.addBtn.disabled = true; this.addBtn.textContent = 'Adding…'; this.addMsg.replaceChildren(thinking('add:' + text.length, 'Sending your task'));
     try {
-      const r = await api.addTask({ text, pid: this.pid, mode: this.perm, autoRun: true, pause: false, model: null });
+      const r = await api.addTask({ text, pid: this.pid, mode: this.perm, autoRun: true, pause: false, ...this.model.value() });
       this.text.value = ''; clearFiles(this.text); this.text.blur(); this.addMsg.textContent = 'Added. It runs on its own; questions land in Needs you.';
       // show it at once; the board's live messages keep it current from here
       if (this.tasks && r.task && !this.tasks.some(t => t.id === r.task.id)) { this.tasks.unshift(r.task); this.draw(); }

@@ -114,7 +114,7 @@ function act(actions, ctx, prefs) {
     }
     let r;
     if (a.do === 'add') {
-      r = create({ text: a.text, pid: pids.has(a.pid) ? a.pid : null, mode: prefs.mode, autoRun: prefs.autoRun !== false, pause: !!prefs.pause, model: prefs.model });
+      r = create({ text: a.text, pid: pids.has(a.pid) ? a.pid : null, mode: prefs.mode, autoRun: prefs.autoRun !== false, pause: !!prefs.pause, model: prefs.model, effort: prefs.effort });
       if (r.task) did.push({ do: 'add', task: r.task.id, text: short(r.task.text, 120) });
     } else {
       const id = String(a.task || '');

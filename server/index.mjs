@@ -30,7 +30,7 @@ import { onDomain, domainView, domainModel, build as buildDomain, stop as stopDo
 import { autostartSupported, autostartInstalled, setAutostart } from './autostart.mjs';
 import { onReplies, listReplies, okAll as okAllReplies, repliesAction, replyContext } from './replies.mjs';
 import { onPerms, listPerms, onPermissionRequest, answerPerm, dropFor, dropRequest } from './perms.mjs';
-import { onBoard, listBoard, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
+import { onBoard, listBoard, taskModels, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
 import { suggestNext } from './suggest.mjs';
 import { shotFile, headSha, SELF_ROOT } from './ship.mjs';
 import { voiceStatus, voiceCommand } from './voice.mjs';
@@ -594,6 +594,8 @@ const server = http.createServer(async (req, res) => {
           return fs.createReadStream(f).pipe(res);
         }
         if (req.method !== 'POST' && parts[2] && parts[3] === 'output') { const r = taskOutput(parts[2]); return send(res, r.error ? 404 : 200, r, req); }
+        // the model and effort picker (GET .../models?pid=)
+        if (req.method !== 'POST' && parts[2] === 'models') return send(res, 200, taskModels(u.searchParams.get('pid')), req);
         if (req.method !== 'POST') return send(res, 200, listBoard({ pid: u.searchParams.get('pid'), lite: u.searchParams.get('lite') === '1' }), req);
         if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
         const b = JSON.parse(await readBody(req) || '{}');
@@ -610,7 +612,7 @@ const server = http.createServer(async (req, res) => {
         const body = json ? JSON.parse(await readBody(req) || '{}') : null;
         try {
           return send(res, 200, await voiceCommand({ audio: json ? null : await readBytes(req), type: ct, text: json ? String(body.text || '') : null, lang: q.get('lang') || 'auto',
-            page: { pid: q.get('pid') || null, layer: q.get('layer') || null }, prefs: { mode: q.get('mode') === 'ask' ? 'ask' : 'full', autoRun: q.get('auto') !== '0', pause: q.get('pause') === '1', model: q.get('model') || null } }), req);
+            page: { pid: q.get('pid') || null, layer: q.get('layer') || null }, prefs: { mode: q.get('mode') === 'ask' ? 'ask' : 'full', autoRun: q.get('auto') !== '0', pause: q.get('pause') === '1', model: q.get('model') || null, effort: q.get('effort') || null } }), req);
         } catch (e) { return send(res, 502, { error: e.message }, req); }
       }
       // attachments (attach.mjs): the raw file as the body, its name in ?name=; answers the saved path

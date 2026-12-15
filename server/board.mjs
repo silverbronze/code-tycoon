@@ -36,7 +36,8 @@ import crypto from 'node:crypto';
 import { db } from './db.mjs';
 import { SUMMARIZER_CWD, OWN_DIR_RE, CLAUDE_PROJECT_DIRS, DATA_DIR } from './paths.mjs';
 import { listProjects } from './indexer.mjs';
-import { runAgent, provider, codexBlocked, modelGroups, isPickable, providerOf, effectiveModel } from './llm.mjs';
+import { runAgent, provider, codexBlocked, modelGroups, isPickable, providerOf, effectiveModel, modelFor, effortFor, refreshCatalogs } from './llm.mjs';
+import { isEffort } from './models.mjs';
 import { projectModel } from './optimize.mjs';
 import { syncSoon } from './gitsync.mjs';
 import { repoOf, makeWorktree, dropWorktree, commitAll, ahead, followBase, mergedAlready, changedFiles, predict, mergeIntoBase, mergeBaseIn, unresolved, finishMerge, abortMerge, revertMerges } from './worktree.mjs';
@@ -98,15 +99,22 @@ export function boardSids() {
   for (const t of tasks.values()) { if (t.sid) s.add(t.sid); for (const r of t.runs) if (r.sid) s.add(r.sid); }
   return s;
 }
+// The models and effort levels a task can be started on, grouped by maker (groups), one group per
+// installed CLI and each as that CLI's own picker lists them (models.mjs). project: what a task in
+// `pid` runs on when none is picked (its latest session's model).
+export function taskModels(pid = null) {
+  refreshCatalogs();
+  return { ...modelGroups(db.prepare('SELECT model FROM sessions WHERE model IS NOT NULL GROUP BY model ORDER BY MAX(last_ts) DESC LIMIT 20').all().map(r => r.model)),
+    project: pid ? effectiveModel(projectModel(pid)) : null };
+}
 export function listBoard({ pid = null, lite = false } = {}) {
   const list = [...tasks.values()].filter(t => !pid || t.pid === pid);
   if (lite) return { tasks: list.sort((a, b) => b.created - a.created).map(liteView), projects: [], ships: {} };
+  const { models, groups } = taskModels();
   return { tasks: list.sort((a, b) => b.created - a.created).map(view),
     // model: what a task here runs on when no model is picked (the project's latest session's)
     projects: profiles().map(p => ({ id: p.id, name: p.name, root: p.root, tracked: p.tracked, model: effectiveModel(projectModel(p.id)) })),
-    // the models a task can be started on (empty choice = the project's own model)
-    // grouped by maker (groups), one group per installed CLI
-    ...modelGroups(db.prepare('SELECT model FROM sessions WHERE model IS NOT NULL GROUP BY model ORDER BY MAX(last_ts) DESC LIMIT 20').all().map(r => r.model)),
+    models, groups,
     // how each project with tasks goes live (ship.mjs)
     ships: Object.fromEntries([...new Set(list.map(t => t.pid).filter(Boolean))].map(pid => [pid, shipInfo(pid)])) };
 }
@@ -234,7 +242,7 @@ confidence is how sure you are that this is the right project; use null when non
   }
   const group = t.id, source = t.text, all = [];
   pieces.forEach((x, i) => {
-    const u = i === 0 ? t : { ...blank(), mode: t.mode, model: t.model, autoRun: t.autoRun, pause: t.pause, created: t.created + i };
+    const u = i === 0 ? t : { ...blank(), mode: t.mode, model: t.model, effort: t.effort, autoRun: t.autoRun, pause: t.pause, created: t.created + i };
     Object.assign(u, { text: String(x.text).trim().slice(0, 8000), group: { id: group, i, n: pieces.length, source } });
     if (x.fan) toTargets(u, x);
     else if (x.across) setAcross(u, { how: 'model', why: String(x.why || '').slice(0, 300), conf: 1, picks: [] });
@@ -531,7 +539,7 @@ function run(t, retry = true) {
   const prompt = cut ? cutShortPrompt(cut)
     : step ? stepPrompt(t, step, resume) : last < 0 ? firstPrompt(t) : resume ? followUp(t)
     : `${firstPrompt(t)}\n\nThis task was started before; the files already hold that work, so check them first.\nLast report: ${t.summary || '(none)'}\n${answers(t)}`;
-  const rec = { n: last + 1, step: step?.n ?? null, started: Date.now(), ended: null, sid: null, cost: 0, status: 'running', summary: null, error: null };
+  const rec = { n: last + 1, step: step?.n ?? null, model: modelFor(taskModel(t), prov), effort: taskEffort(t), started: Date.now(), ended: null, sid: null, cost: 0, status: 'running', summary: null, error: null };
   t.runs.push(rec);
   if (step) { step.state = 'running'; step.runs.push(rec.n); }
   Object.assign(t, { state: 'running', error: null, provider: prov });
@@ -542,7 +550,7 @@ function run(t, retry = true) {
   // Agent SDK runs (claudesdk.mjs): done = the JSON report is in; costBase = the session's
   // running total so far (its first result carries the earlier turns too)
   const costBase = resume ? (t.sdkTotal?.sid === resume ? t.sdkTotal.v : t.cost) : 0;
-  runAgent({ want: taskModel(t), prov, tools: 'task', perm: t.mode, allow: t.allow, resume, persist: true, dirs, name: 'Task: ' + t.text.replace(/\s+/g, ' ').slice(0, 50),
+  runAgent({ want: taskModel(t), effort: t.effort, prov, tools: 'task', perm: t.mode, allow: t.allow, resume, persist: true, dirs, name: 'Task: ' + t.text.replace(/\s+/g, ' ').slice(0, 50),
     budgetUsd: RUN_USD, cwd: t.wt ? t.wt.cwd : t.root, prompt, timeoutMs: RUN_MS, onSpawn: p => procs.set(t.id, p),
     isDone: text => !!report(text).j, onEvent: ev => onActivity(t, ev), costBase })
     .then(({ text, cost, sid, denials, total }) => {
@@ -740,7 +748,7 @@ Resolve every conflict so the result keeps both sides' intent: your task's chang
 End with this JSON report as the very last thing: {"status": "done" | "failed", "summary": "what you kept from each side, 2 sentences at most"}`;
   const prov = taskProv(t), resume = prov === 'claude' && t.provider === 'claude' && t.sid ? t.sid : null;
   try {
-    const { text, cost, sid, total } = await runAgent({ want: taskModel(t), prov, tools: 'task', perm: t.mode, allow: t.allow, resume, persist: true, name: 'Merge: ' + taskTitle(t).slice(0, 50),
+    const { text, cost, sid, total } = await runAgent({ want: taskModel(t), effort: t.effort, prov, tools: 'task', perm: t.mode, allow: t.allow, resume, persist: true, name: 'Merge: ' + taskTitle(t).slice(0, 50),
       budgetUsd: RUN_USD, cwd: w.cwd, prompt, timeoutMs: 30 * 60e3, onSpawn: p => procs.set(t.id, p),
       isDone: text => !!report(text).j, costBase: resume ? (t.sdkTotal?.sid === resume ? t.sdkTotal.v : t.cost) : 0 });
     t.cost += cost || 0; t.sid = sid || t.sid;
@@ -986,19 +994,22 @@ const get = id => tasks.get(id);
 function blank() {
   return { id: newId(), text: '', created: Date.now(), updated: Date.now(), pid: null, project: null, root: null, route: null,
     mode: 'full', autoRun: false, state: 'routing', runs: [], sid: null, provider: null,
-    cost: 0, asks: [], allow: [], summary: null, error: null, group: null, after: null, noSplit: false, steps: [], pause: false, fan: null, model: null, answer: null, across: false };
+    cost: 0, asks: [], allow: [], summary: null, error: null, group: null, after: null, noSplit: false, steps: [], pause: false, fan: null, model: null, effort: null, answer: null, across: false };
 }
 // the model picked for the task, else the one the project's sessions use now
 const taskModel = t => t.model && isPickable(t.model) ? t.model : projectModel(t.pid);
 // the CLI it runs on: the picked model's maker (Anthropic → Claude Code, OpenAI → Codex), else the default
 const taskProv = t => t.model && isPickable(t.model) ? providerOf(t.model) : provider();
 
-export function create({ text, pid, mode, autoRun, pause, model }) {
+// the level the run really gets: the picked one, lowered to what its model takes (null = the CLI's own)
+const taskEffort = t => { const prov = taskProv(t); return effortFor(t.effort, modelFor(taskModel(t), prov), prov); };
+
+export function create({ text, pid, mode, autoRun, pause, model, effort }) {
   text = String(text || '').trim();
   if (!text) return { error: 'write a task first' };
   if (text.length > 8000) return { error: 'task is too long (8000 characters at most)' };
   // tasks bypass permissions unless the user picks "ask me"
-  const t = { ...blank(), text, mode: mode === 'ask' ? 'ask' : 'full', autoRun: !!autoRun, pause: !!pause, model: isPickable(model) ? model : null };
+  const t = { ...blank(), text, mode: mode === 'ask' ? 'ask' : 'full', autoRun: !!autoRun, pause: !!pause, model: isPickable(model) ? model : null, effort: isEffort(effort) ? effort : null };
   tasks.set(t.id, t);
   const p = pid && pid !== '*' && profiles().find(x => x.id === pid);
   if (pid && pid !== '*' && !p) { tasks.delete(t.id); return { error: 'unknown project' }; }
@@ -1050,7 +1061,7 @@ export function fanOut(id, pids, go = true) {
   }
   const group = { id: t.id, n: targets.length, source: t.group?.source || t.text, fan: true, names: targets.map(p => p.name) };
   const all = targets.map((p, i) => {
-    const u = i === 0 ? t : { ...blank(), text: t.text, mode: t.mode, model: t.model, autoRun: t.autoRun, pause: t.pause, created: t.created + i };
+    const u = i === 0 ? t : { ...blank(), text: t.text, mode: t.mode, model: t.model, effort: t.effort, autoRun: t.autoRun, pause: t.pause, created: t.created + i };
     Object.assign(u, { group: { ...group, i }, after: null, fan: null });
     setProject(u, p, route);
     tasks.set(u.id, u);
@@ -1156,6 +1167,19 @@ export function setMode(id, mode) {
   t.mode = mode === 'ask' ? 'ask' : 'full';
   save(t);
   procs.get(id)?.setMode?.(t.mode); // an Agent SDK run switches at once
+  return { task: view(t) };
+}
+
+// another model or effort level for a task, from its next run on (like /model and /effort in a
+// session). A model from another maker starts a new session there with the task's history.
+export function setModel(id, { model, effort }) {
+  const t = get(id);
+  if (!t) return { error: 'unknown task' };
+  if (model && !isPickable(model)) return { error: 'that model is not available here' };
+  if (effort && !isEffort(effort)) return { error: 'unknown effort level' };
+  t.model = model || null;
+  t.effort = effort || null;
+  save(t);
   return { task: view(t) };
 }
 
@@ -1266,6 +1290,7 @@ export function boardAction(id, action, b = {}) {
     case 'answer': return answer(id, String(b.ask || ''), b.answer, !!b.all);
     case 'stop': return stop(id);
     case 'mode': return setMode(id, b.mode);
+    case 'model': return setModel(id, b);
     case 'say': return say(id, b.text);
     case 'close': return close(id);
     case 'merge': return mergeNow(id);

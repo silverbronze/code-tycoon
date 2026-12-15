@@ -46,6 +46,8 @@ Object.assign(env, {
   CT_TEST_HOME: home, CT_REPO: ROOT,
   GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0',
   CODETYCOON_AUTOUPDATE: '0',
+  // never ask the CLIs installed here for their model lists (server/models.mjs)
+  CODETYCOON_MODEL_LIST: '0',
   // temp lives inside the home, so the home itself is not a temp folder: projects made there
   // count as projects (isTempPath hides anything under os.tmpdir())
   TEMP: path.join(home, 'tmp'), TMP: path.join(home, 'tmp'), TMPDIR: path.join(home, 'tmp'),
