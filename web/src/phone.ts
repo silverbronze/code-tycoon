@@ -25,6 +25,7 @@ import { SetupBanner } from './setupbanner';
 import { answered } from './busy';
 import { newTaskId, pendingTask, startStage, withPending } from './sending';
 import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
+import { enterSends } from './enter';
 import { openHistory } from './history';
 
 // phones in portrait, and phones on their side (short and touch-only); tablets keep the maps
@@ -227,9 +228,8 @@ export class PhoneProject {
   private model!: ReturnType<typeof modelPick>;
   // the task box is built once, so typing survives every refresh
   private taskBox() {
-    this.text = h('textarea', { class: 'ph-text', rows: 2, placeholder: 'A task for this project', enterkeyhint: 'send',
-      // the keyboard's Enter key says "send", so it sends
-      onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.add(); } } }) as HTMLTextAreaElement;
+    this.text = h('textarea', { class: 'ph-text', rows: 2, placeholder: 'A task for this project',
+      ...enterSends(() => this.add()) }) as HTMLTextAreaElement;
     this.addBtn = h('button', { class: 'chip go', onclick: () => this.add() }, 'Add task') as HTMLButtonElement;
     this.addMsg = h('div', { class: 'ph-msg' }) as HTMLDivElement;
     const sw = permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, scope: 'for the tasks you add here', box: this.text });
