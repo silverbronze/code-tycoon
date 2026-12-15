@@ -90,6 +90,7 @@ export function openHistory(pid: string, name: string, onOpenTask?: (id: string)
         h('div', { class: 'hist-meta' },
           [r.session ? `Session: ${r.session}` : null, r.branch ? `branch ${r.branch}` : null, files].filter(Boolean).join(' · '),
           r.cost ? h('span', { title: costTip('this prompt’s turn') }, (r.session || files ? ' · ' : '') + spend(r.cost)) : null,
+          r.s ? h('button', { class: 'link', title: 'Read the whole session: prompts, replies and tool calls', onclick: () => { close(); location.hash = '#/p/' + encodeURIComponent(pid) + '/chat/' + encodeURIComponent(r.s!); } }, 'Open conversation') : null,
           onOpenTask && r.source === 'session' ? h('button', { class: 'link', onclick: () => { close(); onOpenTask(r.id); } }, 'Show in the city') : null)));
   }
 
