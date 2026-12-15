@@ -136,28 +136,37 @@ test('Stop interrupts the turn first, then the run counts as stopped', async () 
   assert.ok(ctl.log.includes('close'));
 });
 
-test('permission requests go to the asker; Allow adds a session rule, Allow all switches mode, Deny tells why', async () => {
+test('permission requests go to the asker with the suggestions, and its decision goes back', async () => {
   const asked = [];
-  setPermissionAsker(async h => { asked.push(h); assert.ok(sdkSession(h.session_id), 'the hook path lets this session through'); return { 'npm test': 'allow', 'npm publish': 'deny', 'rm -rf dist': 'allow-all' }[h.tool_input.command]; });
+  setPermissionAsker(async h => { asked.push(h); assert.ok(sdkSession(h.session_id), 'the hook path lets this session through'); return { 'npm test': { behavior: 'allow', updatedPermissions: h.permission_suggestions }, 'npm publish': { behavior: 'deny', message: 'use yarn' }, 'rm -rf dist': null }[h.tool_input.command]; });
   const answers = [];
   const ctl = fakeQuery(async c => {
     await c.next();
     c.emit({ type: 'system', subtype: 'init', session_id: 'sid-1' });
     await sleep(5);
-    for (const command of ['npm test', 'npm publish', 'rm -rf dist']) answers.push(await c.options.canUseTool('Bash', { command }, { signal: new AbortController().signal }));
-    answers.push(await c.options.canUseTool('AskUserQuestion', { questions: [] }, {}));
+    for (const command of ['npm test', 'npm publish', 'rm -rf dist']) answers.push(await c.options.canUseTool('Bash', { command }, { signal: new AbortController().signal, suggestions: ['sug'] }));
     c.emit(result(REPORT));
   });
   ctl.options = null;
   await runClaudeSdk({ ...base, isDone }, null);
   assert.equal(asked.length, 3);
-  assert.deepEqual(answers[0].updatedPermissions[0].rules, [{ toolName: 'Bash', ruleContent: 'npm test' }]);
-  assert.equal(answers[1].behavior, 'deny');
-  assert.match(answers[1].message, /denied/);
-  assert.equal(answers[2].behavior, 'allow');
-  assert.ok(ctl.log.includes('mode:bypassPermissions'));
-  assert.equal(answers[3].behavior, 'deny', 'questions go in the report, where the board shows them');
+  assert.deepEqual(answers[0], { behavior: 'allow', updatedInput: { command: 'npm test' }, updatedPermissions: ['sug'] });
+  assert.equal(answers[1].message, 'use yarn');
+  assert.match(answers[2].message, /Nobody answered/);
   assert.equal(sdkSession('sid-1'), false, 'the session is let go when the run ends');
+  setPermissionAsker(null);
+});
+
+test('questions are asked live, except from an unattended board run (bypass permissions)', async () => {
+  setPermissionAsker(async () => ({ behavior: 'allow', updatedInput: { answers: { a: 'b' } } }));
+  const askIn = async o => {
+    const ctl = fakeQuery(async c => { await c.next(); c.emit({ type: 'system', subtype: 'init', session_id: 'sid-1' }); c.answer = await c.options.canUseTool('AskUserQuestion', { questions: [] }, {}); c.emit(result(REPORT)); });
+    await runClaudeSdk({ ...base, ...o }, null);
+    return ctl.answer;
+  };
+  assert.equal((await askIn({ perm: 'full', isDone })).behavior, 'deny', 'questions go in the report, where the board shows them');
+  assert.deepEqual((await askIn({ perm: 'manual', isDone })).updatedInput, { answers: { a: 'b' } });
+  assert.equal((await askIn({ perm: 'full' })).behavior, 'allow');
   setPermissionAsker(null);
 });
 
@@ -178,6 +187,7 @@ test('perms: the hook lets an SDK session through; askLive shows a card and retu
     perms.onPermissionRequest({ session_id: 'sid-hook', tool_name: 'Bash', tool_input: { command: 'npm publish' }, cwd: process.cwd() }, b => { hookAnswer = b; });
     const p = c.options.canUseTool('Bash', { command: 'npm publish' }, { signal: new AbortController().signal });
     await sleep(5);
+
     const card = perms.listPerms().perms.find(x => x.cmd === 'npm publish');
     assert.ok(card, 'the card is up');
     assert.ok(card.until - card.at > 30 * 60e3, 'it waits as long as a task run may last, not 9 minutes');
@@ -188,7 +198,6 @@ test('perms: the hook lets an SDK session through; askLive shows a card and retu
   await runClaudeSdk({ ...base, isDone }, null);
   assert.equal(hookAnswer, null, 'no decision from the hook');
   assert.equal(ctl.answer.behavior, 'allow');
-  assert.ok(ctl.log.includes('mode:bypassPermissions'), 'Allow all switched the running session');
   // a run that ends takes its open card with it
   const ac = new AbortController();
   const q = perms.askLive({ session_id: 'sid-x', tool_name: 'Write', tool_input: { file_path: 'a' }, cwd: process.cwd() }, ac.signal);

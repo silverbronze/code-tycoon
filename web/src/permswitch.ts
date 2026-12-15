@@ -1,43 +1,64 @@
-// The permissions switch on every prompt box that starts or continues a Claude Code run:
-// on = bypass permissions (the run may use any tool and command without asking, the default),
-// off = ask me (edits are accepted, anything else Claude wants to run comes to Code Tycoon
-// for Allow / Deny). The new-task boxes remember the last choice per browser.
+// The permissions mode on every prompt box that starts or continues a Claude Code run: the mode
+// menu of Claude Code in VS Code (same names and order; Shift+Tab in the box goes to the next).
+// Bypass permissions is the default. New-task boxes remember the last choice per browser.
+import './permcard.css';
 import { h } from './util';
-
-export type PermMode = 'full' | 'ask';
+import type { PermMode } from './api';
+export type { PermMode };
 const KEY = 'vz-perm';
 
+const MODES: [PermMode, string, string][] = [
+  ['manual', 'Manual', 'Asks before edits and most commands'],
+  ['ask', 'Accept edits', 'Edits project files without asking; asks before commands'],
+  ['plan', 'Plan', 'Explores and presents a plan before editing'],
+  ['auto', 'Auto', 'Runs what it judges lower-risk, blocks the rest, rarely asks'],
+  ['full', 'Bypass permissions', 'Runs any command and tool without asking'],
+];
+const at = (m: PermMode) => Math.max(0, MODES.findIndex(x => x[0] === m));
+export const nextPerm = (m: PermMode) => MODES[(at(m) + 1) % MODES.length][0];
 export function permDefault(): PermMode {
-  try { return localStorage.getItem(KEY) === 'ask' ? 'ask' : 'full'; } catch { return 'full'; }
+  try { const m = localStorage.getItem(KEY); return MODES.find(x => x[0] === m)?.[0] || 'full'; } catch { return 'full'; }
 }
 export function rememberPerm(m: PermMode) { try { localStorage.setItem(KEY, m); } catch {} }
 
-const LABEL: Record<PermMode, string> = { full: 'Bypass permissions', ask: 'Ask me first' };
-const TIP: Record<PermMode, string> = {
-  full: 'On: Claude may run any command and tool without asking. Click to have it ask you first.',
-  ask: 'Off: Claude asks you in Code Tycoon before running commands or tools (edits are accepted). Click to bypass permissions.',
-};
-
-function paint(b: HTMLButtonElement, m: PermMode, scope: string) {
-  b.className = 'perm-sw' + (m === 'full' ? ' on' : '');
-  b.setAttribute('aria-checked', String(m === 'full'));
-  b.title = TIP[m] + (scope ? `\n(${scope})` : '');
-  b.querySelector('.perm-lbl')!.textContent = LABEL[m];
+let closeMenu: (() => void) | null = null;
+function openMenu(by: HTMLElement, cur: PermMode, scope: string, pick: (m: PermMode) => void) {
+  closeMenu?.();
+  const items = MODES.map(([m, l, t]) => h('button', { type: 'button', role: 'menuitemradio', 'aria-checked': String(m === cur), onclick: () => { close(); pick(m); } }, l, h('span', {}, t)) as HTMLButtonElement);
+  const el = h('div', { class: 'perm-menu', role: 'menu', 'aria-label': 'Permissions mode', onkeydown: (e: KeyboardEvent) => {
+    const i = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === 'Escape') { e.stopPropagation(); close(); by.focus(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus(); }
+  } }, ...items, h('p', {}, scope ? scope[0].toUpperCase() + scope.slice(1) + '.' : ''));
+  const away = (e: Event) => { if (!el.contains(e.target as Node)) close(); };
+  const close = () => { el.remove(); removeEventListener('pointerdown', away, true); removeEventListener('resize', close); closeMenu = null; };
+  closeMenu = close;
+  document.body.appendChild(el);
+  const r = by.getBoundingClientRect(), b = el.getBoundingClientRect();
+  el.style.left = Math.max(8, Math.min(r.left, innerWidth - b.width - 8)) + 'px';
+  el.style.top = Math.max(8, r.bottom + 4 + b.height > innerHeight ? r.top - b.height - 4 : r.bottom + 4) + 'px';
+  addEventListener('pointerdown', away, true); addEventListener('resize', close);
+  items[at(cur)].focus();
 }
 
 // `onChange` gets the new mode. A `local` switch (a new-task box) repaints itself; a switch
 // whose state lives on the server (a task, a reply) repaints on the redraw that follows.
+// `box`: the prompt box whose Shift+Tab cycles the modes.
 export function permSwitch(mode: PermMode, onChange: (m: PermMode) => void,
-  o: { disabled?: boolean; scope?: string; local?: boolean } = {}) {
-  let cur = mode;
-  const b = h('button', { type: 'button', role: 'switch', disabled: !!o.disabled,
-    onclick: (e: Event) => {
-      e.preventDefault();
-      const next: PermMode = cur === 'full' ? 'ask' : 'full';
-      if (o.local) { cur = next; paint(b, cur, o.scope || ''); }
-      onChange(next);
-    } },
-    h('span', { class: 'perm-knob', 'aria-hidden': 'true' }), h('span', { class: 'perm-lbl' })) as HTMLButtonElement;
-  paint(b, cur, o.scope || '');
+  o: { disabled?: boolean; scope?: string; local?: boolean; box?: HTMLElement } = {}) {
+  let cur = MODES[at(mode)][0];
+  const lbl = h('span', { class: 'perm-lbl' });
+  const b = h('button', { type: 'button', 'aria-haspopup': 'menu', disabled: !!o.disabled,
+    onclick: (e: Event) => { e.preventDefault(); openMenu(b, cur, o.scope || '', pick); } },
+    h('span', { class: 'perm-dot', 'aria-hidden': 'true' }), lbl, h('span', { 'aria-hidden': 'true' }, '▾')) as HTMLButtonElement;
+  const paint = () => {
+    const m = MODES[at(cur)];
+    b.className = 'perm-sw perm-' + cur;
+    b.title = m[1] + ': ' + m[2] + (o.scope ? ' (' + o.scope + ')' : '');
+    lbl.textContent = m[1];
+  };
+  const pick = (m: PermMode) => { if (m === cur) return; if (o.local) { cur = m; paint(); } onChange(m); };
+  o.box?.addEventListener('keydown', e => { if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); pick(nextPerm(cur)); } });
+  paint();
   return b;
 }

@@ -275,7 +275,7 @@ export interface BoardRun { n: number; step?: number | null; model?: string | nu
 export interface BoardTask {
   id: string; text: string; created: number; updated: number; pid: string | null; project: string | null; root: string | null;
   route: { how: 'named' | 'model' | 'you' | 'none' | 'error'; why: string; conf?: number; picks: { pid: string; name: string; why: string }[] } | null;
-  mode: 'ask' | 'full'; autoRun: boolean; state: BoardState;
+  mode: PermMode; autoRun: boolean; state: BoardState;
   // the model and effort level picked for it (null: the project's model, the CLI's level)
   model?: string | null; effort?: string | null; runs: BoardRun[]; sid: string | null; cost: number;
   asks: BoardAsk[]; summary: string | null; error: string | null; open: number;
@@ -338,16 +338,24 @@ export type Reply = {
     // commands the follow-up was not allowed to run, waiting for Allow / Deny
     asks: { id: string; tool: string; cmd: string | null; detail: string | null; why: string }[] } | null; canFollow: boolean;
   // follow-ups of this session: bypass permissions, or ask (blocked commands come back as Allow / Deny)
-  perm: 'ask' | 'full';
+  perm: PermMode;
 };
+
+// the modes of Claude Code's menu (server/permmodes.mjs): 'ask' = Accept edits, 'full' = Bypass permissions
+export type PermMode = 'manual' | 'ask' | 'plan' | 'auto' | 'full';
 
 // A permission request Claude is waiting on right now (server/perms.mjs): from a board task,
 // a reply follow-up, or one of your own sessions; it waits until `until`, then falls back
 export type PermRequest = {
   id: string; sid: string | null; pid: string | null; project: string | null; title: string | null;
   owner: { kind: 'task'; id: string } | { kind: 'reply'; sid: string } | { kind: 'session'; sid: string | null };
-  tool: string; cmd: string | null; detail: string | null; why: string; at: number; until: number;
+  tool: string; why: string; at: number; until: number;
+  // what to show (server/permview.mjs)
+  kind: 'command' | 'edit' | 'plan' | 'question' | 'tool'; head: string[]; path: string | null; cmd: string | null; diff: string | null; text: string | null; plan: string | null;
+  questions: { question: string; header: string; multi: boolean; options: { label: string; description: string; preview: string | null }[] }[] | null;
+  suggestions: import('./permlabel').PermSuggestion[]; canBypass: boolean;
 };
+export type PermAnswer = { choice: 'yes' | 'always' | 'no' | 'bypass'; dest?: string; text?: string; command?: string; answers?: Record<string, string> };
 
 // One session as a conversation (server/conversation.mjs)
 export type ConvMsg =
@@ -359,7 +367,7 @@ export type ConvMsg =
   | { k: 'tool'; ts: number | null; id: string | null; name: string; title: string; input: string; lang?: 'diff' | 'code' | 'shell'; out: string | null; err: boolean };
 // the next prompt from a session's page (server/handoff.mjs)
 export type NextMode = 'auto' | 'continue' | 'fresh';
-export type NextPreview = { mode: 'continue' | 'fresh'; why: string; sure: boolean; ctx: number; canResume: boolean;
+export type NextPreview = { mode: 'continue' | 'fresh'; why: string; sure: boolean; ctx: number; canResume: boolean; perm?: PermMode;
   run: { mode: string; state: 'running' | 'done' | 'failed'; newSid: string | null; prompt: string; at: number; error: string | null } | null; error?: string };
 export type Conversation = {
   session: { id: string; pid: string; project: string | null; title: string | null; cwd: string | null; branch: string | null; model: string | null;
@@ -369,8 +377,8 @@ export type Conversation = {
 
 export const api = {
   nextPreview: (sid: string, prompt: string, warm = false) => get<NextPreview>(`/api/session/${enc(sid)}/next?prompt=${enc(prompt.slice(0, 2000))}${warm ? '&warm=1' : ''}`),
-  sendNext: async (sid: string, prompt: string, mode: NextMode) => {
-    const r = await post(`/api/session/${enc(sid)}/next`, { prompt, mode }), d = await r.json();
+  sendNext: async (sid: string, prompt: string, mode: NextMode, perm: PermMode) => {
+    const r = await post(`/api/session/${enc(sid)}/next`, { prompt, mode, perm }), d = await r.json();
     if (!r.ok || d.error) throw new Error(d.error || String(r.status));
     return d as { ok: true; mode: 'continue' | 'fresh'; why: string; sid: string | null };
   },
@@ -400,8 +408,8 @@ export const api = {
   board: () => get<Board>('/api/board'),
   replies: () => get<{ replies: Reply[] }>('/api/replies'),
   perms: () => get<{ perms: PermRequest[] }>('/api/perms'),
-  answerPerm: async (id: string, answer: string) => {
-    const r = await post(`/api/perms/${enc(id)}`, { answer }), d = await r.json();
+  answerPerm: async (id: string, b: PermAnswer) => {
+    const r = await post(`/api/perms/${enc(id)}`, b), d = await r.json();
     if (!r.ok) throw new Error(d.error || String(r.status));
     return d as { ok: boolean };
   },
@@ -422,7 +430,7 @@ export const api = {
   boardLite: (pid: string) => get<Board>(`/api/board?pid=${enc(pid)}&lite=1`),
   // every installed CLI's models and effort levels, and what this project's tasks run on by default
   taskModels: (pid: string) => get<ModelData>('/api/board/models?pid=' + enc(pid)),
-  addTask: async (b: { id?: string; text: string; pid?: string | null; mode: 'ask' | 'full'; autoRun: boolean; pause?: boolean; model?: string | null; effort?: string | null }) => {
+  addTask: async (b: { id?: string; text: string; pid?: string | null; mode: PermMode; autoRun: boolean; pause?: boolean; model?: string | null; effort?: string | null }) => {
     const r = await post('/api/board', b), d = await r.json();
     if (!r.ok) throw new Error(d.error || String(r.status));
     return d as { task: BoardTask };

@@ -19,6 +19,7 @@ import { randomUUID } from 'node:crypto';
 import { db, kvGet, kvSet } from './db.mjs';
 import { runAgent, provider, isModelFor } from './llm.mjs';
 import { conversation, MARK } from './conversation.mjs';
+import { toMode } from './permmodes.mjs';
 
 const BIG = 150e3;         // context worth leaving behind
 const SMALL = 30e3;        // context cheap to keep
@@ -178,7 +179,7 @@ export function preview(sid, prompt) {
   const sg = signals(sid);
   if (!sg) return { error: 'unknown session' };
   const d = decideRule({ prompt, ...sg });
-  return { ...d, ctx: sg.ctx, canResume: sg.canResume, run: runs.get(sid) || null };
+  return { ...d, ctx: sg.ctx, canResume: sg.canResume, run: runs.get(sid) || null, perm: kvGet('reply-perm:' + sid)?.full ? 'full' : toMode(kvGet('reply-perm:' + sid)?.mode) };
 }
 
 // start building the brief while the user types, when fresh looks likely
@@ -188,7 +189,8 @@ export function warm(sid, prompt) {
   return p;
 }
 
-export async function send(sid, { prompt, mode = 'auto' } = {}) {
+// perm: the box's permissions mode (permmodes.mjs), kept for this session's next prompts too
+export async function send(sid, { prompt, mode = 'auto', perm = null } = {}) {
   prompt = String(prompt || '').trim().slice(0, 8000);
   if (!prompt) return { error: 'write the prompt first' };
   const s = q.session.get(sid);
@@ -203,14 +205,15 @@ export async function send(sid, { prompt, mode = 'auto' } = {}) {
   }
   if (d.mode === 'continue') {
     if (!sg.canResume) return { error: 'this session can’t be resumed from here: start a fresh one' };
-    const { followUp } = await import('./replies.mjs');
+    const { followUp, setPerm, followMode } = await import('./replies.mjs');
+    if (perm && toMode(perm) !== followMode(sid)) setPerm(sid, perm);
     const r = followUp(sid, prompt);
     return r.error ? r : { ok: true, mode: 'continue', why: d.why, sid };
   }
-  return startFresh(s, prompt, d.why);
+  return startFresh(s, prompt, d.why, toMode(perm));
 }
 
-async function startFresh(s, prompt, why) {
+async function startFresh(s, prompt, why, perm) {
   const cwd = s.cwd && fs.existsSync(s.cwd) ? s.cwd : null;
   if (!cwd) return { error: 'The session’s folder is not on this machine' };
   const run = { mode: 'fresh', state: 'running', newSid: null, prompt, at: Date.now(), error: null, from: s.id, title: s.title };
@@ -221,8 +224,8 @@ async function startFresh(s, prompt, why) {
   // our own id, so the page can open the new session right away (Claude Code only)
   const newSid = provider() === 'claude' ? randomUUID() : null;
   run.newSid = newSid;
-  if (newSid) byNew.set(newSid, s.id);
-  runAgent({ want: isModelFor(s.model) ? s.model : null, tools: 'task', perm: 'full', persist: true, sessionId: newSid,
+  if (newSid) { byNew.set(newSid, s.id); if (perm !== 'full') kvSet('reply-perm:' + newSid, { allow: [], mode: perm }); }
+  runAgent({ want: isModelFor(s.model) ? s.model : null, tools: 'task', perm, asker: newSid ? { kind: 'session', sid: newSid } : null, persist: true, sessionId: newSid,
     name: clip(prompt.replace(/\s+/g, ' '), 60), budgetUsd: TASK_USD, cwd, timeoutMs: TASK_MS,
     prompt: handoffPrompt({ sid: s.id, title: s.title || f.title, brief, facts: f, prompt }) })
     .then(r => Object.assign(run, { state: 'done', newSid: r.sid || newSid }))

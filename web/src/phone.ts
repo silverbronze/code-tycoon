@@ -232,7 +232,7 @@ export class PhoneProject {
       onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.add(); } } }) as HTMLTextAreaElement;
     this.addBtn = h('button', { class: 'chip go', onclick: () => this.add() }, 'Add task') as HTMLButtonElement;
     this.addMsg = h('div', { class: 'ph-msg' }) as HTMLDivElement;
-    const sw = permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, scope: 'for the tasks you add here' });
+    const sw = permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, scope: 'for the tasks you add here', box: this.text });
     this.model = modelPick(() => this.models);
     api.taskModels(this.pid).then(d => { this.models = d; this.model.paint(); }, () => {});
     const box = h('section', { class: 'ph-add' }, this.text, h('div', { class: 'ph-addrow' }, this.model.el, sw, attachButton(() => this.text), this.addBtn), this.addMsg);

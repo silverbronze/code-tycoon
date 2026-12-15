@@ -38,6 +38,7 @@ import { SUMMARIZER_CWD, OWN_DIR_RE, CLAUDE_PROJECT_DIRS, DATA_DIR } from './pat
 import { listProjects } from './indexer.mjs';
 import { runAgent, provider, codexBlocked, modelGroups, isPickable, providerOf, effectiveModel, modelFor, effortFor, refreshCatalogs } from './llm.mjs';
 import { isEffort } from './models.mjs';
+import { toMode, isPrompt } from './permmodes.mjs';
 import { projectModel } from './optimize.mjs';
 import { syncSoon } from './gitsync.mjs';
 import { repoOf, makeWorktree, dropWorktree, commitAll, ahead, followBase, mergedAlready, changedFiles, predict, mergeIntoBase, mergeBaseIn, unresolved, finishMerge, abortMerge, revertMerges } from './worktree.mjs';
@@ -289,9 +290,18 @@ function depOf(t) {
   const d = t.after && tasks.get(t.after);
   return d && d.root && d.root !== t.root ? d : null;
 }
+// Bypass permissions: nobody is asked anything while it runs. Every other mode works like a
+// session in VS Code: prompts, questions and plans reach the user live (perms.mjs).
+const attended = t => t.mode !== 'full' && taskProv(t) === 'claude';
+function runNote(t) {
+  if (!attended(t)) return 'You run unattended: nobody answers questions or approves anything while you work, so never stop midway to ask.';
+  return 'The user answers while you work: a permission prompt, a question you ask with the AskUserQuestion tool and a plan you present with ExitPlanMode all reach them live, and you wait for the answer. Use AskUserQuestion for a choice that changes the result; leave in your report\'s "asks" only what they must do outside this session, or what nobody answered in time.'
+    + (t.mode === 'plan' ? ' You start in plan mode: look around first, then present your plan with ExitPlanMode. Once the user approves it, carry it out in this same turn.' : '');
+}
 function firstPrompt(t) {
-  const d = depOf(t), planning = !t.steps.length;
-  return `You are working on a task from the user's task board. You run unattended: nobody answers questions or approves anything while you work, so never stop midway to ask.
+  // plan mode has Claude Code's own plan and its approval, so no board plan on top
+  const d = depOf(t), planning = !t.steps.length && t.mode !== 'plan';
+  return `You are working on a task from the user's task board. ${runNote(t)}
 
 Task:
 ${t.text}
@@ -502,6 +512,7 @@ function lookAround(cmd) {
 export function denialAsks(denials, run) {
   const out = [], seen = new Set();
   for (const d of denials || []) {
+    if (isPrompt(d.tool_name)) continue; // a question or a plan is not something to allow
     const cmd = typeof d.tool_input?.command === 'string' ? d.tool_input.command : null;
     const shell = /^(Bash|PowerShell)$/.test(d.tool_name);
     const key = shell && cmd ? 'cmd:' + cmd : 'tool:' + d.tool_name;
@@ -516,9 +527,12 @@ export function denialAsks(denials, run) {
   return out;
 }
 
+// who answers the run's prompts while it works (permrun.mjs); nobody when it bypasses them
+const askerOf = t => attended(t) ? { kind: 'task', id: t.id } : null;
+
 function run(t, retry = true) {
   if (t.tree == null) t.tree = treeFor(t);
-  if (!t.runs.length && !t.steps.length && !t.planned) {
+  if (!t.runs.length && !t.steps.length && !t.planned && t.mode !== 'plan') {
     Object.assign(t, { state: 'running', error: null, planned: true });
     save(t);
     planning.add(t.id);
@@ -560,7 +574,7 @@ function run(t, retry = true) {
   // Agent SDK runs (claudesdk.mjs): done = the JSON report is in; costBase = the session's
   // running total so far (its first result carries the earlier turns too)
   const costBase = resume ? (t.sdkTotal?.sid === resume ? t.sdkTotal.v : t.cost) : 0;
-  runAgent({ want: taskModel(t), effort: t.effort, prov, tools: 'task', perm: t.mode, allow: t.allow, resume, persist: true, dirs, name: 'Task: ' + t.text.replace(/\s+/g, ' ').slice(0, 50),
+  runAgent({ want: taskModel(t), effort: t.effort, prov, tools: 'task', perm: t.mode, asker: askerOf(t), allow: t.allow, resume, persist: true, dirs, name: 'Task: ' + t.text.replace(/\s+/g, ' ').slice(0, 50),
     budgetUsd: RUN_USD, cwd: t.wt ? t.wt.cwd : t.root, prompt, timeoutMs: RUN_MS, onSpawn: p => procs.set(t.id, p),
     isDone: text => !!report(text).j, onEvent: ev => onActivity(t, ev), costBase })
     .then(({ text, cost, sid, denials, total }) => {
@@ -760,7 +774,7 @@ Resolve every conflict so the result keeps both sides' intent: your task's chang
 End with this JSON report as the very last thing: {"status": "done" | "failed", "summary": "what you kept from each side, 2 sentences at most"}`;
   const prov = taskProv(t), resume = prov === 'claude' && t.provider === 'claude' && t.sid ? t.sid : null;
   try {
-    const { text, cost, sid, total } = await runAgent({ want: taskModel(t), effort: t.effort, prov, tools: 'task', perm: t.mode, allow: t.allow, resume, persist: true, name: 'Merge: ' + taskTitle(t).slice(0, 50),
+    const { text, cost, sid, total } = await runAgent({ want: taskModel(t), effort: t.effort, prov, tools: 'task', perm: t.mode === 'plan' ? 'ask' : t.mode, asker: askerOf(t), allow: t.allow, resume, persist: true, name: 'Merge: ' + taskTitle(t).slice(0, 50),
       budgetUsd: RUN_USD, cwd: w.cwd, prompt, timeoutMs: 30 * 60e3, onSpawn: p => procs.set(t.id, p),
       isDone: text => !!report(text).j, costBase: resume ? (t.sdkTotal?.sid === resume ? t.sdkTotal.v : t.cost) : 0 });
     t.cost += cost || 0; t.sid = sid || t.sid;
@@ -1082,7 +1096,7 @@ export function create({ id, text, pid, mode, autoRun, pause, model, effort }) {
   if (!text) return { error: 'write a task first' };
   if (text.length > 8000) return { error: 'task is too long (8000 characters at most)' };
   // tasks bypass permissions unless the user picks "ask me"
-  const t = { ...blank(), text, mode: mode === 'ask' ? 'ask' : 'full', autoRun: !!autoRun, pause: !!pause, model: isPickable(model) ? model : null, effort: isEffort(effort) ? effort : null };
+  const t = { ...blank(), text, mode: toMode(mode), autoRun: !!autoRun, pause: !!pause, model: isPickable(model) ? model : null, effort: isEffort(effort) ? effort : null };
   if (/^[0-9a-f]{10}$/.test(id || '') && !tasks.has(id)) t.id = id;
   tasks.set(t.id, t);
   const p = pid && pid !== '*' && profiles().find(x => x.id === pid);
@@ -1244,7 +1258,7 @@ export function stop(id) {
 export function setMode(id, mode) {
   const t = get(id);
   if (!t) return { error: 'unknown task' };
-  t.mode = mode === 'ask' ? 'ask' : 'full';
+  t.mode = toMode(mode);
   save(t);
   procs.get(id)?.setMode?.(t.mode); // an Agent SDK run switches at once
   return { task: view(t) };
@@ -1295,18 +1309,20 @@ export function taskOfSession(sid, cwd = null) {
   const slug = db.prepare('SELECT slug FROM transcripts WHERE session_id=? AND agent_id IS NULL').get(sid)?.slug?.toLowerCase();
   return (slug && live.find(t => t.wt && slug === plain(t.wt.cwd).replace(/[^a-z0-9]/g, '-')))?.id || null;
 }
-export function runningTaskFor({ sid, cwd }) {
+// root: the main folder, when the run works in a worktree of it
+export function runningTaskFor({ id, sid, cwd }) {
   const live = [...tasks.values()].filter(t => procs.has(t.id));
-  const t = live.find(x => sid && x.sid === sid) || live.find(x => under(cwd, x.wt ? x.wt.cwd : x.root));
-  return t ? { id: t.id, pid: t.pid, project: t.project, title: t.text.replace(/\s+/g, ' ').slice(0, 140), mode: t.mode } : null;
+  const t = id ? live.find(x => x.id === id) : live.find(x => sid && x.sid === sid) || live.find(x => under(cwd, x.wt ? x.wt.cwd : x.root));
+  return t ? { id: t.id, pid: t.pid, project: t.project, title: t.text.replace(/\s+/g, ' ').slice(0, 140), mode: t.mode, root: t.wt ? t.root : null } : null;
 }
-// an answer given live: "Allow" keeps the rules for the task's later runs, "Allow all" bypasses
-export function grantLive(id, answer, rules = []) {
+// what an answer given live changes for the task and its later runs: a new mode, rules to keep,
+// or what was refused (so the run's report doesn't ask for it again)
+export function grantLive(id, { mode = null, rules = [], refused = [] }) {
   const t = get(id);
   if (!t) return;
-  if (/^allow all/i.test(answer)) { t.mode = 'full'; procs.get(id)?.setMode?.('full'); }
-  else if (/^allow/i.test(answer)) t.allow = [...new Set([...t.allow, ...rules])];
-  else t.liveDenied = [...new Set([...(t.liveDenied || []), ...rules])];
+  if (mode) { t.mode = toMode(mode); if (t.mode === 'full') procs.get(id)?.setMode?.('full'); }
+  if (rules.length) t.allow = [...new Set([...t.allow, ...rules])];
+  if (refused.length) t.liveDenied = [...new Set([...(t.liveDenied || []), ...refused])];
   save(t);
 }
 

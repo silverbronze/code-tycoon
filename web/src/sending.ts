@@ -3,13 +3,13 @@
 // the server's task takes the same row over, because the page picks the task's id (board.mjs
 // create() takes it). Same for a click that starts a task: it reads as running right away.
 // Pure (no DOM): tested in test/sending.test.mjs.
-import type { BoardTask } from './api';
+import type { PermMode, BoardTask } from './api';
 
 // the server's id format: 10 hex digits. getRandomValues, not randomUUID: the app is also
 // opened over plain http from a phone, where randomUUID does not exist.
 export const newTaskId = () => [...crypto.getRandomValues(new Uint8Array(5))].map(b => b.toString(16).padStart(2, '0')).join('');
 
-type New = { id: string; text: string; pid: string | null; project: string | null; mode: 'ask' | 'full'; now?: number };
+type New = { id: string; text: string; pid: string | null; project: string | null; mode: PermMode; now?: number };
 export function pendingTask({ id, text, pid, project, mode, now = Date.now() }: New): BoardTask {
   return { id, text, created: now, updated: now, pid, project, root: null, route: null, mode, autoRun: true, state: 'routing', runs: [], sid: null, cost: 0,
     asks: [], summary: null, error: null, open: 0, group: null, after: null, wait: null, steps: [], pause: false, pending: true };

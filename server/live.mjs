@@ -222,7 +222,8 @@ export function onHook(h) {
     // Claude asks before running a tool: perms.mjs holds the request for an answer in Code Tycoon
     case 'PermissionRequest': {
       const cmd = typeof h.tool_input?.command === 'string' ? h.tool_input.command : '';
-      const msg = `Claude asks to use ${h.tool_name || 'a tool'}${cmd ? ': ' + cmd.slice(0, 120) : ''}`;
+      const msg = h.tool_name === 'AskUserQuestion' ? 'Claude has a question for you' : h.tool_name === 'ExitPlanMode' ? 'Claude has a plan for you to accept'
+        : `Claude asks to use ${h.tool_name || 'a tool'}${cmd ? ': ' + cmd.slice(0, 120) : ''}`;
       const was = s.state;
       setState(s, 'needs-you', { needs: { type: 'permission_prompt', msg } });
       if (was !== 'needs-you') raise({ kind: 'needs-you', pid, sessions: [sid], text: msg });
