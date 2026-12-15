@@ -1,0 +1,45 @@
+// Enter in a prompt box (web/src/enter.ts).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const { isSend, enterSends } = await import('../web/src/enter.ts');
+
+const key = (o = {}) => ({ key: 'Enter', shiftKey: false, ctrlKey: false, isComposing: false, keyCode: 13, repeat: false, stopped: false, preventDefault() { this.stopped = true; }, ...o });
+
+test('Enter and Ctrl+Enter send; Shift+Enter and an input method\'s Enter do not', () => {
+  assert.equal(isSend(key()), true);
+  assert.equal(isSend(key({ ctrlKey: true })), true);
+  assert.equal(isSend(key({ shiftKey: true })), false);
+  assert.equal(isSend(key({ isComposing: true })), false);
+  assert.equal(isSend(key({ keyCode: 229 })), false);
+  assert.equal(isSend(key({ key: 'a' })), false);
+});
+
+test('a held Enter sends once and never adds a line', () => {
+  let n = 0;
+  const { onkeydown } = enterSends(() => n++);
+  const a = key(), b = key({ repeat: true }), c = key({ shiftKey: true });
+  onkeydown(a); onkeydown(b); onkeydown(c);
+  assert.equal(n, 1);
+  assert.deepEqual([a.stopped, b.stopped, c.stopped], [true, true, false]);
+});
+
+// regression: an open task's box sent on Enter while it ran and added a line once it was done
+test('every prompt box uses the shared Enter rule', () => {
+  const dir = fileURLToPath(new URL('../web/src/', import.meta.url));
+  // boxes with one item per line, where Enter is a line break
+  const lines = /class: 'pm-code'|'Ship steps'/;
+  const seen = [];
+  for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.ts'))) {
+    const src = fs.readFileSync(path.join(dir, f), 'utf8');
+    for (const part of src.split("h('textarea'").slice(1)) {
+      const box = part.slice(0, 900).split(/;\r?\n/)[0];
+      if (lines.test(box)) continue;
+      seen.push(f);
+      assert.ok(/enterSends\(|isSend\(/.test(box) || f === 'chat.ts' && /isSend\(e\)/.test(src), `${f}: a textarea without the Enter rule: ${box.slice(0, 120)}`);
+    }
+  }
+  assert.ok(seen.length >= 9, `only ${seen.length} boxes found`);
+});

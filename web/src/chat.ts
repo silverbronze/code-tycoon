@@ -10,6 +10,7 @@ import { permSwitch, nextPerm, type PermMode } from './permswitch';
 import { api, live, type Reply, type Conversation, type NextMode, type NextPreview } from './api';
 import { h, morph, every, ago, autoGrow, keepPlace } from './util';
 import { keepRead } from './convfold';
+import { isSend } from './enter';
 import { ConvList } from './conv';
 import { goBack } from './nav';
 import { thinking } from './thinking';
@@ -256,7 +257,7 @@ class Composer {
     autoGrow(this.ta);
     this.ta.addEventListener('keydown', e => {
       // touch keyboards too: their Enter key says "send" (enterkeyhint), so it must not add a line
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); this.send(); }
+      if (isSend(e)) { e.preventDefault(); if (!e.repeat) this.send(); }
     });
     this.ta.addEventListener('input', () => this.typed());
     this.draw();

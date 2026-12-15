@@ -6,6 +6,7 @@ import './permcard.css';
 import './conv.css';
 import type { PermRequest, PermAnswer } from './api';
 import { h } from './util';
+import { isSend } from './enter';
 import { md } from './md';
 import { DEST, alwaysLabel } from './permlabel';
 
@@ -66,7 +67,7 @@ export class PermCard {
     else if (!q && p.suggestions.length) this.always();
     this.button('', () => this.no(), plan ? 'No, keep planning' : 'No');
     this.instead = h('textarea', { class: 'pm-in', rows: 1, placeholder: 'Tell Claude what to do instead', 'aria-label': 'Tell Claude what to do instead',
-      onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.stopPropagation(); this.no(); } } }) as HTMLTextAreaElement;
+      onkeydown: (e: KeyboardEvent) => { if (isSend(e)) { e.preventDefault(); e.stopPropagation(); this.no(); } } }) as HTMLTextAreaElement;
     this.el.replaceChildren(h('div', { class: 'pm-h' }, p.head[0], p.head[1] ? h('span', { class: 'pm-path', title: p.path || '' }, p.head[1]) : null, p.head[2]),
       p.why ? h('div', { class: 'pm-why' }, p.why) : '', ...body, h('div', { class: 'pm-acts' }, ...this.buttons, this.instead), this.err,
       h('div', { class: 'pm-foot' }, 'Esc to cancel', this.left, p.canBypass ? h('button', { class: 'pm-link', title: 'Yes, and nothing more is asked here: switches to Bypass permissions', onclick: () => this.yes('bypass') }, 'Bypass permissions from here on') : null));
