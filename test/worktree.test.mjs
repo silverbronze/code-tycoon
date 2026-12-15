@@ -81,6 +81,30 @@ test('uncommitted edits on the same lines stop the merge and stay untouched', ()
   assert.equal(git(r, 'rev-parse', 'HEAD'), head);
 });
 
+// regression: a history log where the task and the user's uncommitted notes both appended a
+// section at the end conflicted in git merge-file, so the task sat on "Not merged" for a day
+test('uncommitted lines added at the same place as the task\'s are both kept', () => {
+  const r = repo({ 'NOTES.md': NOTES });
+  const w = task(r, 't8', { 'NOTES.md': NOTES + '\n## task section\ntask line\n' });
+  fs.writeFileSync(path.join(r, 'NOTES.md'), NOTES + '\n## user section\nuser line\n');
+  const m = mergeIntoBase(w, 'merge t8');
+  assert.ok(m.ok, m.why);
+  assert.deepEqual(m.carried, ['NOTES.md']);
+  assert.equal(read(r, 'NOTES.md'), NOTES + '\n## user section\nuser line\n\n## task section\ntask line\n');
+  assert.doesNotMatch(git(r, 'show', 'HEAD:NOTES.md'), /user line/, 'the user\'s section stays uncommitted');
+  assert.match(git(r, 'show', 'HEAD:NOTES.md'), /task line/);
+});
+
+test('an insert next to a changed line still stops the merge', () => {
+  const r = repo({ 'NOTES.md': NOTES });
+  const w = task(r, 't9', { 'NOTES.md': NOTES.replace('eight\n', 'EIGHT (task)\n') });
+  const mine = NOTES + 'nine (user)\n';
+  fs.writeFileSync(path.join(r, 'NOTES.md'), mine);
+  const m = mergeIntoBase(w, 'merge t9');
+  assert.equal(m.ok, false);
+  assert.equal(read(r, 'NOTES.md'), mine);
+});
+
 // regression: a "commit everything" task copied the main folder's untracked work and then waited on itself
 test('an untracked file the merge writes identically is carried', () => {
   const r = repo({ 'a.js': 'a\n' });
