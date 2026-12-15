@@ -299,7 +299,8 @@ export interface BoardShip {
   state: ShipState; tries: number; shas: string[]; files: string[] | null; at: number;
   stage?: 'check' | 'ship' | 'verify' | null; step?: string | null; log?: string | null; why?: string | null; sha?: string | null; started?: number;
   proof?: { why: string; url: string | null; sha: string | null; shot: boolean; checked: boolean; at: number } | null;
-  back?: { ok: boolean; sha?: string; why?: string; reship?: string } | null;
+  // kept: not reverted on purpose, the cause was outside the change
+  back?: { ok: boolean; sha?: string; why?: string; reship?: string; kept?: boolean } | null;
 }
 export interface ShipStep { run: string; when: string | null }
 export interface ShipRecipe { check: ShipStep[]; ship: ShipStep[]; verify: { url?: string; expect?: string; within?: number; self?: boolean } | null; live: string | null; screenshot: boolean; notes: string | null }

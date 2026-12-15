@@ -170,6 +170,22 @@ test('revertMerges refuses when uncommitted work touches the merged files', () =
   assert.equal(read(r, 'a.js'), 'user\n');
 });
 
+// regression: undoing two merges stopped halfway, so one was out of main and the card said neither was
+test('revertMerges undoes all merges or none, and keeps uncommitted work', () => {
+  const r = repo({ 'a.js': 'a\n', 'b.js': 'b\n', 'mine.js': 'm\n' });
+  const shas = [['t20', { 'a.js': 'task\n' }], ['t21', { 'b.js': 'task\n' }]].map(([id, f]) => {
+    assert.ok(mergeIntoBase(task(r, id, f), 'merge ' + id).ok);
+    return git(r, 'rev-parse', 'HEAD');
+  });
+  commit(r, { 'a.js': 'changed since\n' }); // the first merge can no longer be reverted
+  const head = git(r, 'rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(r, 'mine.js'), 'user\n');
+  assert.equal(revertMerges(r, shas).ok, false);
+  assert.equal(git(r, 'rev-parse', 'HEAD'), head);
+  assert.equal(read(r, 'b.js'), 'task\n');
+  assert.equal(read(r, 'mine.js'), 'user\n');
+});
+
 // regression: a recursive delete through a junction would empty the main folder's node_modules
 test('ignored folders are linked in, and dropping the worktree never deletes through the link', () => {
   const r = repo({ '.gitignore': 'node_modules/\n.env\n', 'a.js': 'a\n' });

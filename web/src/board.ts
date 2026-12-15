@@ -1106,8 +1106,8 @@ function shipLine(t: BoardTask) {
     case 'restarting': return s.why || 'Restarting Code Tycoon on the new code';
     case 'verifying': return 'Checking that it is live' + at;
     case 'live': return s.proof ? `${s.proof.checked ? 'Live and checked' : 'Shipped (no live address to check)'}: ${s.proof.why}${s.proof.sha && !s.proof.why.includes(s.proof.sha) ? ` · commit ${s.proof.sha}` : ''}` : 'Live';
-    case 'fixing': return `Shipping failed at ${s.stage}${at}; ${t.state === 'needs-you' ? 'the session needs your answer to fix it' : `the session is fixing it (try ${s.tries} of 2)`}`;
-    case 'failed': return `Shipping failed at ${s.stage}${at}${s.back?.ok ? `. Rolled back (revert ${s.back.sha})` : s.back ? `. Could not roll back: ${s.back.why}` : ''}`;
+    case 'fixing': return `Shipping failed at ${s.stage}${at}; ${t.state === 'needs-you' ? 'the session needs your answer to fix it' : `the session is fixing it${s.tries ? ` (try ${s.tries} of 2)` : ''}`}`;
+    case 'failed': return `Shipping failed at ${s.stage}${at}${s.back?.ok ? `. Rolled back (revert ${s.back.sha})` : s.back ? `. The change is still in the main branch: ${s.back.why}` : ''}`;
     case 'unconfirmed': return 'Not shipped yet: confirm once how this project goes live (in your to-do)';
     case 'off': return 'Not deployed: shipping is off for this project';
     case 'nothing': return 'Changed nothing, so there was nothing to ship';

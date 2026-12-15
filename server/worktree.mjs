@@ -341,10 +341,13 @@ export function revertMerges(top, shas) {
   try { st = execFileSync('git', ['-C', top, 'status', '--porcelain', '-z', '--untracked-files=all'], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }); } catch {}
   const dirty = st.split('\0').filter(Boolean).map(s => /^.. /.test(s) ? s.slice(3) : s).filter(f => files.has(f));
   if (dirty.length) return { ok: false, why: 'uncommitted changes in the main folder touch the same files: ' + dirty.slice(0, 3).join(', ') };
+  const start = tryGit(top, ['rev-parse', 'HEAD']).out.trim();
   for (const s of [...shas].reverse()) {
     const parents = tryGit(top, ['rev-list', '--parents', '-n', '1', s]).out.split(/\s+/).length - 1;
     const r = tryGit(top, ['revert', '--no-edit', ...(parents > 1 ? ['-m', '1'] : []), s]);
-    if (!r.ok) { tryGit(top, ['revert', '--abort']); return { ok: false, why: 'git revert failed: ' + r.out.split('\n').find(l => l.trim())?.slice(0, 200) }; }
+    // all of them or none: a later one failing also drops the reverts made before it (--keep
+    // leaves the user's uncommitted work alone)
+    if (!r.ok) { tryGit(top, ['revert', '--abort']); if (start) tryGit(top, ['reset', '--keep', start]); return { ok: false, why: 'git revert failed: ' + r.out.split('\n').find(l => l.trim())?.slice(0, 200) }; }
   }
   return { ok: true, sha: tryGit(top, ['rev-parse', '--short', 'HEAD']).out };
 }
