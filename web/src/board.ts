@@ -412,7 +412,7 @@ export class BoardPanel {
     return h('div', { class: 'bd-item reply' + (running ? ' running' : ''), 'data-key': key },
       h('div', { class: 'bd-ihead' }, h('span', { class: 'bd-tag' + (asks.length ? ' alarm' : '') }, running ? 'Working' : asks.length ? 'Allow?' : 'Reply'), h('span', { class: 'bd-proj' }, r.project),
         h('span', { class: 'bd-task', title: r.prompt }, short(r.prompt, 140)), h('span', { class: 'bd-part', title: new Date(r.at).toLocaleString() }, ago(r.at))),
-      running ? h('div', { class: 'bd-why bd-going' }, thinking('reply:' + r.sid + r.follow!.at, 'The session is working on your follow-up'), h('span', {}, ` · following up in the same session for ${dur(Date.now() - r.follow!.at)}`)) : null,
+      running ? h('div', { class: 'bd-why bd-going' }, thinking('reply:' + r.sid + r.follow!.at, 'The session is working on your follow-up'), h('span', {}, `following up in the same session for ${dur(Date.now() - r.follow!.at)}`)) : null,
       r.text ? h('div', { class: 'bd-reply' }, ...mdBlocks(r.text)) : null,
       r.follow?.error ? h('div', { class: 'bd-err' }, r.follow.error) : null,
       ...asks.map(a => h('div', { class: 'bd-perm', 'data-key': key + ':' + a.id },
@@ -966,14 +966,14 @@ export class BoardPanel {
         h('span', { class: 'bd-proj' }, t.project || '—'),
         h('div', { class: 'bd-body' }, h('div', { class: 'bd-text-1' }, short(t.text.split('\n')[0], 120)),
           // until its session starts: what is happening to it right now
-          stage ? h('div', { class: 'bd-line bd-going' }, thinking(t.id, stage), h('span', {}, ' · ' + stage)) : null)),
+          stage ? h('div', { class: 'bd-line bd-going' }, thinking(t.id, stage), h('span', {}, stage)) : null)),
       this.rowPick(t), this.err(t.id));
     return h('div', { class: 'bd-task-row ' + t.state + fresh + (isOpen ? ' open' : ''), 'data-key': 'row:' + t.id },
       h('div', { class: 'bd-main', onclick: toggle },
         stuck(t) ? h('span', { class: 'bd-state needs-you', title: mergeLine(t) || '' }, 'Not merged') : h('span', { class: 'bd-state ' + stateOf(t)[0] }, stateOf(t)[1]),
         h('span', { class: 'bd-proj' }, t.project || '—'),
         h('div', { class: 'bd-body' }, h('div', { class: 'bd-text-1' },
-          t.group && !t.group.fan ? h('span', { class: 'bd-part', title: 'Split from: ' + short(t.group.source, 300) }, `${t.group.i + 1}/${t.group.n}`) : null, short(t.text, 160)), working(t) ? h('div', { class: 'bd-line bd-going' }, thinking(t.id + ':' + t.runs.length, t.state === 'routing' ? 'Finding the project' : 'Claude is working on it'), line ? h('span', {}, ' · ' + short(line, 220)) : null)
+          t.group && !t.group.fan ? h('span', { class: 'bd-part', title: 'Split from: ' + short(t.group.source, 300) }, `${t.group.i + 1}/${t.group.n}`) : null, short(t.text, 160)), working(t) ? h('div', { class: 'bd-line bd-going' }, thinking(t.id + ':' + t.runs.length, t.state === 'routing' ? 'Finding the project' : 'Claude is working on it'), line ? h('span', {}, short(line, 220)) : null)
             : line ? h('div', { class: 'bd-line' }, short(line, 240)) : null,
           t.state === 'running' && t.live?.log.length && !isOpen ? h('div', { class: 'bd-now' }, workRow(t.live.log.at(-1)!)) : null),
         h('span', { class: 'bd-meta' }, N ? h('span', { class: 'bd-dots', title: t.steps.map(s => `${MARK[s.state]} ${s.n}. ${s.title}`).join('\n') }, t.steps.map(s => MARK[s.state]).join('')) : null,
