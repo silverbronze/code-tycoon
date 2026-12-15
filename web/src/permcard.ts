@@ -3,8 +3,10 @@
 // Keys: 1 2 3, arrows, Enter, Esc = No. Used by the to-do (board.ts) and above the prompt box of a
 // session's page (chat.ts). Built once and kept between redraws, so what is typed in it stays.
 import './permcard.css';
+import './conv.css';
 import type { PermRequest, PermAnswer } from './api';
 import { h } from './util';
+import { md } from './md';
 import { DEST, alwaysLabel } from './permlabel';
 
 const DEST_KEY = 'vz-perm-dest';
@@ -92,8 +94,7 @@ export class PermCard {
     if (p.kind === 'edit') return [h('div', { class: 'pm-why' }, p.path || ''), h('pre', { class: 'pm-code pm-diff' }, ...(p.diff || '').split('\n').map(l => h('span', { class: l.startsWith('+ ') ? 'add' : l.startsWith('- ') ? 'del' : '' }, l + '\n')))];
     if (p.plan) {
       const box = h('div', { class: 'pm-plan' }, p.plan);
-      // chat.ts has the Markdown renderer; loaded on demand, so the home page stays light
-      import('./chat').then(m => { box.replaceChildren(...m.md(p.plan!)); box.classList.add('md'); }).catch(() => {});
+      box.replaceChildren(...md(p.plan)); box.classList.add('md');
       return [box];
     }
     return p.questions ? p.questions.map((q, i) => this.question(q, i)) : p.text ? [h('pre', { class: 'pm-code' }, p.text)] : [];

@@ -17,6 +17,7 @@ import { withoutSessions } from './sessiontasks';
 import { pickAuto, type SugCand } from './autosug';
 import './board.css';
 import { cityHash } from './routes';
+import { ConvBox } from './conv';
 import { answered } from './busy';
 import { guess, newTaskId, pendingTask, startStage, withPending } from './sending';
 import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
@@ -51,6 +52,9 @@ export class BoardPanel {
   private open = new Set<string>();
   private ticks = new Map<string, Set<string>>(); // fan-out: the projects ticked so far, per task
   private moreOpen = new Set<string>();
+  // the conversation of each open task (conv.ts), kept outside the rows' redraws
+  private convs = new Map<string, ConvBox>();
+  private infoOpen = new Set<string>(); // open tasks with their Details unfolded
   private apart = new Set<string>(); // fan-out questions the user answers per project
   private showDone = false;
   private text: HTMLTextAreaElement;
@@ -305,6 +309,7 @@ export class BoardPanel {
     keepPlace(this.el, () => {
       morph(this.todoEl, ...this.todo(d));
       morph(this.listEl, ...this.list(d));
+      this.mountConvs();
       refit(this.el);
       this.restoreFocus(focus);
     });
@@ -993,6 +998,26 @@ export class BoardPanel {
       : this.targetsOpts(t, d, t.id + ':fan')));
   }
 
+  // each open row has an empty slot (detail()); its conversation goes back in after a redraw
+  private mountConvs() {
+    const seen = new Set<string>();
+    for (const slot of this.listEl.querySelectorAll<HTMLElement>('[data-conv]')) {
+      const id = slot.dataset.conv!; seen.add(id);
+      this.convs.get(id)?.mount(slot);
+    }
+    for (const [id, c] of this.convs) if (!seen.has(id)) { c.dispose(); this.convs.delete(id); }
+  }
+  private conv(t: BoardTask) {
+    const b = { sid: this.taskSid.get(t.id) || t.sid || null, pid: t.pid, text: t.text, live: working(t), stage: startStage(t) };
+    const c = this.convs.get(t.id);
+    if (c) { c.set(b); return c; }
+    const made = new ConvBox(b);
+    this.convs.set(t.id, made);
+    return made;
+  }
+
+  // an open task: its conversation as VS Code shows it, what you can do with it, and everything
+  // the board knows about it (project, branch, shipping, runs) folded under Details
   private detail(t: BoardTask, busy: boolean) {
     const key = t.id + ':note';
     const note = h('textarea', { class: 'bd-ans', rows: 1, 'data-k': key, 'aria-label': t.state === 'done' ? 'Follow-up' : 'Note before it continues', placeholder: t.state === 'done' ? 'A follow-up for the same session' : 'Anything to add before it continues',
@@ -1002,28 +1027,15 @@ export class BoardPanel {
     const canFollow = t.runs.length && !t.open && (t.state === 'done' || t.state === 'failed' || t.state === 'stopped');
     const sug = canFollow && t.sid ? this.suggestable(note, key, 'task', t.id, `${t.runs.length}:${t.runs.at(-1)?.ended || 0}:${t.state}`,
       t.state === 'done' ? 'A follow-up for the same session' : 'Anything to add before it continues') : null;
+    const conv = this.conv(t);
     return h('div', { class: 'bd-detail' },
-      h('div', { class: 'bd-full' }, t.text),
-      t.state === 'running' && t.live ? this.work(t, busy) : null,
-      t.route && t.project ? h('div', { class: 'bd-why' }, `Project: ${t.project}. ${t.route.why}`) : null,
-      t.wt ? h('div', { class: 'bd-why' }, mergeLine(t)) : null,
-      t.ship ? h('div', { class: 'bd-why' }, t.ship.proof?.url ? [h('a', { href: t.ship.proof.url, target: '_blank', rel: 'noopener' }, t.ship.proof.url), ' · '] : null, shipLine(t)) : null,
-      t.ship?.log && t.ship.state !== 'live' ? h('pre', { class: 'bd-cmd' }, t.ship.log.slice(-1500)) : null,
-      t.ship?.proof?.shot ? shotImg(t) : null,
-      t.pid ? this.recipeBox(t) : null,
-      t.group?.fan ? h('div', { class: 'bd-why' }, `The same change in ${t.group.n} projects: ${(t.group.names || []).join(', ')}`) : null,
-      t.group && !t.group.fan ? h('div', { class: 'bd-split' }, h('span', { class: 'bd-why' }, `Part ${t.group.i + 1} of ${t.group.n}, split from what you wrote:`),
-        h('div', { class: 'bd-src' }, t.group.source),
-        h('button', { class: 'chip', disabled: busy, title: 'Undo the split: one task with your original text, routed to one project', onclick: () => this.act(t, 'join') }, 'Join back into one task')) : null,
+      h('div', { class: 'bd-conv', 'data-conv': t.id }),
+      t.state === 'running' && t.live ? this.work(t, busy, conv.missing) : null,
       t.steps.length ? h('div', { class: 'bd-steps' }, h('span', { class: 'bd-why' }, 'The plan:'), ...t.steps.map(s => h('div', { class: 'bd-step ' + s.state },
         h('span', { class: 'bd-mark', title: s.state }, MARK[s.state]),
         h('div', {}, h('b', {}, `${s.n}. ${s.title}`), s.after.length ? h('span', { class: 'bd-why' }, ` after ${s.after.join(', ')}`) : null,
           s.cost ? h('span', { class: 'bd-why' }, ' · ' + spend(s.cost)) : null,
           s.summary && s.state !== 'todo' ? h('div', { class: 'bd-sum' }, s.summary) : null)))) : null,
-      t.runs.length ? h('div', { class: 'bd-runs' }, ...t.runs.map(r => h('div', { class: 'bd-run' },
-        h('b', {}, `Run ${r.n + 1}${r.step != null ? ` · step ${r.step}` : ''}`), h('span', {}, r.status), r.model ? h('span', {}, this.modelName(r.model) + (r.effort ? ' · ' + effortLabel(r.effort) : '')) : null, h('span', {}, r.ended ? dur(r.ended - r.started) : 'running'), r.cost ? h('span', {}, spend(r.cost)) : null,
-        r.summary || r.error ? h('div', { class: 'bd-sum' }, r.summary || r.error) : null))) : null,
-      answered.length ? h('div', { class: 'bd-qa' }, ...answered.map(a => h('div', {}, h('span', { class: 'bd-why' }, a.cmd ? `Command ${a.cmd}` : a.question), ' → ', h('b', {}, a.answer), a.auto ? h('span', { class: 'bd-why' }, ` (your answer in ${a.auto})`) : null))) : null,
       h('div', { class: 'bd-opts' },
         permSwitch(t.mode, m => this.act(t, 'mode', { mode: m }), { disabled: busy, scope: t.state === 'running' ? (t.live ? 'for this task, from now on' : 'for this task, from its next run') : 'for this task and its follow-ups' }),
         this.taskModel(t, busy),
@@ -1031,7 +1043,23 @@ export class BoardPanel {
           h('input', { type: 'checkbox', checked: t.pause, disabled: busy, onchange: (e: Event) => this.act(t, 'pause', { pause: (e.target as HTMLInputElement).checked }) }), 'Pause after each step'),
         canFollow ? [note, h('button', { class: 'chip', disabled: busy, onclick: async () => { if (uploading(note)) { this.said(note, t.id); return; } await this.act(t, 'again', { note: promptOf(note) }, t.id); if (!this.errors.has(t.id)) this.drafts.delete(key); this.sent(note, t.id); } }, t.state === 'done' ? 'Send follow-up' : 'Continue'), sug] : null,
         t.state !== 'done' && t.state !== 'running' ? h('button', { class: 'chip', disabled: busy, title: 'Mark as done and drop its open questions', onclick: () => this.act(t, 'close') }, 'Mark done') : null,
-        t.state !== 'running' ? h('button', { class: 'chip ghost', disabled: busy, onclick: () => this.act(t, 'delete') }, 'Delete') : null));
+        t.state !== 'running' ? h('button', { class: 'chip ghost', disabled: busy, onclick: () => this.act(t, 'delete') }, 'Delete') : null),
+      h('details', { class: 'bd-info', open: this.infoOpen.has(t.id), ontoggle: (e: Event) => { if ((e.target as HTMLDetailsElement).open) this.infoOpen.add(t.id); else this.infoOpen.delete(t.id); } },
+        h('summary', {}, 'Details'),
+        t.route && t.project ? h('div', { class: 'bd-why' }, `Project: ${t.project}. ${t.route.why}`) : null,
+        t.wt ? h('div', { class: 'bd-why' }, mergeLine(t)) : null,
+        t.ship ? h('div', { class: 'bd-why' }, t.ship.proof?.url ? [h('a', { href: t.ship.proof.url, target: '_blank', rel: 'noopener' }, t.ship.proof.url), ' · '] : null, shipLine(t)) : null,
+        t.ship?.log && t.ship.state !== 'live' ? h('pre', { class: 'bd-cmd' }, t.ship.log.slice(-1500)) : null,
+        t.ship?.proof?.shot ? shotImg(t) : null,
+        t.pid ? this.recipeBox(t) : null,
+        t.group?.fan ? h('div', { class: 'bd-why' }, `The same change in ${t.group.n} projects: ${(t.group.names || []).join(', ')}`) : null,
+        t.group && !t.group.fan ? h('div', { class: 'bd-split' }, h('span', { class: 'bd-why' }, `Part ${t.group.i + 1} of ${t.group.n}, split from what you wrote:`),
+          h('div', { class: 'bd-src' }, t.group.source),
+          h('button', { class: 'chip', disabled: busy, title: 'Undo the split: one task with your original text, routed to one project', onclick: () => this.act(t, 'join') }, 'Join back into one task')) : null,
+        t.runs.length ? h('div', { class: 'bd-runs' }, ...t.runs.map(r => h('div', { class: 'bd-run' },
+          h('b', {}, `Run ${r.n + 1}${r.step != null ? ` · step ${r.step}` : ''}`), h('span', {}, r.status), r.model ? h('span', {}, this.modelName(r.model) + (r.effort ? ' · ' + effortLabel(r.effort) : '')) : null, h('span', {}, r.ended ? dur(r.ended - r.started) : 'running'), r.cost ? h('span', {}, spend(r.cost)) : null,
+          r.summary || r.error ? h('div', { class: 'bd-sum' }, r.summary || r.error) : null))) : null,
+        answered.length ? h('div', { class: 'bd-qa' }, ...answered.map(a => h('div', {}, h('span', { class: 'bd-why' }, a.cmd ? `Command ${a.cmd}` : a.question), ' → ', h('b', {}, a.answer), a.auto ? h('span', { class: 'bd-why' }, ` (your answer in ${a.auto})`) : null))) : null));
   }
 
   // like /model and /effort in a session: what this task runs on from its next run
@@ -1044,7 +1072,8 @@ export class BoardPanel {
 
   // A running Agent SDK task: what it did last (newest at the bottom), what it last said, and
   // a box to message it while it works (Enter sends, Shift+Enter is a new line)
-  private work(t: BoardTask, busy: boolean) {
+  // (log: only when the session's transcript can't be read; else the conversation shows it all)
+  private work(t: BoardTask, busy: boolean, log: boolean) {
     const live = t.live!, key = t.id + ':say';
     const box = h('textarea', { class: 'bd-ans', rows: 1, 'data-k': key, 'aria-label': 'Message the running task', placeholder: 'Message it while it works: a correction, a detail it missed',
       oninput: () => this.drafts.set(key, box.value),
@@ -1056,16 +1085,16 @@ export class BoardPanel {
       await this.act(t, 'say', { text }, key);
       if (!this.errors.has(key)) { this.drafts.delete(key); clearFiles(box); this.render(); }
     };
-    return h('div', { class: 'bd-work', 'data-key': 'work:' + t.id },
-      h('div', { class: 'bd-work-head' }, h('span', { class: 'bd-pulse' }), 'Working', live.log.length ? h('span', { class: 'bd-why' }, ` · last step ${ago(live.at)}`) : null),
-      live.log.length ? h('div', { class: 'bd-wk-list' }, ...live.log.map(workRow)) : h('div', { class: 'bd-why' }, 'Starting the session…'),
-      live.say ? h('div', { class: 'bd-say' }, short(live.say, 300)) : null,
+    return h('div', { class: log ? 'bd-work' : 'bd-work bare', 'data-key': 'work:' + t.id },
+      log && h('div', { class: 'bd-work-head' }, h('span', { class: 'bd-pulse' }), 'Working', live.log.length ? h('span', { class: 'bd-why' }, ` · last step ${ago(live.at)}`) : null),
+      log && (live.log.length ? h('div', { class: 'bd-wk-list' }, ...live.log.map(workRow)) : h('div', { class: 'bd-why' }, 'Starting the session…')),
+      log && live.say ? h('div', { class: 'bd-say' }, short(live.say, 300)) : null,
       h('div', { class: 'bd-tell' }, box, h('button', { class: 'chip', disabled: busy, onclick: send }, 'Send')),
       this.err(key));
   }
 
   private offView: () => void;
-  dispose() { this.off(); this.offView(); this.stopTick(); this.el.remove(); }
+  dispose() { this.off(); this.offView(); this.stopTick(); for (const c of this.convs.values()) c.dispose(); this.convs.clear(); this.el.remove(); }
 }
 
 // a task's own branch (git projects): where its merge into the main folder stands
