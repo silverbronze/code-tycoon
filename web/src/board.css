@@ -8,7 +8,10 @@
 .bd-task-row.sending, .ph-task.sending { animation: bd-in .22s cubic-bezier(.2, .8, .3, 1); }
 @keyframes bd-in { from { opacity: 0; transform: translateY(-10px); } }
 @media (prefers-reduced-motion: reduce) { .bd-task-row.sending, .ph-task.sending { animation: none; } }
-.bd-going { display: flex; align-items: baseline; min-width: 0; }
+/* the gap and the dot between them are drawn here: a flex item drops a leading space in its text */
+.bd-going { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bd-going > .th { flex: none; }
+.bd-going > span:last-child:not(.th)::before { content: '·'; margin-right: 8px; }
 .bd-going > span:last-child:not(.th) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bd-sel { height: 30px; border: 1px solid var(--line); border-radius: 9px; padding: 0 30px 0 10px; font-size: 12.5px; max-width: 260px; cursor: pointer;
   appearance: none; -webkit-appearance: none; text-overflow: ellipsis;
