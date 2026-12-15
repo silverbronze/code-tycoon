@@ -31,7 +31,8 @@ import { autostartSupported, autostartInstalled, setAutostart } from './autostar
 import { onReplies, listReplies, okAll as okAllReplies, repliesAction, replyContext } from './replies.mjs';
 import { onPerms, listPerms, onPermissionRequest, onPermTool, answerPerm, dropFor, dropRequest } from './perms.mjs';
 import { setPermBase } from './permrun.mjs';
-import { onBoard, listBoard, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
+import { toMode } from './permmodes.mjs';
+import { onBoard, listBoard, taskModels, taskOfSession, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
 import { suggestNext } from './suggest.mjs';
 import { shotFile, headSha, SELF_ROOT } from './ship.mjs';
 import { voiceStatus, voiceCommand } from './voice.mjs';
@@ -139,6 +140,8 @@ onSummaries(msg => {
 onOptimize(msg => broadcast(msg, msg.pid));
 settleInterrupted();
 onDomain(msg => broadcast(msg, msg.pid));
+// the board task a listed session runs for: the lists show that task, not its session as well
+const taskOf = s => taskOfSession(s.id, sessions.get(s.id)?.cwd);
 onBoard(msg => broadcast(msg)); // the task board is on every page
 onReplies(msg => broadcast(msg)); // and the last replies of your own sessions
 onPerms(msg => broadcast(msg)); // and Claude's permission requests waiting for an answer
@@ -417,7 +420,7 @@ const server = http.createServer(async (req, res) => {
         const rows = listProjects(all).map(p => projectRow(p, open, u.searchParams.get('lite') !== '1'));
         const names = new Map(db.prepare('SELECT id, name FROM projects').all().map(r => [r.id, r.name]));
         return send(res, 200, { projects: rows, summarizer: summarizerStatus(), plan: planUsage(),
-          sessions: open.map(s => ({ ...s, project: names.get(s.pid) || null, tracked: trackedSet().has(s.pid) })) }, req);
+          sessions: open.map(s => ({ ...s, task: taskOf(s), project: names.get(s.pid) || null, tracked: trackedSet().has(s.pid) })) }, req);
       }
       // the same top-line numbers on every page, plus how hard the machine is working
       // what one of those numbers is made of
@@ -597,6 +600,8 @@ const server = http.createServer(async (req, res) => {
           return fs.createReadStream(f).pipe(res);
         }
         if (req.method !== 'POST' && parts[2] && parts[3] === 'output') { const r = taskOutput(parts[2]); return send(res, r.error ? 404 : 200, r, req); }
+        // the model and effort picker (GET .../models?pid=)
+        if (req.method !== 'POST' && parts[2] === 'models') return send(res, 200, taskModels(u.searchParams.get('pid')), req);
         if (req.method !== 'POST') return send(res, 200, listBoard({ pid: u.searchParams.get('pid'), lite: u.searchParams.get('lite') === '1' }), req);
         if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
         const b = JSON.parse(await readBody(req) || '{}');
@@ -613,7 +618,7 @@ const server = http.createServer(async (req, res) => {
         const body = json ? JSON.parse(await readBody(req) || '{}') : null;
         try {
           return send(res, 200, await voiceCommand({ audio: json ? null : await readBytes(req), type: ct, text: json ? String(body.text || '') : null, lang: q.get('lang') || 'auto',
-            page: { pid: q.get('pid') || null, layer: q.get('layer') || null }, prefs: { mode: q.get('mode') === 'ask' ? 'ask' : 'full', autoRun: q.get('auto') !== '0', pause: q.get('pause') === '1', model: q.get('model') || null } }), req);
+            page: { pid: q.get('pid') || null, layer: q.get('layer') || null }, prefs: { mode: toMode(q.get('mode')), autoRun: q.get('auto') !== '0', pause: q.get('pause') === '1', model: q.get('model') || null, effort: q.get('effort') || null } }), req);
         } catch (e) { return send(res, 502, { error: e.message }, req); }
       }
       // attachments (attach.mjs): the raw file as the body, its name in ?name=; answers the saved path
@@ -739,7 +744,7 @@ const server = http.createServer(async (req, res) => {
             : buildDomain(pid, city(pid), { update: parts[4] === 'update' });
           return send(res, r.error === 'busy' ? 409 : r.error ? 400 : 200, r, req);
         }
-        if (parts[3] === 'live') return send(res, 200, { sessions: openSessions(pid) }, req);
+        if (parts[3] === 'live') return send(res, 200, { sessions: openSessions(pid).map(s => ({ ...s, task: taskOf(s) })) }, req);
         if (parts[3] === 'task') return send(res, 200, taskDetail(parts[4]) || { error: 'not found' }, req);
         // every prompt of the project, any account / agent / machine (history.mjs); ?format=csv|md downloads it
         if (parts[3] === 'history') {

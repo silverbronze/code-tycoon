@@ -193,13 +193,21 @@ The page then offers to turn on live updates and start at login, one click each.
 - The `claude`, `codex` or `gemini` CLI for the domain map, task briefs, Optimize, AI task titles and recaps. `claude` is found on PATH or inside the VS Code extension (`CODETYCOON_CLAUDE` points at it otherwise), `codex` and `gemini` on PATH or in npm's global folder (`CODETYCOON_CODEX`, `CODETYCOON_GEMINI`). Everything else works without any of them.
 - Windows, macOS or Linux (autostart on Linux needs a systemd user session).
 
+### Models and effort
+
+The task box offers the models and effort levels of every CLI you have installed, read from the CLIs themselves (what `/model` shows in each), so new models appear when the CLI gets them.
+
+- **Claude Code** and **Codex**: pick a model, then one of the effort levels it takes. "Default" keeps the level set in that CLI. A level you pick is remembered per model.
+- **Gemini CLI**: models only; it has no effort setting.
+- A task's own details have the same picker, for its next run.
+
 ### With Codex or Gemini instead of Claude Code
 
 Code Tycoon's own AI work (task titles, recaps, the domain map, briefs, Optimize) runs through Claude Code when it is installed, else through the Codex CLI, else through the Gemini CLI. `CODETYCOON_LLM=codex` or `=gemini` picks one even when Claude Code is installed.
 
 On Codex:
 
-- **Models**: titles and recaps on `gpt-6-luna`, the domain map on `gpt-6.1-terra`, briefs and Optimize on the model your latest Codex session in that project used, otherwise `gpt-6.1-sol` (`CODETYCOON_CODEX_SMALL_MODEL`, `CODETYCOON_CODEX_MAP_MODEL`, `CODETYCOON_CODEX_MODEL`).
+- **Models**: titles and recaps on `gpt-6-luna`, the domain map on `gpt-6.1-terra`, briefs and Optimize on the model your latest Codex session in that project used, otherwise the `model` in your `config.toml`, otherwise `gpt-6.1-sol`. If your Codex account doesn't offer one of these, the first model in its own list is used (`CODETYCOON_CODEX_SMALL_MODEL`, `CODETYCOON_CODEX_MAP_MODEL`, `CODETYCOON_CODEX_MODEL`).
 - **Background jobs** run with `--ephemeral --ignore-user-config`: no session file, none of your MCP servers or hooks. Optimize's edits run as a normal Codex session, so you watch it work in the city.
 - **No spending cap.** Codex has no budget flag, so a run is stopped only by its time limit. Its cost shows when it ends.
 - **Windows**: Codex's sandbox there blocks every command, reads included, even in `workspace-write`. Jobs that read or edit the project (the map build, briefs, Optimize) therefore refuse to run unless you set `CODETYCOON_CODEX_UNSANDBOXED=1`. Read jobs then run without a sandbox in a throwaway copy of the project, deleted afterwards; Optimize's apply edits the project itself, with its usual undo. Titles, recaps and map updates need no files and stay sandboxed (on Windows, map updates then work from the diff alone). On macOS and Linux Codex's own read-only and workspace-write sandboxes are used.

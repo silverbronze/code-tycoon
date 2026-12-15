@@ -99,6 +99,7 @@ export async function runClaudeSdk(o, model) {
     options: {
       cwd: o.cwd,
       ...(model ? { model } : {}),
+      ...(o.effort ? { effort: o.effort } : {}),
       ...(exe ? { pathToClaudeCodeExecutable: exe } : {}),
       permissionMode: cliMode(o.perm),
       // lets a running task switch to "Bypass permissions" (Allow all, the mode switch)

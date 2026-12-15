@@ -182,6 +182,7 @@ export function onHook(h) {
   const sid = h.session_id; if (!sid) return [];
   const pid = projectFor(h.transcript_path, h.cwd);
   const s = rec(sid, pid);
+  s.cwd ||= h.cwd || null; // where it started: which board task it runs for (taskOfSession)
   // Gemini CLI: only its approval prompt and session end are hooked (each hook starts a shell,
   // so per-tool hooks would slow it down); everything else comes from its session file
   if (GEMINI_EVENTS.has(h.hook_event_name) || /[\\/]\.gemini[\\/]tmp[\\/]/.test(h.transcript_path || '')) return onGeminiHook(s, h, pid);

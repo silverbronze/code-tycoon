@@ -140,6 +140,7 @@ Reply with:
  "live": "the address the user opens to see it, or null",
  "screenshot": true when it is a website or app with pages to look at, else false,
  "why": "one sentence: what you based this on, and what is missing or unsure"}
+A check or ship entry is a command, or {"run": "command", "when": "regex on the changed files' paths, from the project folder"} when it only matters for part of the repo: in a repo with several parts (a site and a pipeline, say) give each deploy its "when", so a change to notes or to one part never redeploys the others.
 Rules: commands run from the project folder in ${isWin ? 'cmd.exe on Windows' : 'sh'}, one per entry, with no prompts (non-interactive flags). Never invent a URL, host, or command that the files don't support. A push deploys only when a CI workflow or host integration in these files deploys on push; then add "within": 300 to verify. A library or CLI with nothing to deploy gets "ship": [] (check only).`;
     const { res } = await runAgent({ want: 'small', tools: 'none', cwd: root, prompt, timeoutMs: 120e3 });
     const recipe = cleanRecipe(res);
@@ -177,6 +178,15 @@ export function killTree(p) {
   try { p.kill(); } catch {}
 }
 
+// The lines of a failed step's output that say what went wrong, for the to-do card. The last
+// few lines alone are often a banner or advice ("!!!!", "Fix and re-run"), with the failure above.
+const BAD = /\b(fail(ed|ure|s)?|error|abort(ed)?|time(d )?out|exceeded|denied|refused|cannot|could not|not found|stopped after|already live)\b/i;
+export function failLines(log) {
+  const lines = String(log || '').split(/\r?\n/).map(l => l.replace(/^\s*!!+\s*/, '').trim()).filter(l => /[\p{L}\p{N}]/u.test(l));
+  const bad = [...new Set(lines.filter(l => BAD.test(l) && !/\b0 (fail|error|unexpected)/i.test(l)))];
+  return (bad.length ? bad.slice(-6) : lines.slice(-4)).map(l => l.slice(0, 240)).join('\n').slice(0, 900);
+}
+
 // Is it live? resolves { ok, why, status }
 export async function verifyLive(v, { sha, since, restarted } = {}) {
   if (!v) return { ok: true, why: 'nothing to check: no live address in the recipe', status: null };
@@ -198,9 +208,9 @@ export async function verifyLive(v, { sha, since, restarted } = {}) {
 }
 
 // does commit `later` include commit `sha` (sha is an ancestor of it)?
-function contains(later, sha) {
+export function contains(later, sha, root = SELF_ROOT) {
   if (!later || !/^[0-9a-f]{4,40}$/i.test(later) || !/^[0-9a-f]{4,40}$/i.test(sha)) return false;
-  try { execFileSync('git', ['-C', SELF_ROOT, 'merge-base', '--is-ancestor', sha, later], { stdio: 'ignore', windowsHide: true }); return true; }
+  try { execFileSync('git', ['-C', root, 'merge-base', '--is-ancestor', sha, later], { stdio: 'ignore', windowsHide: true }); return true; }
   catch { return false; }
 }
 

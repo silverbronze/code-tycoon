@@ -19,18 +19,25 @@ function addProject(name, root) {
   db.prepare('INSERT OR REPLACE INTO projects(id, root, name, prompts) VALUES(?,?,?,1)').run(id, root, name);
   return (P[name] = { name, root, pid: id });
 }
-for (const name of ['alpha', 'beta', 'gamma', 'delta']) addProject(name, repo({ 'README.md': `# ${name}\n`, 'src/app.js': 'export const v = 1;\n' }, name));
+for (const name of ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta']) addProject(name, repo({ 'README.md': `# ${name}\n`, 'src/app.js': 'export const v = 1;\n' }, name));
 { const d = scratch('plainproj'); write(d, { 'package.json': '{"name":"plainproj"}' }); addProject('plainproj', d); }
+
+// a project whose package goes by another name than its folder, and one with a template's name
+addProject('oldfolder', repo({ 'package.json': '{"name":"@me/zebra-tycoon"}' }, 'oldfolder'));
+addProject('starter1', repo({ 'package.json': '{"name":"my-app"}' }, 'starter1'));
 
 const recipe = (check, ship) => ({ recipe: { check: [{ run: check, when: null }], ship: [{ run: ship, when: null }], verify: null, live: null, screenshot: false, notes: null }, confirmed: true, off: false });
 const ok = 'node -e "process.exit(0)"', fail = 'node -e "console.error(\'2 tests failed\'); process.exit(1)"';
 const shipCmd = 'node -e "require(\'fs\').writeFileSync(\'SHIPPED\', \'1\')"';
 kvSet('ship:' + P.gamma.pid, recipe(ok, shipCmd));
 kvSet('ship:' + P.delta.pid, recipe(fail, shipCmd));
+// ships only while an (untracked) file UP is in the main folder, and counts its tries
+const upCmd = 'node -e "const f=require(\'fs\');f.appendFileSync(\'TRIES\',\'x\');if(!f.existsSync(\'UP\')){console.error(\'FAIL: page.goto timeout\');process.exit(1)}"';
+for (const n of ['epsilon', 'zeta', 'eta']) kvSet('ship:' + P[n].pid, recipe(ok, upCmd));
 
 const board = await import('../server/board.mjs');
 await new Promise(r => setImmediate(r)); // the module re-routes saved tasks right after load
-const { create, start, answer, fanOut, boardAction, listBoard, denialAsks } = board;
+const { create, start, answer, fanOut, boardAction, listBoard, denialAsks, taskOfSession } = board;
 const { promptFor } = await import('../server/suggest.mjs');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -49,6 +56,23 @@ const settle = (id, states = ['done', 'failed', 'needs-you', 'paused', 'stopped'
 const pn = (o, name) => 'p' + /(?:^|\n)p(\d+): (\S+) /g[Symbol.matchAll](o.prompt).find(m => m[2] === name)?.[1];
 
 // ---------------------------------------------------------------- creating and routing
+test('the picked model and effort run the task, and can change before its next run', async () => {
+  agent.task('[t-effort]', {}, {});
+  const { task: t } = create({ text: '[t-effort] tidy up', pid: P.alpha.pid, model: 'claude-opus-5-5', effort: 'high', autoRun: true });
+  const done = await settle(t.id);
+  const run = () => agent.runs('[t-effort]').at(-1);
+  assert.deepEqual([run().want, run().effort], ['claude-opus-5-5', 'high']);
+  assert.deepEqual([done.runs[0].model, done.runs[0].effort], ['claude-opus-5-5', 'high']);
+  assert.match(boardAction(t.id, 'model', { model: 'claude-opus-5-5', effort: 'huge' }).error, /effort/);
+  assert.match(boardAction(t.id, 'model', { model: 'llama-9' }).error, /not available/);
+  boardAction(t.id, 'model', { model: null, effort: 'low' });
+  boardAction(t.id, 'again', { note: 'once more' });
+  await until('the second run', () => agent.runs('[t-effort]').length === 2);
+  assert.equal(run().effort, 'low');
+  await settle(t.id);
+  assert.equal(create({ text: '[t-bad] x', pid: P.alpha.pid, effort: '"; rm' }).task.effort, null);
+});
+
 test('create: a picked project, and the errors', () => {
   const r = create({ text: '[t-pick] tidy up', pid: P.alpha.pid });
   assert.equal(r.task.state, 'ready');
@@ -58,6 +82,43 @@ test('create: a picked project, and the errors', () => {
   assert.equal(create({ text: 'x', pid: 'no/such/project' }).error, 'unknown project');
   assert.match(create({ text: 'x'.repeat(8001) }).error, /too long/);
   boardAction(r.task.id, 'delete');
+});
+
+test('create: takes the id the page already shows the task under, never one in use', () => {
+  const a = create({ id: 'abcdef0123', text: '[t-id] tidy', pid: P.alpha.pid }).task;
+  assert.equal(a.id, 'abcdef0123');
+  const b = create({ id: 'abcdef0123', text: '[t-id] tidy', pid: P.alpha.pid }).task;
+  assert.notEqual(b.id, a.id);
+  const c = create({ id: '../x', text: '[t-id] tidy', pid: P.alpha.pid }).task;
+  assert.match(c.id, /^[0-9a-f]{10}$/);
+  for (const t of [a, b, c]) boardAction(t.id, 'delete');
+});
+
+test('a project is also known by its package name, so naming it needs no model call', async () => {
+  for (const text of ['[t-alias] On Zebra Tycoon: fix the header', '[t-alias] zebra-tycoon header is off']) {
+    const { task: t } = create({ text });
+    assert.equal(t.project, 'oldfolder');
+    assert.equal(t.route.how, 'named');
+    boardAction(t.id, 'delete');
+  }
+  // a template's name is plain words: not a name
+  agent.route('[t-myapp]', { tasks: [{ text: 'x', project: null, confidence: 0 }] });
+  const { task: t } = create({ text: '[t-myapp] fix my app login' });
+  assert.equal(t.state, 'routing');
+  await until('the route', () => task(t.id).state === 'unrouted');
+  boardAction(t.id, 'delete');
+});
+
+test('a session is matched to the task it runs for from its first run on, by its worktree', async () => {
+  let seen;
+  const other = P.alpha.root;
+  agent.task('[t-own]', { run: o => {
+    db.prepare('INSERT INTO transcripts(file, slug, session_id) VALUES(?,?,?)').run('x.jsonl', path.resolve(o.cwd).replace(/[^a-zA-Z0-9]/g, '-'), 'nohooks');
+    seen = { nohooks: taskOfSession('nohooks'), own: taskOfSession('new-sid', path.join(o.cwd, 'src')), byHand: taskOfSession('mine', other), unknown: taskOfSession('nobody') }; } });
+  const { task: t } = create({ text: '[t-own] tidy', pid: P.alpha.pid, autoRun: true });
+  const d = await settle(t.id);
+  assert.deepEqual(seen, { nohooks: t.id, own: t.id, byHand: null, unknown: null });
+  assert.equal(taskOfSession(d.sid), null); // over: its session is nobody's
 });
 
 test('a task that names one project is routed there without a model call', async () => {
@@ -158,6 +219,64 @@ test('a failing check never ships: the session gets the output, then the merge i
   assert.match(ask.question, /Shipping failed/);
   answer(t.id, ask.id, 'Leave it');
   assert.equal(task(t.id).state, 'done');
+});
+
+const shipTries = p => { try { return fs.readFileSync(path.join(p.root, 'TRIES'), 'utf8').length; } catch { return 0; } };
+const setUp = p => fs.writeFileSync(path.join(p.root, 'UP'), '1');
+
+// regression: a slow server failed the ship, and the board kept shipping again, tried to take the
+// good change out of main, and left a "What now?" card that a later release never closed
+test('a ship that fails for an outside cause stops, keeps the change, and a later ship closes it', async () => {
+  agent.task('[t-slow]', { write: { 'src/slow.js': 'export const a = 1;\n' }, summary: 'Added it.' },
+    { summary: 'The server is overloaded; the code is fine.', ship: 'hold', cause: 'outside' });
+  const t = create({ text: '[t-slow] add it', pid: P.epsilon.pid, autoRun: true }).task;
+  const stuck = await until('the ship to stop', () => task(t.id)?.state === 'needs-you' && task(t.id), 30e3);
+  assert.equal(shipTries(P.epsilon), 1, 'not shipped again for nothing');
+  assert.equal(stuck.ship.state, 'failed');
+  assert.ok(fs.existsSync(path.join(P.epsilon.root, 'src/slow.js')), 'the change stays in main');
+  const ask = stuck.asks.find(a => a.shipAsk && a.answer == null);
+  assert.match(ask.question, /The server is overloaded; the code is fine\./);
+  assert.match(ask.question, /still in the main branch/);
+  assert.match(ask.why, /FAIL: page\.goto timeout/);
+  assert.match(agent.runs('[t-slow]')[1].prompt, /"hold"/);
+
+  setUp(P.epsilon);
+  agent.task('[t-later]', { write: { 'src/later.js': 'export const b = 1;\n' }, summary: 'Added more.' });
+  const l = create({ text: '[t-later] add more', pid: P.epsilon.pid, autoRun: true }).task;
+  await until('the later task to be live', () => task(l.id)?.ship?.state === 'live', 30e3);
+  const closed = await until('the stuck task to close', () => task(t.id).state === 'done' && task(t.id));
+  assert.equal(closed.ship.state, 'live');
+  assert.equal(closed.open, 0);
+  assert.match(closed.ship.proof.why, /later task's release/);
+});
+
+// regression: the session said "already live with another release", and the board shipped again
+test('a session that finds its change already live only gets the live check', async () => {
+  agent.task('[t-already]', { write: { 'src/x.js': 'export const x = 1;\n' }, summary: 'Added it.' },
+    { summary: 'Live since the other release.', ship: 'live', cause: 'outside' });
+  const t = create({ text: '[t-already] add x', pid: P.zeta.pid, autoRun: true }).task;
+  const d = await until('live', () => task(t.id)?.ship?.state === 'live' && task(t.id), 30e3);
+  assert.equal(shipTries(P.zeta), 1);
+  assert.equal(d.state, 'done');
+  assert.match(d.ship.proof.why, /already live/);
+});
+
+// regression: "Try again" started a session, and when that changed no file the ship ended as "nothing"
+test('"Try again" ships again without a session; words of your own go to the session and then ship', async () => {
+  const hold = { summary: 'Busy server.', ship: 'hold', cause: 'outside' };
+  agent.task('[t-retry]', { write: { 'src/r.js': 'export const r = 1;\n' }, summary: 'Added it.' }, hold, hold, { summary: 'Restarted it.' });
+  const t = create({ text: '[t-retry] add r', pid: P.eta.pid, autoRun: true }).task;
+  const stuck = () => until('the question', () => task(t.id)?.state === 'needs-you' && task(t.id).asks.find(a => a.shipAsk && a.answer == null), 30e3);
+  const first = await stuck();
+  answer(t.id, first.id, 'Try again');
+  assert.equal(agent.runs('[t-retry]').length, 2, 'no session was started to ship again');
+  const second = await stuck();
+  assert.equal(shipTries(P.eta), 2);
+  setUp(P.eta);
+  answer(t.id, second.id, 'Restart the server first');
+  await until('live', () => task(t.id)?.ship?.state === 'live', 30e3);
+  assert.equal(shipTries(P.eta), 3);
+  assert.match(agent.runs('[t-retry]').at(-1).prompt, /Restart the server first/);
 });
 
 // regression: a run that ended "waiting for" its agents was reported as done

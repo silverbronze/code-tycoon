@@ -79,8 +79,9 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .ph-tab-n.alert { min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: var(--red); color: #fff; font-weight: 600; }
 .phone.home .phone-board { display: flex; flex-direction: column; }
 .phone.home .phone-board > .bd-compose { order: 0; }
-.phone.home .ph-run, .phone.home .phone-board > .bd-todo { order: 1; }
-.phone.home .phone-board > .bd-list { order: 2; }
+/* the tasks right under the box: a sent prompt shows where the eye is, not below the sessions */
+.phone.home .phone-board > .bd-todo, .phone.tab-sessions .phone-board > .bd-list { order: 1; }
+.phone.home .ph-run, .phone.tab-todo .phone-board > .bd-list { order: 2; }
 .phone.home .ph-todo-none { order: 3; }
 .phone.tab-sessions .phone-board > .bd-todo, .phone.tab-sessions .ph-fin, .phone.tab-sessions .ph-todo-none { display: none; }
 .phone.tab-todo .phone-board > .bd-compose, .phone.tab-todo .ph-run, .phone.tab-todo .bd-list > :not(.ph-fin) { display: none; }
@@ -89,30 +90,33 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 /* the task box: always open, pinned under the header, one row of controls */
 .phone.tab-sessions .phone-board > .bd-compose { position: sticky; top: var(--ph-head, 100px); z-index: 1; box-shadow: 0 -14px 0 var(--bg), 0 6px 14px -10px rgba(0, 0, 0, 0.25); }
 /* the text across the whole box, every control on the rows under it, never beside it
-   (the user asked twice). Wide (desktop home): project, permissions, Attach, Add in one row. */
-.phone-board .bd-compose { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 8px; align-items: center; }
+   (the user asked twice). Wide (desktop home): project and model, then permissions, Attach, Add. */
+.phone-board .bd-compose { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
 .phone-board .bd-compose .bd-row { display: contents; }
 .phone-board .bd-compose .bd-text { grid-row: 1; grid-column: 1 / -1; min-height: 72px; }
+.phone-board .bd-compose .bd-row .mp-btn { grid-row: 2; grid-column: 2 / -1; width: 100%; max-width: none; height: 44px; font-size: 16px; }
 .phone-board .bd-compose .bd-row .bd-sel { grid-row: 2; grid-column: 1; width: 100%; min-width: 0; max-width: none; height: 44px; font-size: 16px; }
-.phone-board .bd-compose .bd-row .perm-sw { grid-row: 2; grid-column: 2; height: 44px; }
-.phone-board .bd-compose .bd-row > .attach { grid-row: 2; grid-column: 3; display: block; }
+.phone-board .bd-compose .bd-row .perm-sw { grid-row: 3; grid-column: 1; justify-self: start; height: 44px; }
+.phone-board .bd-compose .bd-row > .attach { grid-row: 3; grid-column: 3; display: block; }
 .phone-board .bd-compose .bd-row .attach-btn { width: 100%; height: 44px; padding: 0 14px; justify-content: center; }
-.phone-board .bd-compose .bd-row .chip.go { grid-row: 2; grid-column: 4; flex: none; height: 44px; padding: 0 18px; justify-content: center; }
-/* narrow: project + permissions, then Attach + a wide Add task */
+.phone-board .bd-compose .bd-row .chip.go { grid-row: 3; grid-column: 4; flex: none; height: 44px; padding: 0 18px; justify-content: center; }
+/* narrow: project + permissions, the model, then Attach + a wide Add task */
 @media (max-width: 600px) {
   .phone-board .bd-compose { grid-template-columns: auto minmax(0, 1fr) auto; }
   .phone-board .bd-compose .bd-row .bd-sel { grid-column: 1 / 3; }
-  .phone-board .bd-compose .bd-row .perm-sw { grid-column: 3; }
-  .phone-board .bd-compose .bd-row > .attach { grid-row: 3; grid-column: 1; }
-  .phone-board .bd-compose .bd-row .chip.go { grid-row: 3; grid-column: 2 / 4; width: 100%; }
+  .phone-board .bd-compose .bd-row .perm-sw { grid-row: 2; grid-column: 3; }
+  .phone-board .bd-compose .bd-row .mp-btn { grid-row: 3; grid-column: 1 / -1; }
+  .phone-board .bd-compose .bd-row > .attach { grid-row: 4; grid-column: 1; }
+  .phone-board .bd-compose .bd-row .chip.go { grid-row: 4; grid-column: 2 / 4; width: 100%; }
 }
-.phone-board .bd-compose > .bd-wait, .phone-board .bd-compose > .bd-err { grid-column: 1 / -1; margin-top: 0; }
-.phone-board .bd-compose > .bd-wait:empty, .phone-board .bd-compose > .bd-err:empty { display: none; }
+.phone-board .bd-compose > .bd-err { grid-column: 1 / -1; margin-top: 0; }
+.phone-board .bd-compose > .bd-err:empty { display: none; }
 /* Sessions lists what runs; a task that waits on you is a To-do card */
 .phone.tab-sessions .bd-list .bd-task-row:has(> .bd-main > .bd-state.needs-you) { display: none; }
 .phone-board .bd-compose .bd-text { max-height: 30vh; font-size: 16px; }
-.ph-addrow { display: flex; gap: 8px; align-items: center; flex: 1 1 100%; }
+.ph-addrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 1 1 100%; }
 .ph-addrow .chip.go { flex: 1 1 auto; }
+.ph-addrow .mp-btn { flex: 1 1 100%; max-width: none; height: 44px; font-size: 16px; }
 .ph-addrow .perm-sw { height: 44px; font-size: 14px; }
 /* lists on a phone show titles only (board.ts replyItem, row): the project and what you asked.
    A tap unfolds the full card with its buttons. */

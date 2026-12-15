@@ -2,9 +2,10 @@
 // the domain map, briefs, Optimize): the user's Claude Code CLI, else the OpenAI Codex CLI,
 // else the Google Gemini CLI (CODETYCOON_LLM=claude|codex|gemini picks one).
 //
-// runAgent({ want, tools, cwd, prompt, budgetUsd, timeoutMs, persist, name, onSpawn })
+// runAgent({ want, effort, tools, cwd, prompt, budgetUsd, timeoutMs, persist, name, onSpawn })
 //   want:  'small' (titles, recaps), 'map' (the domain map), 'route' (the task board's router),
 //          or a model id (the project's own)
+//   effort: 'low' … 'max' (models.mjs), lowered to what the model takes; null = the CLI's own
 //   tools: 'none' | 'read' | 'edit'
 //   persist: false = no transcript, no hooks (never drawn); true = a real, visible session
 // resolves { res (first JSON object in the reply), text, cost, sid, model }
@@ -18,6 +19,7 @@ import { findClaudeCli, isWin, CLAUDE_DIR, DATA_DIR } from './paths.mjs';
 import { GEMINI_HOME } from './gemini.mjs';
 import { costOf } from './prices.mjs';
 import { runClaudeSdk, sdkOn } from './claudesdk.mjs';
+import { catalog, findModel, refreshModels, clampEffort, builtInEfforts, readCodexConfig } from './models.mjs';
 import { ATTACH_DIR, mentionsAttachment } from './attach.mjs';
 import { cliMode } from './permmodes.mjs';
 import { openRun, closeRun, waitedMs, permArgs } from './permrun.mjs';
@@ -94,6 +96,14 @@ export function installedProviders() {
   }
   return [def, ...found.v.filter(p => p !== def)];
 }
+// ask the installed CLIs for their model lists again when those are old (models.mjs), in the background
+let asked = 0;
+export function refreshCatalogs() {
+  if (Date.now() - asked < 60e3) return;
+  asked = Date.now();
+  for (const p of installedProviders()) refreshModels(p, cliOf(p)).catch(() => {});
+}
+const cliOf = prov => prov === 'codex' ? findCodexCli() : prov === 'gemini' ? findGeminiCli() : [findClaudeCli()];
 export const PROVIDERS = { claude: { label: 'Anthropic', cli: 'Claude Code' }, codex: { label: 'OpenAI', cli: 'Codex' }, gemini: { label: 'Google', cli: 'Gemini CLI' } };
 // the provider whose CLI runs a model id (null: none of them)
 export function providerOf(m) {
@@ -108,6 +118,17 @@ const CODEX = {
   route: process.env.CODETYCOON_CODEX_ROUTE_MODEL || process.env.CODETYCOON_CODEX_MAP_MODEL || 'gpt-6.1-terra',
   def: process.env.CODETYCOON_CODEX_MODEL || 'gpt-6.1-sol',
 };
+// A ChatGPT account runs only the models in its own list and refuses the rest ("not supported
+// when using Codex with a ChatGPT account"), so a built-in name missing from it gives way to the
+// user's Codex default, else the first model Codex offers. Custom providers have their own names.
+const CODEX_ENV = { small: 'SMALL_', map: 'MAP_', route: 'ROUTE_', def: '' };
+function codexModel(kind) {
+  if (process.env[`CODETYCOON_CODEX_${CODEX_ENV[kind]}MODEL`]) return CODEX[kind];
+  const conf = readCodexConfig();
+  if (kind === 'def' && conf.model) return conf.model;
+  return codexRuns(CODEX[kind], conf) ? CODEX[kind] : conf.model || catalog('codex').find(m => !m.hidden)?.id || CODEX[kind];
+}
+const codexRuns = (id, conf = readCodexConfig()) => !catalog('codex') || !!conf.provider || id === conf.model || !!findModel('codex', id);
 // Flash for the small jobs, Pro where Claude uses Sonnet; tasks with no model run on
 // Gemini CLI's own default ("auto")
 const GEMINI = {
@@ -123,7 +144,8 @@ const CLAUDE = { small: 'haiku', map: process.env.CODETYCOON_DOMAIN_MODEL || 'so
 // The model for a job on this provider. A model id that belongs to the other provider
 // (the project's latest session ran on Codex, the CLI is Claude Code) falls back to the default.
 export function modelFor(want, prov = provider()) {
-  const t = prov === 'codex' ? CODEX : prov === 'gemini' ? GEMINI : CLAUDE;
+  if (prov === 'codex') return want in CODEX_ENV && want !== 'def' ? codexModel(want) : isCodexModel(want) && codexRuns(want) ? want : codexModel('def');
+  const t = prov === 'gemini' ? GEMINI : CLAUDE;
   if (want === 'small' || want === 'map' || want === 'route') return t[want];
   return isModelOf(prov)(want) ? want : t.def;
 }
@@ -134,16 +156,23 @@ export function modelLabel(want) {
   return /^(haiku|sonnet|opus|fable)$/.test(m) ? m[0].toUpperCase() + m.slice(1) : m.replace(/^claude-/, '');
 }
 
-// The models a task can run on with this provider: the current families plus any model a
-// session has used (`seen`, newest first). [{ id, label }]
+// The models a task can run on with this provider, as its CLI's own /model picker lists them
+// (models.mjs): [{ id, label, prov, desc, efforts: [{ id, desc }], effort (its default level), more
+// (older ones) }]. Until the CLI has answered: the current families plus any model a session has
+// used (`seen`, newest first).
 const CLAUDE_MODELS = ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'];
 const GEMINI_MODELS = ['gemini-3.1-pro-preview', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 export function modelChoices(seen = [], prov = provider()) {
+  const list = catalog(prov)?.filter(m => !m.hidden);
+  if (list?.length) return list.map(m => ({ id: m.id, label: m.label || prettyModel(m.as || m.id), prov, desc: m.desc, efforts: m.efforts, effort: m.effort, more: m.more }));
   const ok = isModelOf(prov);
   const base = prov === 'codex' ? ['gpt-6-astra', CODEX.def, CODEX.map, CODEX.small] : prov === 'gemini' ? GEMINI_MODELS : CLAUDE_MODELS;
   const ids = [...new Set([...base, ...seen.filter(ok)])];
-  return ids.map(id => ({ id, label: prettyModel(id), prov }));
+  return ids.map(id => ({ id, label: prettyModel(id), prov, desc: null, efforts: builtInEfforts(prov), effort: null, more: false }));
 }
+// the effort levels a model takes, and the level to run it at for the one picked (null = the CLI's)
+export const effortsOf = (model, prov) => findModel(prov, model)?.efforts || builtInEfforts(prov);
+export const effortFor = (effort, model, prov) => clampEffort(effort, effortsOf(model, prov));
 // The same for every installed CLI, grouped by maker for the task box's nested picker:
 // models [{ id, label, prov }] in group order, groups [{ id, label, cli }].
 export function modelGroups(seen = [], provs = installedProviders()) {
@@ -165,14 +194,15 @@ export function prettyModel(m) {
 // The model a job without a model id ends up on: the Codex default, or the `model` in the
 // user's Claude Code settings (null = Claude Code's own default, which we can't name).
 export function defaultModel(prov = provider()) {
-  if (prov === 'codex') return CODEX.def;
+  if (prov === 'codex') return codexModel('def');
   if (prov === 'gemini') return GEMINI.def;
   try { return JSON.parse(fs.readFileSync(path.join(CLAUDE_DIR, 'settings.json'), 'utf8')).model || null; } catch { return null; }
 }
 // What a task with no model choice runs on in this project: [id or null, label]
 export function effectiveModel(projectModelId, prov = provider()) {
   const m = modelFor(projectModelId, prov) || defaultModel(prov);
-  return m ? { id: m, label: prettyModel(m) } : { id: null, label: prov === 'gemini' ? 'Gemini CLI default' : 'Claude Code default' };
+  const about = { prov, efforts: effortsOf(m, prov), effort: findModel(prov, m)?.effort || null };
+  return m ? { id: m, label: findModel(prov, m)?.label || prettyModel(m), ...about } : { id: null, label: prov === 'gemini' ? 'Gemini CLI default' : 'Claude Code default', ...about };
 }
 export function isModelFor(m, prov = provider()) { return typeof m === 'string' && m.length <= 80 && /^[\w.:\-\[\]]+$/.test(m) && isModelOf(prov)(m); }
 
@@ -187,21 +217,27 @@ export function runAgent(o) {
   if (mentionsAttachment(o.prompt) && !(o.dirs || []).includes(ATTACH_DIR)) o = { ...o, dirs: [...(o.dirs || []), ATTACH_DIR] };
   if (p === 'claude' && o.tools === 'task' && sdkOn()) {
     const model = modelFor(o.want, 'claude');
-    return runClaudeSdk(o, model).then(r => ({ ...r, res: firstJson(r.text) }));
+    return runClaudeSdk({ ...o, effort: effortFor(o.effort, model, 'claude') }, model).then(r => ({ ...r, res: firstJson(r.text) }));
   }
   return p === 'codex' ? runCodex(o) : p === 'gemini' ? runGemini(o) : runClaude(o);
+}
+
+// The flags that set a picked effort, as each CLI takes it (Gemini CLI has no such setting)
+export function effortArgs(prov, model, effort) {
+  const e = effortFor(effort, model, prov);
+  return !e ? [] : prov === 'claude' ? ['--effort', e] : prov === 'codex' ? ['-c', `model_reasoning_effort="${e}"`] : [];
 }
 
 // tools 'task' (the task board): every tool and the user's MCP servers, edits accepted; commands
 // need a rule in `allow` (or the user's settings) unless perm is 'full' (perm: permmodes.mjs). With
 // `asker` (whose run it is, permrun.mjs) what needs the user's OK is asked in Code Tycoon while it
 // runs, and waiting for the answer doesn't count against timeoutMs. Blocked calls come back as `denials`. `resume` continues an earlier session by id.
-function runClaude({ want, tools = 'none', cwd, prompt, budgetUsd, timeoutMs = 120e3, persist = false, name, onSpawn, env, perm = 'ask', allow = [], resume = null, dirs = [], sessionId = null, asker = null }) {
+function runClaude({ want, effort = null, tools = 'none', cwd, prompt, budgetUsd, timeoutMs = 120e3, persist = false, name, onSpawn, env, perm = 'ask', allow = [], resume = null, dirs = [], sessionId = null, asker = null }) {
   const model = modelFor(want, 'claude');
   const task = tools === 'task';
   const key = task ? openRun(asker, cwd, perm) : null;
   // dirs: more folders the session may read and edit (variadic, so a flag must follow)
-  const args = ['-p', ...(dirs.length ? ['--add-dir', ...dirs] : []), '--output-format', 'json', ...(model ? ['--model', model] : []), ...(task ? [] : ['--strict-mcp-config']),
+  const args = ['-p', ...(dirs.length ? ['--add-dir', ...dirs] : []), '--output-format', 'json', ...(model ? ['--model', model] : []), ...effortArgs('claude', model, effort), ...(task ? [] : ['--strict-mcp-config']),
     ...(resume ? ['--resume', resume] : sessionId ? ['--session-id', sessionId] : []),
     ...(persist ? (name && !resume ? ['-n', name] : []) : ['--no-session-persistence', '--setting-sources', 'project']),
     ...(task ? [...(perm === 'full' ? ['--dangerously-skip-permissions'] : ['--permission-mode', cliMode(perm)]), ...permArgs(key)]
@@ -249,11 +285,14 @@ export function codexBlocked(tools) {
   return 'Codex cannot read or edit files in its sandbox on Windows yet. Set CODETYCOON_CODEX_UNSANDBOXED=1 to let it run without one (reads go to a throwaway copy of the project), or install Claude Code.';
 }
 
-async function runCodex({ want, tools = 'none', cwd, prompt, timeoutMs = 120e3, persist = false, onSpawn, env }) {
+async function runCodex({ want, effort = null, tools = 'none', cwd, prompt, timeoutMs = 120e3, persist = false, onSpawn, env }) {
   const blocked = codexBlocked(tools);
   if (blocked) throw new Error(blocked);
   const cli = findCodexCli();
   if (!cli) throw new Error('Codex CLI not found (set CODETYCOON_CODEX, or install Claude Code)');
+  // the first run ever waits for the model list: which models the account may use comes from it
+  const listed = refreshModels('codex', cli);
+  if (!catalog('codex')) await listed;
   const model = modelFor(want, 'codex');
   // a task bypasses approvals and the sandbox (Codex has no per-command rules for an ask-me switch); no resume here, the board re-sends the history
   const loose = tools === 'task' || (isWin && tools !== 'none');
@@ -262,7 +301,7 @@ async function runCodex({ want, tools = 'none', cwd, prompt, timeoutMs = 120e3, 
   const sandbox = loose ? ['--dangerously-bypass-approvals-and-sandbox'] : ['-s', tools === 'edit' ? 'workspace-write' : 'read-only'];
   // a hidden job ignores the user's config (MCP servers, hooks, profiles), like Claude's
   // --setting-sources project --strict-mcp-config; a visible session runs as the user's own
-  const args = [...cli.slice(1), 'exec', '--json', '--skip-git-repo-check', '-C', dir, '-m', model, ...sandbox,
+  const args = [...cli.slice(1), 'exec', '--json', '--skip-git-repo-check', '-C', dir, '-m', model, ...effortArgs('codex', model, effort), ...sandbox,
     ...(persist ? [] : ['--ephemeral', '--ignore-user-config']), '-'];
   try {
     return await new Promise((resolve, reject) => {
