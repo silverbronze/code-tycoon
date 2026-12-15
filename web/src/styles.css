@@ -539,6 +539,11 @@ div.pp-grp > .pp-row { padding-left: 24px; }
      zooms back out), pushing the layout past the screen edges — keep every field at 16px */
   input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select, [contenteditable] { font-size: 16px !important; }
 }
+/* the label of anything running fades in and out, so it reads as working, not as a fixed tag.
+   beat.ts keeps the fade on one clock: a redrawn row goes on where it was, all labels in step */
+.state.working, .an-state.working, .ph-tstate:is(.running, .routing), .bd-state:is(.running, .routing),
+.bd-fan-p:is(.running, .routing), .bd-item.reply.running .bd-tag, .chip.working { animation: vz-beat 1.8s ease-in-out infinite; }
+@keyframes vz-beat { 50% { opacity: 0.5; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }
 }

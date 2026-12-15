@@ -178,7 +178,7 @@ export class ChatView {
       h('div', { class: 'ch-ttl' },
         h('h1', { title: s.title || '' }, s.title || 'Session'),
         h('div', { class: 'ch-sub' }, [s.project, s.branch, s.model?.replace(/^claude-/, ''), s.last ? 'last active ' + ago(s.last) : null].filter(Boolean).join(' · '))),
-      state ? h('span', { class: 'chip' + (d.state === 'needs-you' ? ' alarm' : '') }, state) : null,
+      state ? h('span', { class: 'chip' + (d.state === 'needs-you' ? ' alarm' : d.state === 'working' ? ' working' : '') }, state) : null,
       h('a', { class: 'chip', href: '#/p/' + encodeURIComponent(this.pid) + '/s/' + encodeURIComponent(s.id), title: 'Follow this session on the project’s city map' }, 'Show in the city'));
     const more = d.total - d.messages.length;
     morph(this.list,

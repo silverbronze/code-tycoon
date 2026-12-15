@@ -1142,6 +1142,7 @@ function stateOf(t: BoardTask): [string, string] {
   if (t.pending && (t.pid || t.analytics)) return ['routing', 'Starting'];
   if (t.state !== 'done' || !s) return [t.state, STATE[t.state]];
   if (s === 'live') return ['done', 'Live'];
+  if (s === 'queued') return ['queued', 'Waits to ship']; // not working yet: its label stays still
   if (SHIP_BUSY.includes(s)) return ['running', 'Shipping'];
   if (s === 'unconfirmed') return ['paused', 'Not shipped'];
   if (s === 'failed' || s === 'stopped') return ['failed', 'Not shipped'];

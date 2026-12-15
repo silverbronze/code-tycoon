@@ -2,6 +2,7 @@ import './fonts';
 import './styles.css';
 import './notify';
 import { installBusy, busyWhile } from './busy';
+import { installBeat } from './beat';
 import { Voice } from './voice';
 import { PhoneHome, PhoneProject, PHONE_MQ, isPhone } from './phone';
 import { markEntry } from './nav';
@@ -9,6 +10,7 @@ import { analyticsHash } from './analytics';
 import { projectRoute } from './routes';
 
 installBusy(); // press ripple + working sweep + ✓/✕ on any clicked control (busy.ts)
+installBeat(); // the fade of running labels survives redraws (beat.ts)
 const app = document.getElementById('app')!;
 type View = { dispose(): void; focusWhenReady?(sid: string): void };
 let view: View | null = null;
