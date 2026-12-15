@@ -1,7 +1,7 @@
 // Phone lists show each session once (web/src/phonelist.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-const { phoneSessions, chatHash, foldReply, plainPreview, replyBar, needsAnswer, phoneReply, limitWarning, phoneTab, tabHash } = await import('../web/src/phonelist.ts');
+const { phoneSessions, chatHash, foldReply, plainPreview, replyBar, needsAnswer, phoneReply, limitWarning, phoneTab, tabHash, rowPicker } = await import('../web/src/phonelist.ts');
 
 const s = (id, state, since = 1) => ({ id, state, since });
 
@@ -97,4 +97,12 @@ test('the phone home opens on Sessions; #/todo opens To-do', () => {
   assert.equal(phoneTab('#/p/x'), 'sessions');
   assert.equal(phoneTab(tabHash('todo')), 'todo');
   assert.equal(phoneTab(tabHash('sessions')), 'sessions');
+});
+
+// regression: a task the router couldn't place showed "Pick project" on its row with no picker
+// there (the picker sat only in the To-do tab), so there was no way to pick from where it showed
+test('a task waiting for its project carries the picker on its row', () => {
+  assert.equal(rowPicker('unrouted'), 'route');
+  assert.equal(rowPicker('targets'), 'targets');
+  for (const s of ['routing', 'ready', 'running', 'needs-you', 'done', 'failed']) assert.equal(rowPicker(s), null);
 });
