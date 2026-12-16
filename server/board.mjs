@@ -927,6 +927,9 @@ async function shipTask(t) {
   return verifyTask(t);
 }
 
+// work a restart of this server would cut off (restart.mjs asks before it does)
+export const cutByRestart = () => [...tasks.values()].filter(x => x.state === 'running' || merging.has(x.id) || SHIP_BUSY.has(x.ship?.state) && x.ship.state !== 'queued').length;
+
 // before restarting this server, let the other tasks finish (a restart cuts their sessions off).
 // Ships of the same project are in line behind this one: waiting for them would wait forever.
 async function quietForRestart(t) {

@@ -42,6 +42,7 @@ import { startUpdates, updateStatus } from './update.mjs';
 import { startSignin, signinState, savedAccount, signOut, DEFAULT_RELAY } from './connect.mjs';
 import { onSync, syncStatus, setSync, syncSoon, syncProject, rebaseNow } from './gitsync.mjs';
 import { startAccountWatch } from './accounts.mjs';
+import { askRestart } from './restart.mjs';
 import { history, exportHistory } from './history.mjs';
 import { conversation, conversationVersion } from './conversation.mjs';
 import { preview as previewHandoff, warm as warmHandoff, send as sendNext, pendingConversation } from './handoff.mjs';
@@ -538,6 +539,13 @@ const server = http.createServer(async (req, res) => {
       }
       // the task board (server/board.mjs): GET the tasks, POST a new one, POST /<id>/<action>
       if (parts[1] === 'version') return send(res, 200, VERSION, req);
+      // reload this server (the long pull on a phone): POST { force }, 409 while it runs something
+      if (parts[1] === 'restart') {
+        if (req.method !== 'POST') return send(res, 405, { error: 'POST only' }, req);
+        if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
+        const r = askRestart(JSON.parse(await readBody(req) || '{}') || {});
+        return send(res, r.error ? 409 : 200, { ...r, started: VERSION.started }, req);
+      }
       // share of the plan's weekly limit per project, and percent per API-equivalent dollar (planshare.mjs)
       if (parts[1] === 'plan') return send(res, 200, await planUsageNow() || { mode: 'unknown' }, req);
       // what the overview shows (Customize): kept on the server so every device sees the same page

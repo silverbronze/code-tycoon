@@ -26,6 +26,7 @@ import { newTaskId, pendingTask, startStage, withPending } from './sending';
 import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
 import { enterSends } from './enter';
 import { openHistory } from './history';
+import { pullToReload } from './pull';
 
 // phones in portrait, and phones on their side (short and touch-only); tablets keep the maps
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
@@ -87,6 +88,7 @@ export class PhoneHome {
   private ro: ResizeObserver;
 
   private setup: SetupBanner | null = null;
+  private offPull: (() => void) | null = null;
 
   // The desktop home is this same page in a centred column (the user wanted the desktop as plain
   // as the phone), plus the first-run setup box and a link to Analytics, where every number,
@@ -107,6 +109,7 @@ export class PhoneHome {
     const head = this.root.querySelector('.ph-head') as HTMLElement;
     this.ro = new ResizeObserver(() => this.root.style.setProperty('--ph-head', head.offsetHeight + 'px'));
     this.ro.observe(head);
+    if (!desk) this.offPull = pullToReload(this.root, head);
     live.subscribe(null, true);
     // busy sessions send a message every few seconds: the list only needs to follow at this pace
     this.tick = refresher(() => this.render(), 2000);
@@ -142,7 +145,7 @@ export class PhoneHome {
       : !n && !this.board.needN ? h('p', { class: 'ph-none ph-quiet', 'data-key': 'quiet' }, 'Nothing runs right now. Write a task above to start one.') : null);
   }
 
-  dispose() { this.tick.stop(); this.stopLimits(); this.off(); this.ro.disconnect(); this.board.dispose(); this.setup?.dispose(); this.root.remove(); }
+  dispose() { this.offPull?.(); this.tick.stop(); this.stopLimits(); this.off(); this.ro.disconnect(); this.board.dispose(); this.setup?.dispose(); this.root.remove(); }
 }
 
 // ------------------------------------------------------------------ one project
@@ -159,6 +162,7 @@ export class PhoneProject {
   private tasks: BoardTask[] | null = null;
   private pending = new Map<string, BoardTask>(); // sent, not confirmed by the server yet (sending.ts)
   private scrolled = false;
+  private offPull: (() => void) | null = null;
 
   constructor(parent: HTMLElement, private pid: string, private sid: string | null) {
     // on a desktop this is the project page too (as plain as the phone's); its city and maps
@@ -173,6 +177,7 @@ export class PhoneProject {
       h('span', { class: 'vc-slot' })),
       this.taskBox(), this.body);
     parent.appendChild(this.root);
+    if (!desk) this.offPull = pullToReload(this.root, this.root.querySelector('.ph-top') as HTMLElement);
     live.subscribe(pid, true);
     this.tick = refresher(() => this.refresh(), 1500);
     this.off = live.on(m => {
@@ -275,5 +280,5 @@ export class PhoneProject {
       stage ? h('div', { class: 'bd-line bd-going' }, thinking(t.id, stage), h('span', {}, stage)) : null);
   }
 
-  dispose() { this.tick.stop(); this.off?.(); this.root.remove(); }
+  dispose() { this.offPull?.(); this.tick.stop(); this.off?.(); this.root.remove(); }
 }
