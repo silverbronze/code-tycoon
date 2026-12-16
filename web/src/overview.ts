@@ -26,6 +26,7 @@ export class Overview {
   private showAll = false;
   private foldersOpen = false;
   private confirmUntrack: string | null = null;
+  private renaming: string | null = null; // the project card whose name is being edited
   private opening = new Set<string>();
   private pulse = new Pulse('big', false);
   private coach = new CoachPanel(true);
@@ -67,6 +68,7 @@ export class Overview {
   private draw() {
     if (!this.data) return;
     if (heldBy(this.root, () => this.draw())) return; // a click in progress
+    if (this.renaming && document.activeElement?.classList.contains('pc-name')) return; // a name being typed
     const { ps, sessions } = this.data;
     if (!this.slots) {
       const slot = () => h('div', { class: 'ov-slot' });
@@ -309,6 +311,25 @@ export class Overview {
     ];
   }
 
+  // The name's box: Enter or leaving it saves, Escape keeps the old name, empty = the folder's name.
+  private nameBox(p: Project) {
+    let done = false;
+    const end = async (save: boolean) => {
+      if (done) return;
+      done = true;
+      this.renaming = null;
+      const name = box.value.trim();
+      box.blur();
+      if (save && name !== p.name) { try { await api.rename(p.id, name); } catch {} await this.render(); }
+      this.draw();
+    };
+    const box = h('input', { class: 'pc-name', value: p.name, maxlength: 80, 'aria-label': 'Project name', placeholder: 'Folder name',
+      onclick: (e: Event) => e.stopPropagation(),
+      onblur: () => end(true),
+      onkeydown: (e: KeyboardEvent) => { if (e.isComposing) return; if (e.key === 'Enter') end(true); else if (e.key === 'Escape') { e.stopPropagation(); end(false); } } }) as HTMLInputElement;
+    return box;
+  }
+
   private card(p: Project & { spark: number[] | null }) {
     const go = () => { location.hash = cityHash(p.id); };
     const indexing = p.indexing;
@@ -327,7 +348,13 @@ export class Overview {
     return h('div', { class: 'pcard' + (p.tracked ? ' tracked' : ' openable') + (p.open ? ' live' : ''), 'data-key': 'p:' + p.id, onclick: p.tracked ? go : trackOpen,
       title: p.tracked ? null : 'Track & open' },
       h('div', { class: 'row' },
-        h('h3', {}, p.name),
+        this.renaming === p.id ? this.nameBox(p) : h('h3', {}, p.name),
+        p.tracked && this.renaming !== p.id ? h('button', { class: 'untrack', title: 'Rename, for example to its address (the folder stays as it is)', 'aria-label': `Rename ${p.name}`,
+          onclick: (e: Event) => {
+            e.stopPropagation();
+            this.renaming = p.id; this.draw();
+            const b = this.root.querySelector<HTMLInputElement>('.pc-name'); b?.focus({ preventScroll: true }); b?.select();
+          } }, '✎') : null,
         p.open ? h('span', { class: 'pill live' }, h('i'), `${p.open} open`) : null,
         p.needs ? h('span', { class: 'pill alarm' }, `${p.needs} waiting on you`) : null,
         p.tracked ? h('button', { class: 'untrack' + (confirming ? ' confirm' : ''), title: 'Stop tracking (history stays in the database)',

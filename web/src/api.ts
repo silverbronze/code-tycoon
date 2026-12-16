@@ -454,6 +454,7 @@ export const api = {
   detectShip: async (pid: string) => { const r = await post(`/api/board/ship/${enc(pid)}/detect`, {}), d = await r.json(); if (!r.ok) throw new Error(d.error || String(r.status)); return d as ShipInfo; },
   track: (id: string) => post(`/api/projects/${enc(id)}/track`),
   untrack: (id: string) => post(`/api/projects/${enc(id)}/untrack`),
+  rename: (id: string, name: string) => post(`/api/projects/${enc(id)}/name`, { name }),
   trends: (days: number) => get<Trends>(`/api/trends?days=${days}`),
   coach: (days: number, pid?: string | null) => get<Coach>(`/api/coach?days=${days}${pid ? '&pid=' + enc(pid) : ''}`),
   coachSession: (sid: string) => get<CoachSession>(`/api/coach/session/${enc(sid)}`),

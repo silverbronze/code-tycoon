@@ -37,7 +37,7 @@ for (const n of ['epsilon', 'zeta', 'eta']) kvSet('ship:' + P[n].pid, recipe(ok,
 
 const board = await import('../server/board.mjs');
 await new Promise(r => setImmediate(r)); // the module re-routes saved tasks right after load
-const { create, start, answer, fanOut, boardAction, listBoard, denialAsks, taskOfSession } = board;
+const { refreshProjectNames, create, start, answer, fanOut, boardAction, listBoard, denialAsks, taskOfSession } = board;
 const { promptFor } = await import('../server/suggest.mjs');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -107,6 +107,22 @@ test('a project is also known by its package name, so naming it needs no model c
   assert.equal(t.state, 'routing');
   await until('the route', () => task(t.id).state === 'unrouted');
   boardAction(t.id, 'delete');
+});
+
+test('a renamed project: its tasks show the new name, and the old folder name still finds it', () => {
+  const old = create({ text: '[t-ren] tidy', pid: P.eta.pid }).task;
+  const set = n => { db.prepare('UPDATE projects SET name=? WHERE id=?').run(n, P.eta.pid); refreshProjectNames(); };
+  set('quokka.co.uk');
+  assert.equal(task(old.id).project, 'quokka.co.uk');
+  const folder = path.basename(P.eta.root);
+  for (const call of ['quokka.co.uk', 'Quokka', folder]) {
+    const { task: t } = create({ text: `[t-ren] on ${call}: fix the header` });
+    assert.equal(t.project, 'quokka.co.uk', call);
+    assert.equal(t.route.how, 'named');
+    boardAction(t.id, 'delete');
+  }
+  boardAction(old.id, 'delete');
+  set('eta');
 });
 
 test('a session is matched to the task it runs for from its first run on, by its worktree', async () => {

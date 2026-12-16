@@ -441,6 +441,17 @@ export function setTracked(pid, on) {
   db.prepare('UPDATE projects SET tracked=? WHERE id=?').run(on ? 1 : 0, pid);
 }
 
+// The name a project is shown under, its address for one that is live ("codetycoon.dev"). The id and
+// root stay the folder, so history is kept; discover() never overwrites it. Empty = the folder's name.
+export function setProjectName(pid, name) {
+  const p = db.prepare('SELECT root FROM projects WHERE id=?').get(pid);
+  if (!p) return { error: 'unknown project' };
+  const n = String(name ?? '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '').replace(/\s+/g, ' ') || baseName(p.root || pid);
+  if (n.length > 80) return { error: 'name is too long (80 characters at most)' };
+  db.prepare('UPDATE projects SET name=? WHERE id=?').run(n, pid);
+  return { name: n };
+}
+
 // Index every transcript of one project. Main session files go first so that
 // subagent events can find their parent's task.
 export function indexProject(pid, discovered, onProgress) {
