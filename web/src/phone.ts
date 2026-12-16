@@ -22,7 +22,7 @@ import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswit
 import { phoneSessions, chatHash, limitWarning } from './phonelist';
 import { SetupBanner } from './setupbanner';
 import { answered } from './busy';
-import { pendingTask, startStage, withPending, idFor, sendTask, type Unsent } from './sending';
+import { pendingTask, startStage, withPending, idFor, sendTask, twinNote, type Unsent } from './sending';
 import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
 import { enterSends, sendHint, SEND_KEY } from './enter';
 import { openHistory } from './history';
@@ -231,6 +231,8 @@ export class PhoneProject {
       const task = await sendTask(() => api.addTask(b), () => !!this.tasks?.some(t => t.id === id));
       this.tasks ||= [];
       if (task && !this.tasks.some(t => t.id === task.id)) this.tasks.unshift(task);
+      const note = twinNote(id, task);
+      if (note) this.addMsg.textContent = note;
     } catch (e) {
       if (!this.tasks?.some(t => t.id === id)) {
         this.text.value = [text, this.text.value.trim()].filter(Boolean).join('\n\n');
