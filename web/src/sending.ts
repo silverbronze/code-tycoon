@@ -12,7 +12,7 @@ export const newTaskId = () => [...crypto.getRandomValues(new Uint8Array(5))].ma
 type New = { id: string; text: string; pid: string | null; project: string | null; mode: PermMode; now?: number; analytics?: 'plan' | 'api' | null };
 export function pendingTask({ id, text, pid, project, mode, now = Date.now(), analytics = null }: New): BoardTask {
   return { id, text, created: now, updated: now, pid, project, root: null, route: null, mode, autoRun: true, state: 'routing', runs: [], sid: null, cost: 0,
-    asks: [], summary: null, error: null, open: 0, group: null, after: null, wait: null, steps: [], pause: false, pending: true, analytics };
+    asks: [], summary: null, error: null, open: 0, group: null, after: null, wait: null, steps: [], pending: true, analytics };
 }
 
 // the list to draw: prompts still on their way first (the server's copy wins once it is here),

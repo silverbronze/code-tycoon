@@ -1,7 +1,7 @@
 // Phone lists show each session once (web/src/phonelist.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-const { phoneSessions, chatHash, foldReply, plainPreview, replyBar, needsAnswer, phoneReply, limitWarning, waitsOnYou, showsAsWorking } = await import('../web/src/phonelist.ts');
+const { phoneSessions, chatHash, foldReply, plainPreview, replyBar, needsAnswer, phoneReply, limitWarning, sessionOf, waitsOnYou, showsAsWorking } = await import('../web/src/phonelist.ts');
 
 const s = (id, state, since = 1) => ({ id, state, since });
 
@@ -97,9 +97,9 @@ test('plan limits show only near the end, fullest first', () => {
 });
 
 // regression: with the To-do tab gone, Needs you and Working are on one page: a task that waits on
-// the user (a question, its project to pick, a step to check, a stuck merge) showed in both
+// the user (a question, its project to pick, a stuck merge) showed in both
 test('a task that waits on you is under Needs you, not under Working too', () => {
-  for (const x of ['needs-you', 'unrouted', 'targets', 'paused']) assert.equal(waitsOnYou(x), true, x);
+  for (const x of ['needs-you', 'unrouted', 'targets']) assert.equal(waitsOnYou(x), true, x);
   for (const x of ['routing', 'ready', 'queued', 'running', 'done', 'failed', 'stopped']) assert.equal(waitsOnYou(x), false, x);
   assert.equal(waitsOnYou('done', true), true, 'finished, its branch not merged');
 });
@@ -110,4 +110,12 @@ test('a change in several projects stays under Working while one of them still r
   assert.equal(showsAsWorking([ask]), false);
   assert.equal(showsAsWorking([ask, run]), true);
   assert.equal(showsAsWorking([ask, done]), false);
+});
+
+test('a task opens the session it runs in now, else its latest one', () => {
+  const t = { sid: 'old', runs: [{ sid: 'old' }, { sid: 'new' }] };
+  assert.equal(sessionOf(t, 'live'), 'live');
+  assert.equal(sessionOf(t), 'new');
+  assert.equal(sessionOf({ sid: 'old', runs: [{ sid: null }] }), 'old');
+  assert.equal(sessionOf({ sid: null, runs: [] }), null);
 });

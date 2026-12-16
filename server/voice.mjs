@@ -79,7 +79,7 @@ Actions (use ids from the state, never invent them):
 - {"do":"follow","pid":"<project id>","sid":"<session id>"}  open a project and follow one of its open sessions
 - {"do":"add","text":"<the task>","pid":"<project id>"|null}  add a task to the board. Write the task clearly in the language it was spoken, without filler words. pid only when the user names the project (or says "here"/"this project" while on a project page); null lets the board find the project. A list of several tasks is one "add" with the whole list: the board splits it.
 - {"do":"answer","task":"<task id>","ask":"<ask id>","answer":"<answer>"}  answer an open question in the to-do. For a permission ask the answer is "Allow", "Allow all commands for this task" or "Deny". For one with options, use the option's exact text. For a manual step the user did ("done", "I did it"), answer "Done".
-- {"do":"run","task":"<task id>"}  start a ready task, or continue a paused one
+- {"do":"run","task":"<task id>"}  start a ready task
 - {"do":"again","task":"<task id>","note":"<what to add>"|null}  continue a failed or stopped task, or send a follow-up to a done one (note is required then)
 - {"do":"stop","task":"<task id>"}  stop a running task
 - {"do":"done","task":"<task id>"}  mark a task done
@@ -114,7 +114,7 @@ function act(actions, ctx, prefs) {
     }
     let r;
     if (a.do === 'add') {
-      r = create({ text: a.text, pid: pids.has(a.pid) ? a.pid : null, mode: prefs.mode, autoRun: prefs.autoRun !== false, pause: !!prefs.pause, model: prefs.model, effort: prefs.effort });
+      r = create({ text: a.text, pid: pids.has(a.pid) ? a.pid : null, mode: prefs.mode, autoRun: prefs.autoRun !== false, model: prefs.model, effort: prefs.effort });
       if (r.task) did.push({ do: 'add', task: r.task.id, text: short(r.task.text, 120) });
     } else {
       const id = String(a.task || '');
@@ -127,7 +127,7 @@ function act(actions, ctx, prefs) {
   return { ui, did, errors };
 }
 
-// body: the recording. q: { lang, pid, layer, mode, autoRun, pause } from the page.
+// body: the recording. q: { lang, pid, layer, mode, autoRun } from the page.
 // text: skip speech recognition (typed commands, tests).
 export async function voiceCommand({ audio, type, text, lang, page, prefs = {} }) {
   const heard = text != null ? { text: String(text).trim(), lang: LANGS.has(lang) ? lang : null } : await listen(audio, type, lang);
