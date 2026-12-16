@@ -143,7 +143,7 @@ export class PhoneHome {
     this.board.showSessions(open.map(s => s.id), taskSids(all), open.filter(s => s.state === 'needs-you')
       .map(s => ({ id: s.id, sig: s.title || '', card: () => sessionCard(s, null) })));
     // the tasks stand first, in the board's list; its own sessions follow
-    const n = cards.length + this.board.el.querySelectorAll('.bd-list > .bd-task-row').length;
+    const n = cards.length + this.board.el.querySelectorAll('.bd-list > :is(.bd-task-row, .bd-item)').length;
     morph(this.workHead, n ? h('h2', { class: 'ph-h', 'data-key': 'working' }, 'Working', h('span', {}, n)) : null);
     morph(this.runEl, cards.length ? h('div', { class: 'ph-list', 'data-key': 'sessions' }, ...cards.map(s => sessionCard(s, null)))
       : !n && !this.board.needN && !this.desk ? h('p', { class: 'ph-none ph-quiet', 'data-key': 'quiet' }, 'Nothing runs right now. Write a task above to start one.') : null);

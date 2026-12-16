@@ -20,6 +20,7 @@ import { db, kvGet, kvSet } from './db.mjs';
 import { runAgent, provider, isModelFor } from './llm.mjs';
 import { conversation, MARK } from './conversation.mjs';
 import { toMode } from './permmodes.mjs';
+import { taskTurn, tellTask } from './board.mjs';
 
 const BIG = 150e3;         // context worth leaving behind
 const SMALL = 30e3;        // context cheap to keep
@@ -175,9 +176,14 @@ async function askModel(brief, prompt) {
 const runs = new Map();   // old sid -> { mode, state, newSid, prompt, at, error }
 const byNew = new Map();  // new sid -> old sid (the page opens the new session before it exists)
 
+// the session of a board task goes on as the task itself (its steps, its branch, its state)
+const TASK_TURN = { mode: 'continue', why: 'this session is a task on your board', sure: true };
+
 export function preview(sid, prompt) {
   const sg = signals(sid);
   if (!sg) return { error: 'unknown session' };
+  const task = sg.canResume && taskTurn(sid);
+  if (task) return { ...TASK_TURN, ctx: sg.ctx, canResume: true, run: runs.get(sid) || null, perm: task.mode };
   const d = decideRule({ prompt, ...sg });
   return { ...d, ctx: sg.ctx, canResume: sg.canResume, run: runs.get(sid) || null, perm: kvGet('reply-perm:' + sid)?.full ? 'full' : toMode(kvGet('reply-perm:' + sid)?.mode) };
 }
@@ -197,6 +203,11 @@ export async function send(sid, { prompt, mode = 'auto', perm = null } = {}) {
   if (!s) return { error: 'unknown session' };
   if (runs.get(sid)?.state === 'running') return { error: 'busy' };
   const sg = signals(sid);
+  const task = mode !== 'fresh' && sg.canResume && taskTurn(sid);
+  if (task) {
+    const r = tellTask(task.id, prompt, perm);
+    return r.error ? r : { ok: true, mode: 'continue', why: TASK_TURN.why, sid };
+  }
   let d;
   if (mode === 'continue' || mode === 'fresh') d = { mode, why: 'your pick', sure: true };
   else {
