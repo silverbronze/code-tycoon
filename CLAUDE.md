@@ -164,3 +164,4 @@ This repo is public (AGPL): the local, single-user app only. Anything for the ho
 - The effort level is drawn as a bar (picker: `.mp-bar`, a slider; button: `.mp-mini`), never as a row of words: the user asked for it, as in the CLI's own /effort. The level's name is only in the tooltip and for screen readers.
 - `git add -A . ':!node_modules'` in a worktree with a linked node_modules stops with "paths are ignored" and stages nothing — plain `git add -A` (it is ignored already).
 - A worktree's `.git` file is hidden on Windows, so `writeFileSync` over it fails with EPERM — delete it first, then write.
+- `.bd-ans` has `flex: 1`: inside a column flexbox that rules its height and the box ignores `style.height` (no corner drag, no autoGrow) — give it `flex: none` there. A dragged height is kept across redraws by `keepSize()` in util.ts, keyed on `data-k`.

@@ -158,6 +158,8 @@
 
 /* shipping: the recipe editor, the live link and the screenshot of the live page */
 .bd-recipe { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+/* in a column, .bd-ans's flex: 1 rules the height: the box ignored its own (dragged or fitted) */
+.bd-recipe > .bd-ans { flex: none; }
 .bd-rl { font-size: 12px; color: var(--muted); margin-top: 4px; }
 .bd-rrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; }
 .bd-rrow .bd-rl { margin-top: 0; }
