@@ -42,8 +42,18 @@ let n = 0;
 const keyOf = (ta: HTMLTextAreaElement) => ta.dataset.k || (ta.dataset.k = 'att-' + ++n);
 const itemsOf = (ta: HTMLTextAreaElement) => store.get(ta.dataset.k || '') || [];
 
-// a file is still uploading into this box: sending now would leave it out
-export const uploading = (ta: HTMLTextAreaElement) => itemsOf(ta).some(i => i.state === 'up');
+// why a box can't be sent yet ('' = it can): a file still uploading, or one that failed, would
+// be left out of the prompt without a word
+export function holdWhy(files: Pick<Item, 'name' | 'state'>[]) {
+  const bad = files.filter(i => i.state === 'err');
+  if (bad.length) {
+    const one = bad.length === 1;
+    return `Not sent: ${one ? bad[0].name : bad.length + ' files'} did not upload. Remove ${one ? 'it' : 'them'} (×) to send without, or attach again.`;
+  }
+  return files.some(i => i.state === 'up') ? 'Wait a moment: a file is still uploading.' : '';
+}
+// every send path asks this first and shows the answer
+export const notReady = (ta: HTMLTextAreaElement) => holdWhy(itemsOf(ta));
 // what the box sends: its text plus the saved files ('' = nothing to send)
 export const promptOf = (ta: HTMLTextAreaElement, text = ta.value) => withRefs(text, itemsOf(ta).filter(i => i.state === 'ok').map(i => i.saved!));
 // the prompt went out: the box starts empty again

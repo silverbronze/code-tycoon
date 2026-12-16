@@ -14,7 +14,7 @@ import { isSend } from './enter';
 import { ConvList } from './conv';
 import { goBack } from './nav';
 import { thinking } from './thinking';
-import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
+import { attachable, attachButton, clearFiles, notReady, promptOf } from './attach';
 
 // a fresh session just started from a Composer: its page shows the wait until the new transcript is indexed
 let freshSent: { sid: string; at: number } | null = null;
@@ -319,14 +319,16 @@ class Composer {
     if (this.sending) morph(this.hint, thinking('send:' + this.view.sid, 'Sending your prompt'), this.status ? h('span', { class: 'ch-hint-after' }, ' ' + this.status) : null);
     else this.hint.textContent = hint;
     this.hint.classList.toggle('warn', !!(blockContinue || (noResume && this.mode === 'continue')));
-    this.sendBtn.disabled = this.sending || !promptOf(this.ta) || blockContinue || !!(noResume && this.mode === 'continue');
+    this.sendBtn.disabled = this.sending || !(promptOf(this.ta) || notReady(this.ta)) || blockContinue || !!(noResume && this.mode === 'continue');
     this.sendBtn.textContent = this.sending ? 'Sending…' : r ? (r === 'continue' ? 'Continue' : 'Start fresh') : 'Send';
   }
 
   private async send() {
+    if (this.sending || this.sendBtn.disabled) return;
+    const hold = notReady(this.ta);
+    if (hold) { this.status = hold; this.draw(); return; }
     const prompt = promptOf(this.ta);
-    if (!prompt || this.sending || this.sendBtn.disabled) return;
-    if (uploading(this.ta)) { this.status = 'Wait a moment: a file is still uploading.'; this.draw(); return; }
+    if (!prompt) return;
     this.sending = true; this.status = this.mode === 'continue' ? '' : 'Writing the handoff brief and starting the new session…'; this.draw();
     try {
       const r = await api.sendNext(this.view.sid, prompt, this.mode, this.perm || 'full');

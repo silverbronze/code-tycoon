@@ -21,7 +21,7 @@ import { cityHash } from './routes';
 import { ConvBox } from './conv';
 import { answered } from './busy';
 import { guess, pendingTask, startStage, withPending, idFor, sendTask, type Unsent } from './sending';
-import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
+import { attachable, attachButton, clearFiles, notReady, promptOf } from './attach';
 
 const STATE: Record<BoardTask['state'], string> = { routing: 'Finding project', unrouted: 'Pick project', targets: 'Pick projects', ready: 'Ready', queued: 'Queued', running: 'Running',
   'needs-you': 'Needs you', done: 'Done', failed: 'Failed', stopped: 'Stopped', paused: 'Paused' };
@@ -211,7 +211,8 @@ export class BoardPanel {
 
   // given: a ready-made text (an example on the Analytics page); what is typed in the box stays
   async add(given?: string) {
-    if (given == null && uploading(this.text)) { this.addErr.textContent = 'Wait a moment: a file is still uploading.'; return; }
+    const hold = given == null ? notReady(this.text) : '';
+    if (hold) { this.addErr.textContent = hold; return; }
     const text = given ?? promptOf(this.text);
     if (!text) { this.text.focus(); return; }
     this.addErr.textContent = '';
@@ -284,10 +285,11 @@ export class BoardPanel {
   }
 
   // what a box sends: its words plus its attached files; null = nothing to send yet, or a file
-  // is still uploading (the card says so)
+  // is still uploading or failed to (the card says so)
   private said(box: HTMLTextAreaElement, errKey: string) {
     if (this.busy.has(errKey)) return null; // the last one is still on its way: keep what is typed
-    if (uploading(box)) { this.errors.set(errKey, 'Wait a moment: a file is still uploading.'); this.render(); return null; }
+    const hold = notReady(box);
+    if (hold) { this.errors.set(errKey, hold); this.render(); return null; }
     const v = promptOf(box);
     if (!v) { box.focus(); return null; }
     return v;
@@ -745,7 +747,7 @@ export class BoardPanel {
       a.why ? h('div', { class: 'bd-why' }, a.why) : null,
       a.options.length ? h('div', { class: 'bd-opts' }, ...a.options.map(o => h('button', { class: 'chip', disabled: busy, onclick: () => send(o) }, o))) : null,
       h('div', { class: 'bd-answer' }, box,
-        manual ? h('button', { class: 'chip go', disabled: busy, title: 'You did it yourself', onclick: () => { if (uploading(box)) { this.said(box, key); return; } const v = promptOf(box); send(v ? 'Done. ' + v : 'Done').then(() => this.sent(box, key)); } }, 'Done') : null,
+        manual ? h('button', { class: 'chip go', disabled: busy, title: 'You did it yourself', onclick: () => { if (notReady(box)) { this.said(box, key); return; } const v = promptOf(box); send(v ? 'Done. ' + v : 'Done').then(() => this.sent(box, key)); } }, 'Done') : null,
         h('button', { class: 'chip' + (manual ? '' : ' go'), disabled: busy, onclick: sendBox }, many ? `Send to all ${all.length}` : 'Send'), sug),
       apart ? h('div', { class: 'bd-opts' }, apart) : null,
       this.err(key));
@@ -1057,7 +1059,7 @@ export class BoardPanel {
       oninput: () => this.drafts.set(key, note.value) });
     note.value = this.drafts.get(key) || ''; autoGrow(note);
     // the button also goes on with an empty box; Enter needs words
-    const again = async () => { if (uploading(note)) { this.said(note, t.id); return; } await this.act(t, 'again', { note: promptOf(note) }, t.id); if (!this.errors.has(t.id)) this.drafts.delete(key); this.sent(note, t.id); };
+    const again = async () => { if (notReady(note)) { this.said(note, t.id); return; } await this.act(t, 'again', { note: promptOf(note) }, t.id); if (!this.errors.has(t.id)) this.drafts.delete(key); this.sent(note, t.id); };
     const answered = t.asks.filter(a => a.answer != null && a.answer !== '(closed)');
     const canFollow = t.runs.length && !t.open && (t.state === 'done' || t.state === 'failed' || t.state === 'stopped');
     const sug = canFollow && t.sid ? this.suggestable(note, key, 'task', t.id, `${t.runs.length}:${t.runs.at(-1)?.ended || 0}:${t.state}`,
