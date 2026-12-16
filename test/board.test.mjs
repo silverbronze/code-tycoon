@@ -113,6 +113,18 @@ test('create: takes the id the page already shows the task under, never one in u
   for (const t of [a, b, c]) boardAction(t.id, 'delete');
 });
 
+// regression: Delete on a task that had run took its session's place in the history away
+test('delete: only a task that never ran; one with a session is kept', async () => {
+  const fresh = create({ text: '[t-del] never started', pid: P.alpha.pid }).task;
+  assert.deepEqual(boardAction(fresh.id, 'delete'), { ok: true });
+  assert.equal(task(fresh.id), undefined);
+  const t = create({ text: '[t-del] tidy', pid: P.alpha.pid, autoRun: true }).task;
+  await settle(t.id);
+  assert.match(boardAction(t.id, 'delete').error, /sessions are kept/);
+  assert.equal(task(t.id).id, t.id);
+  assert.ok(db.prepare('SELECT 1 FROM board WHERE id=?').get(t.id));
+});
+
 // regression: the same prompt sent again a minute later under a new id (page reloaded, other device) ran twice
 test('create: the same prompt sent twice is one task until it is finished', async () => {
   const text = '[t-twice] does it still pull the messages?';
@@ -133,7 +145,6 @@ test('create: the same prompt sent twice is one task until it is finished', asyn
   const again = send({ pid: P.alpha.pid }); // finished: asked again on purpose
   assert.notEqual(again.id, a.id);
   await settle(again.id);
-  for (const t of [a, other, again]) boardAction(t.id, 'delete');
 });
 
 test('a project is also known by its package name, so naming it needs no model call', async () => {
@@ -267,7 +278,6 @@ test('a task from the Analytics page runs as a task named Analytics, with the nu
   assert.equal((await settle(t.id)).answer, 'beta, 1%.');
   assert.ok(agent.runs('[t-an]')[1].resume, 'the same session');
   assert.ok(fs.existsSync(file), 'the numbers are written again for a follow-up');
-  for (const x of [t, t2]) boardAction(x.id, 'delete');
 });
 
 // ---------------------------------------------------------------- running, merging, shipping

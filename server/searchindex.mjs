@@ -4,15 +4,17 @@
 // (searchworker.mjs), since the first build reads gigabytes of transcripts; search.mjs is the
 // server's side of it. Knows nothing of the main database: what exists comes in through setSources().
 import fs from 'node:fs';
+import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseConversation } from './convparse.mjs';
 import { redact } from './transcript.mjs';
 import { withoutReport } from './boardprompt.mjs';
 import { parseCodexRecord, codexQuickSkip } from './codex.mjs';
-import { parseGeminiRecord, geminiQuickSkip } from './gemini.mjs';
+import { parseGeminiRecord, geminiQuickSkip, geminiLines } from './gemini.mjs';
+import { readable } from './sessioncopy.mjs';
 import { fold, inWord, parseQuery, snippet, findHits, ranges, slips } from './searchtext.mjs';
 
-const VERSION = 1; // raise it when what is indexed changes: the index is then built again
+const VERSION = 2; // raise it when what is indexed changes: the index is then built again
 const CHUNK = 8 * 1024 * 1024, MAX_LINE = 256 * 1024 * 1024, MAX_TEXT = 100e3;
 const DAY = 864e5;
 const WEIGHT = { title: 2.5, user: 1.4, text: 1 };
@@ -35,10 +37,11 @@ export function messagesIn(lines, agent = 'claude') {
     if (l[0] !== '{' || (agent === 'codex' ? codexQuickSkip : geminiQuickSkip)(l)) continue;
     let o; try { o = JSON.parse(l); } catch { continue; }
     const ts = Date.parse(o.timestamp) || null;
-    const said = agent === 'codex' ? (o.payload?.type === 'item_completed' && o.payload.item?.type === 'AgentMessage' ? textOf(o.payload.item.content) : '')
+    const said = agent === 'codex' ? (o.payload?.type === 'item_completed' && o.payload.item?.type === 'AgentMessage' ? textOf(o.payload.item.content)
+      : o.payload?.type === 'agent_message' && !ctx.paged ? String(o.payload.message || '') : '')
       : o.type === 'gemini' ? textOf(o.content) : '';
     if (said.trim()) { out.push({ role: 'text', ts, text: redact(said.trim()), mid: agent === 'gemini' ? o.id : null }); continue; }
-    if (agent === 'codex' ? o.payload?.item?.type !== 'UserMessage' : o.type !== 'user') continue;
+    if (agent === 'codex' ? o.payload?.item?.type !== 'UserMessage' && o.payload?.type !== 'user_message' : o.type !== 'user') continue;
     for (const it of (agent === 'codex' ? parseCodexRecord : parseGeminiRecord)(o, ctx).items)
       if (it.kind === 'prompt' && it.text !== '(no text)') out.push({ role: 'user', ts: it.ts, text: it.text, mid: agent === 'gemini' ? o.id : null });
   }
@@ -136,9 +139,14 @@ export class SearchIndex {
     this.queue = [];
     this.files = 0;
     for (const s of [...this.sources.values()].sort((a, b) => (b.ts || 0) - (a.ts || 0))) for (const f of s.files || []) {
-      let size; try { size = fs.statSync(f.file).size; } catch { continue; }
+      let size, from = f.file;
+      try { size = fs.statSync(from).size; } catch {
+        // deleted by its CLI: what was read stays, else our copy is read (after the index was built anew)
+        if (known.get(f.file)?.size > 0 || !(from = readable(f.file))) continue;
+        size = fs.statSync(from).size;
+      }
       this.files++;
-      if (known.get(f.file)?.size !== size) this.queue.push({ ...f, key: s.key });
+      if (known.get(f.file)?.size !== size) this.queue.push({ ...f, from, key: s.key });
     }
     this.stated = Date.now();
   }
@@ -163,12 +171,26 @@ export class SearchIndex {
     while (this.queue.length && Date.now() < end) this.step();
   }
 
+  // The same session read before from another path: an archived Codex rollout, or the old JSON of a
+  // Gemini session that went on as a log. Its messages go, or each would be found twice.
+  dropOther(id, file, agent) {
+    const base = path.basename(file), old = file.replace(/\.jsonl$/i, '.json');
+    for (const o of this.db.prepare('SELECT id, file FROM files WHERE id != ?').all(id))
+      if (agent === 'codex' ? path.basename(o.file) === base : o.file === old && old !== file) this.tx(() => { this.drop(this.st.ofFile.all(o.id)); this.db.prepare('DELETE FROM files WHERE id=?').run(o.id); });
+  }
+
   // true: the file has more to read
-  readPiece({ file, agent, key }) {
+  readPiece({ file, from = file, agent, key }) {
     const f = this.st.file.get(file), conv = this.st.conv.get(key).id;
-    let fd; try { fd = fs.openSync(file, 'r'); } catch { return false; }
+    let fd; try { fd = fs.openSync(from, 'r'); } catch { return false; }
     try {
       const size = fs.fstatSync(fd).size;
+      if (!f.offset && agent !== 'claude') this.dropOther(f.id, file, agent);
+      if (agent === 'gemini' && /\.json$/i.test(file)) { // one object, not a log
+        const msgs = messagesIn(geminiLines(fs.readFileSync(fd, 'utf8')), agent);
+        this.tx(() => { this.drop(this.st.ofFile.all(f.id)); for (const m of msgs) this.put(conv, f.id, m); this.st.at.run(size, size, f.id); });
+        return false;
+      }
       let offset = f.offset;
       const anew = size < offset; // written anew (shorter than what was read)
       if (anew) offset = 0;

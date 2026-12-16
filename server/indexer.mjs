@@ -3,10 +3,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, tx, kvGet, kvSet } from './db.mjs';
-import { TRANSCRIPT_DIRS, SUMMARIZER_CWD, slugFor, norm, key, projectId, baseName, isTempPath } from './paths.mjs';
+import { TRANSCRIPT_DIRS, SUMMARIZER_CWD, agentFiles, claudeIds, slugFor, norm, key, projectId, baseName, isTempPath } from './paths.mjs';
 import { quickSkip, parseRecord, redact, toolResults, resultText, clipResult, checkKind } from './transcript.mjs';
-import { isCodexFile, codexFiles, codexCwd, codexSlug, codexSessionId, codexQuickSkip, parseCodexRecord } from './codex.mjs';
-import { isGeminiFile, geminiFiles, geminiCwd, geminiSlug, geminiIds, geminiQuickSkip, parseGeminiRecord } from './gemini.mjs';
+import { isCodexFile, codexFiles, codexCwd, codexSlug, codexSessionId, codexQuickSkip, codexLegacy, parseCodexRecord } from './codex.mjs';
+import { isGeminiFile, geminiFiles, geminiCwd, geminiSlug, geminiIds, geminiQuickSkip, setGeminiRoots, isOldGemini, geminiLines, parseGeminiRecord } from './gemini.mjs';
 import { costOf } from './prices.mjs';
 import { projectKinds } from './projectkind.mjs';
 
@@ -53,10 +53,7 @@ export function discover() {
     const files = [];
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       if (e.isFile() && e.name.endsWith('.jsonl')) files.push(path.join(dir, e.name));
-      else if (e.isDirectory()) {
-        const sub = path.join(dir, e.name, 'subagents');
-        try { for (const s of fs.readdirSync(sub)) if (s.endsWith('.jsonl')) files.push(path.join(sub, s)); } catch {}
-      }
+      else if (e.isDirectory()) files.push(...agentFiles(path.join(dir, e.name, 'subagents')));
     }
     if (!files.length) continue;
     let pid = known.get(d.name), root = null;
@@ -70,6 +67,7 @@ export function discover() {
   }
   // Codex keeps its sessions by date, not by project: each rollout names its cwd.
   // Gemini keeps them per project folder, named in tmp/<project>/.project_root.
+  setGeminiRoots([...db.prepare('SELECT root FROM projects').all().map(r => r.root), ...[...out.values()].map(p => p.root)]);
   const foreign = [...codexFiles().map(f => [f, codexCwd(f), codexSlug]), ...geminiFiles().map(f => [f, geminiCwd(f), geminiSlug])];
   for (const [f, cwd, slugOf] of foreign) {
     if (!cwd) continue;
@@ -144,9 +142,7 @@ export async function backfillCoach(pid, discovered) {
   const p = (discovered || discover()).get(pid);
   for (const f of p?.files || []) {
     if (isForeignFile(f.file)) continue;
-    const isSub = path.basename(path.dirname(f.file)) === 'subagents';
-    const sid = isSub ? path.basename(path.dirname(path.dirname(f.file))) : path.basename(f.file, '.jsonl');
-    const agentId = isSub ? path.basename(f.file, '.jsonl').replace(/^agent-/, '') : null;
+    const { sid, agentId } = claudeIds(f.file), isSub = !!agentId;
     let text; try { text = fs.readFileSync(f.file, 'utf8'); } catch { continue; }
     tx(() => {
       for (const line of text.split('\n')) {
@@ -189,8 +185,7 @@ export function backfillUsage(pid, discovered) {
   const p = (discovered || discover()).get(pid);
   for (const f of p?.files || []) {
     if (isForeignFile(f.file)) continue; // indexed with usage from the start
-    const isSub = path.basename(path.dirname(f.file)) === 'subagents';
-    const sid = isSub ? path.basename(path.dirname(path.dirname(f.file))) : path.basename(f.file, '.jsonl');
+    const { sid } = claudeIds(f.file);
     let text; try { text = fs.readFileSync(f.file, 'utf8'); } catch { continue; }
     tx(() => {
       for (const line of text.split('\n')) {
@@ -252,9 +247,7 @@ const COUNT_COL ={ read: 0, search: 0, write: 1, cmd: 2, touch: -1, remote: 3, s
 export function indexFile(pid, f, slug) {
   if (isCodexFile(f)) return indexForeignFile(pid, f, slug, 'codex');
   if (isGeminiFile(f)) return indexForeignFile(pid, f, slug, 'gemini');
-  const isSub = path.basename(path.dirname(f)) === 'subagents';
-  const sessionId = isSub ? path.basename(path.dirname(path.dirname(f))) : path.basename(f, '.jsonl');
-  const agentId = isSub ? path.basename(f, '.jsonl').replace(/^agent-/, '') : null;
+  const { sid: sessionId, agentId } = claudeIds(f), isSub = !!agentId;
   const row = st.getT.get(f);
   let offset = row?.offset || 0;
   let size;
@@ -306,8 +299,9 @@ export function indexFile(pid, f, slug) {
               if (isSub) continue;
               if (cur && cur.prompt === it.text && it.ts - cur.ts < 30 * 60e3) continue; // queued + delivered copy
               const id = sessionId + ':' + (it.uuid || it.ts);
-              st.insTask.run(id, sessionId, pid, it.ts, it.ts, it.text.slice(0, 4000));
+              const isNew = st.insTask.run(id, sessionId, pid, it.ts, it.ts, it.text.slice(0, 4000)).changes;
               cur = { id, prompt: it.text, ts: it.ts };
+              if (!isNew) continue; // a file read again from its start, or an old Gemini session gone on as a log
               prompts++; lastPrompt = it.text.slice(0, 300);
               fresh.push({ ...it, sessionId, taskId: id });
               continue;
@@ -345,23 +339,33 @@ export function indexFile(pid, f, slug) {
 // record of the call itself, not on a tool_result line. Codex has one session per file and no
 // subagents; a Gemini subagent has its own file under its parent's id.
 const SOURCES = {
-  codex: f => ({ sid: codexSessionId(f), agentId: null, cwd: codexCwd(f), skip: codexQuickSkip, parse: parseCodexRecord }),
+  codex: f => ({ sid: codexSessionId(f), agentId: null, cwd: codexCwd(f), skip: codexQuickSkip, parse: parseCodexRecord, legacy: codexLegacy(f) }),
   gemini: f => ({ ...geminiIds(f), cwd: geminiCwd(f), skip: geminiQuickSkip, parse: parseGeminiRecord }),
 };
+// `codex archive` and `unarchive` move a rollout: its row follows, or everything in it would count twice
+function movedHere(f, sid) {
+  for (const r of db.prepare("SELECT * FROM transcripts WHERE session_id=? AND slug LIKE 'codex:%'").all(sid)) {
+    if (path.basename(r.file) !== path.basename(f) || fs.existsSync(r.file)) continue;
+    db.prepare('UPDATE transcripts SET file=? WHERE file=?').run(f, r.file);
+    return { ...r, file: f };
+  }
+  return null;
+}
 export const isForeignFile = f => isCodexFile(f) || isGeminiFile(f);
 function indexForeignFile(pid, f, slug, kind) {
   const src = SOURCES[kind](f);
   const sessionId = src.sid, agentId = src.agentId, isSub = !!agentId;
-  const row = st.getT.get(f);
+  const row = st.getT.get(f) || (kind === 'codex' && movedHere(f, sessionId)) || null;
   let offset = row?.offset || 0;
   let size;
   try { size = fs.statSync(f).size; } catch { return []; }
-  if (size < offset) offset = 0;
+  const whole = kind === 'gemini' && isOldGemini(f); // one JSON object, not a log: read again when it changed
+  if (size < offset || (whole && size !== offset)) offset = 0;
   if (size === offset && row) return [];
 
   const fresh = [];
   const prev = st.sess.get(sessionId);
-  const ctx = { sid: sessionId, agentId, cwd: prev?.cwd || src.cwd, model: prev?.model || null,
+  const ctx = { sid: sessionId, agentId, cwd: prev?.cwd || src.cwd, model: prev?.model || null, legacy: !!src.legacy,
     seen: new Set(), done: new Set(), known: tuid => !!st.hasTuid.get(tuid) };
   let cur = st.lastTask.get(sessionId) || null;
   st.insSess.run(sessionId, pid, null, null);
@@ -369,19 +373,27 @@ function indexForeignFile(pid, f, slug, kind) {
   try {
     let pos = offset, carry = Buffer.alloc(0);
     while (pos < size) {
-      const len = Math.min(CHUNK, size - pos);
-      const buf = Buffer.alloc(len);
-      fs.readSync(fd, buf, 0, len, pos);
-      pos += len;
-      const all = carry.length ? Buffer.concat([carry, buf]) : buf;
-      const lastNl = all.lastIndexOf(10);
-      if (lastNl < 0) { carry = all; continue; }
-      carry = all.subarray(lastNl + 1);
-      const consumedTo = pos - carry.length;
+      let lines, consumedTo;
+      if (whole) {
+        lines = geminiLines(fs.readFileSync(fd, 'utf8'));
+        if (!lines.length) return []; // caught half written
+        pos = consumedTo = size;
+      } else {
+        const len = Math.min(CHUNK, size - pos);
+        const buf = Buffer.alloc(len);
+        fs.readSync(fd, buf, 0, len, pos);
+        pos += len;
+        const all = carry.length ? Buffer.concat([carry, buf]) : buf;
+        const lastNl = all.lastIndexOf(10);
+        if (lastNl < 0) { carry = all; continue; }
+        carry = all.subarray(lastNl + 1);
+        consumedTo = pos - carry.length;
+        lines = all.toString('utf8', 0, lastNl).split('\n');
+      }
       const meta = {}, taskDelta = new Map();
       let firstTs = null, lastTs = null, prompts = 0, lastKind = null, lastPrompt = null;
       tx(() => {
-        for (const line of all.toString('utf8', 0, lastNl).split('\n')) {
+        for (const line of lines) {
           if (line.length < 2 || src.skip(line)) continue;
           let o; try { o = JSON.parse(line); } catch { continue; }
           const r = src.parse(o, ctx);
@@ -394,8 +406,9 @@ function indexForeignFile(pid, f, slug, kind) {
             if (it.kind === 'prompt') {
               if (isSub) continue;
               const id = sessionId + ':' + (it.uuid || it.ts);
-              st.insTask.run(id, sessionId, pid, it.ts, it.ts, it.text.slice(0, 4000));
+              const isNew = st.insTask.run(id, sessionId, pid, it.ts, it.ts, it.text.slice(0, 4000)).changes;
               cur = { id, prompt: it.text, ts: it.ts };
+              if (!isNew) continue; // a file read again from its start, or an old Gemini session gone on as a log
               prompts++; lastPrompt = it.text.slice(0, 300);
               fresh.push({ ...it, sessionId, taskId: id });
               continue;

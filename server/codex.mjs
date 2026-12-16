@@ -9,15 +9,19 @@ import { fileURLToPath } from 'node:url';
 import { HOME, norm, key, slugFor } from './paths.mjs';
 import { cleanPrompt, toolItems } from './transcript.mjs';
 
-export const CODEX_DIR = path.join(process.env.CODEX_HOME || path.join(HOME, '.codex'), 'sessions');
-const codexKey = key(CODEX_DIR) + '/';
+const CODEX_HOME = process.env.CODEX_HOME || path.join(HOME, '.codex');
+export const CODEX_DIR = path.join(CODEX_HOME, 'sessions');
+// `codex archive` moves a rollout here, under the same name and without the date folders
+export const CODEX_ARCHIVE = path.join(CODEX_HOME, 'archived_sessions');
+export const CODEX_DIRS = [CODEX_DIR, CODEX_ARCHIVE];
+const codexKeys = CODEX_DIRS.map(d => key(d) + '/');
 
-export const isCodexFile = f => !!key(f)?.startsWith(codexKey);
+export const isCodexFile = f => { const k = key(f); return !!k && codexKeys.some(c => k.startsWith(c)); };
 // transcripts.slug for a Codex project: one per cwd, never equal to a ~/.claude/projects folder name
 export const codexSlug = cwd => 'codex:' + slugFor(cwd);
 export const codexSessionId = f => /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i.exec(f)?.[1] || path.basename(f, '.jsonl');
 
-// Every rollout file, oldest day first.
+// Every rollout file, oldest day first, then the archived ones.
 export function codexFiles() {
   const out = [];
   const walk = (dir, depth) => {
@@ -27,7 +31,7 @@ export function codexFiles() {
       else if (e.isFile() && e.name.startsWith('rollout-') && e.name.endsWith('.jsonl')) out.push(path.join(dir, e.name));
     }
   };
-  walk(CODEX_DIR, 0);
+  for (const d of CODEX_DIRS) walk(d, 0);
   return out;
 }
 
@@ -59,7 +63,7 @@ function toPath(p, cwd) {
 }
 
 // ["powershell.exe", "-Command", "x"] / ["bash", "-lc", "x"] -> "x"
-function commandText(c) {
+export function commandText(c) {
   if (typeof c === 'string') return c;
   if (!Array.isArray(c)) return '';
   if (c.length >= 3 && /^(-c|-lc|-Command|\/c)$/i.test(c[1])) return c.slice(2).join(' ');
@@ -92,10 +96,92 @@ function patchItems(id, changes, cwd) {
   return items;
 }
 
+// What was typed: the VS Code extension puts open files and the selection in front of it
+export function codexPrompt(content) {
+  const text = cleanPrompt(typeof content === 'string' ? content : (content || []).filter(c => /^text$/i.test(c?.type)).map(c => ({ type: 'text', text: c.text })));
+  const i = text.startsWith('# Context from my IDE') ? text.indexOf('## My request for Codex:') : -1;
+  return i < 0 ? text : text.slice(i + 24).trim();
+}
+
+// Sessions from before `item_completed` (history_mode "legacy", or no such field): words are
+// event_msg user_message / agent_message, tools are response_item calls with their outcome in a
+// record of its own. Newer rollouts hold response_item too, as a second copy, so the file says
+// which kind it is. Read from its head; a young file may not show it yet, so only "new" is kept.
+const pagedFiles = new Set();
+export function codexLegacy(f) {
+  if (pagedFiles.has(f)) return false;
+  let fd, head = '';
+  try {
+    fd = fs.openSync(f, 'r');
+    const buf = Buffer.alloc(1024 * 1024);
+    head = buf.toString('utf8', 0, fs.readSync(fd, buf, 0, buf.length, 0));
+  } catch {} finally { if (fd !== undefined) fs.closeSync(fd); }
+  if (!/"history_mode":"paginated"/.test(head) && !/"type":"item_completed".{0,400}"type":"UserMessage"/.test(head)) return true;
+  pagedFiles.add(f);
+  return false;
+}
+
+// "*** Begin Patch" text -> its files, in the shape of a FileChange
+export function patchFiles(text) {
+  const out = [];
+  let f = null;
+  for (const l of String(text || '').split(/\r?\n/)) {
+    const m = /^\*\*\* (Add|Update|Delete) File: (.+)$/.exec(l);
+    if (m) { out.push(f = { type: m[1].toLowerCase(), path: m[2].trim(), body: [] }); continue; }
+    if (!f) continue;
+    const mv = /^\*\*\* Move to: (.+)$/.exec(l);
+    if (mv) { f.move_path = mv[1].trim(); continue; }
+    if (/^\*\*\* End/.test(l)) continue;
+    f.body.push(l);
+  }
+  return out.map(({ body, ...x }) => x.type === 'add' ? { ...x, content: body.map(l => l.replace(/^\+/, '')).join('\n') } : { ...x, unified_diff: body.join('\n') });
+}
+
+// An old tool call -> { id, kind: 'shell' | 'patch' | 'mcp' | 'other' | 'none', … }, or null
+export function legacyCall(p) {
+  if (p.type === 'local_shell_call') return { id: p.call_id || p.id, kind: 'shell', command: commandText(p.action?.command), cwd: p.action?.working_directory };
+  if (p.type !== 'function_call' && p.type !== 'custom_tool_call') return null;
+  const id = p.call_id || p.id, name = p.name || 'tool';
+  let a = p.type === 'custom_tool_call' ? p.input : p.arguments;
+  if (typeof a === 'string' && p.type === 'function_call') try { a = JSON.parse(a); } catch {}
+  if (name === 'apply_patch') return { id, kind: 'patch', files: patchFiles(typeof a === 'string' ? a : a?.input || a?.patch) };
+  if (['shell', 'shell_command', 'exec_command', 'container.exec', 'local_shell'].includes(name)) {
+    const c = a?.command ?? a?.cmd ?? a;
+    // the patch tool is also run as a command: ["apply_patch", "*** Begin Patch…"]
+    const patch = /\*\*\* Begin Patch[\s\S]*/.exec(Array.isArray(c) ? c.at(-1) : String(c ?? ''))?.[0];
+    if (patch && (Array.isArray(c) ? c.join(' ') : String(c)).includes('apply_patch')) return { id, kind: 'patch', files: patchFiles(patch) };
+    return { id, kind: 'shell', command: typeof c === 'object' && !Array.isArray(c) ? '' : commandText(c), cwd: a?.workdir };
+  }
+  if (name === 'update_plan' || name === 'write_stdin') return { id, kind: 'none' };
+  const mcp = /^(?:mcp__)?(.+?)__(.+)$/.exec(name);
+  return mcp ? { id, kind: 'mcp', server: mcp[1], tool: mcp[2], args: a } : { id, kind: 'other', name, args: a };
+}
+// …and what came back: { id, text, err }
+export function legacyOutcome(p) {
+  if (p.type !== 'function_call_output' && p.type !== 'custom_tool_call_output') return null;
+  let o = p.output, code = null;
+  if (typeof o === 'string' && o[0] === '{') try { const j = JSON.parse(o); if (typeof j.output === 'string') { code = j.metadata?.exit_code ?? null; o = j.output; } } catch {}
+  const text = typeof o === 'string' ? o : Array.isArray(o) ? o.map(x => x?.text || '').filter(Boolean).join('\n') : typeof o?.content === 'string' ? o.content : '';
+  code ??= /^(?:Exit code:|Process exited with code) (-?\d+)/m.exec(text.slice(0, 400))?.[1] ?? null;
+  return { id: p.call_id, text: text.replace(/^(?:(?:Chunk ID|Exit code|Wall time|Process exited with code|Total output lines|Original token count)\b[^\n]*\n)+(?:Output:\n)?/, ''), err: code != null ? Number(code) !== 0 : o?.success === false };
+}
+
+// The same items parseCodexRecord makes of item_completed, from an old call
+function legacyItems(p, ctx) {
+  const c = legacyCall(p), at = { tuid: c.id };
+  switch (c.kind) {
+    case 'shell': return commandItems(c.id, c.command, toPath(c.cwd, ctx.cwd) || ctx.cwd);
+    case 'patch': return patchItems(c.id, Object.fromEntries(c.files.map(f => [f.path, f])), ctx.cwd);
+    case 'mcp': return [{ tool: 'mcp', ...at, kind: 'remote', target: c.server, detail: brief(c.tool) }];
+    case 'other': return [{ tool: c.name, ...at, kind: 'other', detail: brief(c.name) }];
+  }
+  return [];
+}
+
 const brief = (s, n = 160) => s ? String(s).replace(/\s+/g, ' ').slice(0, n) : null;
 
 // One rollout record -> { meta, items, results }. ctx carries cwd and model
-// between records (model comes from turn_context, usage arrives later).
+// between records (model comes from turn_context, usage arrives later), and legacy: an old file.
 // results are tool outcomes; Codex logs them on the same record as the call.
 export function parseCodexRecord(o, ctx) {
   const t = o.timestamp ? Date.parse(o.timestamp) : null;
@@ -126,9 +212,31 @@ export function parseCodexRecord(o, ctx) {
       switch (p.type) {
         case 'task_started': meta.stop = 'running'; meta.kind = 'user'; break;
         case 'task_complete': case 'turn_aborted': meta.stop = 'end_turn'; meta.kind = 'assistant'; break;
-        case 'item_completed': itemCompleted(p.item || {}, ctx, t, meta, items, results); break;
+        case 'item_completed': if (p.item?.type === 'UserMessage') ctx.paged = true; itemCompleted(p.item || {}, ctx, t, meta, items, results); break;
+        case 'user_message':
+          if (ctx.paged) break;
+          items.push({ kind: 'prompt', ts: t, text: codexPrompt(p.message) || '(no text)', uuid: p.id || null });
+          meta.kind = 'user';
+          break;
+        case 'agent_message': if (!ctx.paged) meta.kind = 'assistant'; break;
+        case 'token_count': {
+          // written again unchanged with each rate limit update: the running total names the call
+          const u = ctx.legacy && p.info?.last_token_usage;
+          if (!u) break;
+          const cached = u.cached_input_tokens || 0;
+          meta.usage = { id: ctx.sid + ':' + (p.info.total_token_usage?.total_tokens ?? t), model: ctx.model || null,
+            u: { input_tokens: Math.max(0, (u.input_tokens || 0) - cached), output_tokens: u.output_tokens || 0, cache_read_input_tokens: cached, cache_creation_input_tokens: 0 } };
+          break;
+        }
       }
       break;
+    case 'response_item': {
+      if (!ctx.legacy) break;
+      if (legacyCall(p)) { items.push(...legacyItems(p, ctx)); break; }
+      const r = legacyOutcome(p);
+      if (r) results.push({ tuid: r.id, err: r.err, text: r.text });
+      break;
+    }
   }
   for (const it of items) it.ts ??= t;
   return { meta, items, results };
@@ -138,7 +246,7 @@ function itemCompleted(it, ctx, t, meta, items, results) {
   const id = it.id;
   switch (it.type) {
     case 'UserMessage': {
-      const text = cleanPrompt((it.content || []).filter(c => c?.type === 'text').map(c => ({ type: 'text', text: c.text })));
+      const text = codexPrompt(it.content);
       items.push({ kind: 'prompt', ts: t, text: text || '(no text)', uuid: id });
       meta.kind = 'user';
       break;

@@ -241,7 +241,7 @@ export class ChatView {
     morph(this.list,
       more > 0 ? h('button', { class: 'chip ch-more', 'data-key': 'more', onclick: () => { this.limit += 1000; const keep = this.scroller.scrollHeight - this.scroller.scrollTop; this.load(true).then(() => { this.scroller.scrollTop = this.scroller.scrollHeight - keep; }); } },
         `Show ${Math.min(more, 1000)} earlier messages (${more} not shown)`) : null,
-      s.source === 'index' ? h('div', { class: 'ch-note', 'data-key': 'src' }, 'This session’s transcript is not in Claude Code’s format: only your prompts and its tool calls are shown.') : null,
+      s.source === 'index' ? h('div', { class: 'ch-note', 'data-key': 'src' }, 'This session’s file is gone, deleted before Code Tycoon could keep a copy: only your prompts and its tool calls are left.') : null,
       !d.messages.length ? h('div', { class: 'ch-empty' }, 'Nothing in this session yet.') : null,
       ...this.conv.nodes(d.messages, { from: more, live: d.state === 'working' || d.state === 'needs-you', pid: this.pid }),
       d.state === 'working' || this.sentAt ? h('div', { class: 'ch-working', 'data-key': 'working' }, thinking(this.sid, 'Claude is working on it')) : null);

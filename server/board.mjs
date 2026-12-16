@@ -40,6 +40,7 @@ import { db } from './db.mjs';
 import { redact } from './transcript.mjs';
 import { digest, analyticsNote } from './askanalytics.mjs';
 import { SUMMARIZER_CWD, OWN_DIR_RE, findTranscript, DATA_DIR } from './paths.mjs';
+import { readable } from './sessioncopy.mjs';
 import { listProjects } from './indexer.mjs';
 import { runAgent, provider, codexBlocked, modelGroups, isPickable, providerOf, effectiveModel, modelFor, effortFor, refreshCatalogs } from './llm.mjs';
 import { isEffort } from './models.mjs';
@@ -505,7 +506,7 @@ export function taskOutput(id) {
   if (!t.sid) return { error: 'no session yet' };
   let file = db.prepare('SELECT file FROM transcripts WHERE session_id=? AND agent_id IS NULL LIMIT 1').get(t.sid)?.file;
   // untracked project: its transcript is not indexed, but it sits in a Claude config folder's projects
-  if (!file || !fs.existsSync(file)) file = findTranscript(t.sid);
+  file = readable(file) || findTranscript(t.sid);
   const base = { sid: t.sid, pid: t.pid, project: t.project, tldr: t.tldr || tldrOf(null, t.summary), summary: t.summary, answer: t.answer || null };
   if (!file || !fs.existsSync(file)) return { ...base, text: null };
   // the last assistant message with text (its blocks come one per line, sharing message.id)
@@ -1563,7 +1564,7 @@ export function join(id) {
   if (!t?.group) return { error: 'not part of a split' };
   if (t.group.fan) return { error: 'this task runs in several projects; delete the ones you don\'t want instead' };
   const all = [...tasks.values()].filter(x => x.group?.id === t.group.id);
-  if (all.some(x => x.runs.length || x.state === 'running')) return { error: 'some of these tasks already ran; delete the ones you don\'t want instead' };
+  if (all.some(x => x.runs.length || x.state === 'running')) return { error: 'some of these tasks already ran, so they stay separate' };
   const first = all.find(x => x.group.i === 0) || t;
   for (const x of all) if (x !== first) remove(x.id);
   Object.assign(first, { text: first.group.source, group: null, after: null, noSplit: true, pid: null, project: null, root: null, route: null });
@@ -1571,9 +1572,12 @@ export function join(id) {
   return { task: view(first) };
 }
 
+// Only a task that never ran can go: once it has a session it is history, which the app keeps
+// (the user, 2026-12-16). The page's rule is canDelete() in taskstate.ts.
 export function remove(id) {
   const t = get(id);
   if (!t) return { error: 'unknown task' };
+  if (t.runs.length || t.sid) return { error: 'this task has a session, and sessions are kept' };
   if (t.state === 'running' || merging.has(id) || SHIP_BUSY.has(t.ship?.state)) return { error: 'stop it first' };
   // its worktree folder goes; an unmerged branch stays, so the work can still be found
   if (t.wt && fs.existsSync(t.wt.dir)) { try { commitAll(t.wt, `${taskTitle(t)} (task deleted from the board)`); } catch {} dropWorktree(t.wt); }
