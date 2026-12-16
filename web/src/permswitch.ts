@@ -32,7 +32,7 @@ function openMenu(by: HTMLElement, cur: PermMode, scope: string, pick: (m: PermM
     const i = items.indexOf(document.activeElement as HTMLButtonElement);
     if (e.key === 'Escape') { e.stopPropagation(); close(); by.focus(); }
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus(); }
-  } }, ...items, h('p', {}, scope ? scope[0].toUpperCase() + scope.slice(1) + '.' : ''));
+  } }, ...items, scope ? h('p', {}, scope[0].toUpperCase() + scope.slice(1) + '.') : null);
   const card = cardOf(by);
   const mine = (sw: Element | null) => !!sw && (sw === by || (!by.isConnected && cardOf(sw) === card));
   // a press on the menu's own button is left to its click: closing here made that click open it again
