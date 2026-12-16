@@ -14,7 +14,8 @@ import { permSwitch, permHint, permDefault, rememberPerm, type PermMode } from '
 import { modelPick, taskModelPick } from './modelpick';
 import { effortLabel, usualModel, type ModelData } from './modelchoice';
 import { chatHash, sessionOf, foldReply, phoneReply, showsAsWorking } from './phonelist';
-import { barOf, nextOf, termOf, isOf, ofTask, STATE, canMerge, chipOf, dotOf, queuedLine, canDelete, shipBusy, shipNowTip, stuck, unmerged, waits } from './taskstate';
+import { barOf, nextOf, termOf, isOf, ofTask, STATE, canMerge, chipOf, dotOf, queuedLine, canDelete, shipBusy, shipNowTip, stuck, unmerged, waits, stopAsk, hasDetails } from './taskstate';
+import { askStop, recheckStop, stopButton } from './stopask';
 import { withoutSessions } from './sessiontasks';
 import { pickAuto, type SugCand } from './autosug';
 import { enterSends, sendTip, SEND_KEY } from './enter';
@@ -306,8 +307,10 @@ export class BoardPanel {
     showEl(this.convEl, !!t); showEl(this.barEl, !!t);
     // nothing stands above the conversation, whatever the state: where it stands is its last line,
     // the buttons and the details are at the foot
-    showEl(this.listEl, !!t && !t.pending && this.showFacts); this.barInfo.setAttribute('aria-expanded', String(this.showFacts));
-    showEl(this.barInfo, !!t && !t.pending);
+    const facts = !!t && hasDetails(t);
+    if (!facts) this.showFacts = false; // it does not open by itself once the work ends
+    showEl(this.listEl, facts && this.showFacts); this.barInfo.setAttribute('aria-expanded', String(this.showFacts));
+    showEl(this.barInfo, facts);
     if (!t) { morph(this.lowEl); return; }
     const conv = this.conv(t);
     // a task without a project (Analytics, All projects) has no indexed conversation: its work
@@ -507,6 +510,7 @@ export class BoardPanel {
       if (promptOf(this.text) === this.unsent.text) { this.text.value = ''; this.fitText(); }
       this.unsent = null; this.addErr.textContent = '';
     }
+    recheckStop(id => { const t = all.find(x => x.id === id); return t ? stopAsk(t)?.title ?? null : undefined; });
     if (heldBy(this.el, () => this.render())) return; // a click in progress
     // On a touch screen nothing moves while a box has focus: a redraw there replaced the card
     // being typed in (its "2m ago" ticked), the keyboard closed and reopened and the page
@@ -1150,7 +1154,9 @@ export class BoardPanel {
     return [
       btn('Run all', ready, () => 'run', 'chip go'),
       btn('Continue', stuck, t => t.runs.length ? 'again' : 'run', 'chip go', 'Resume the ones that failed or were stopped'),
-      btn('Stop all', running, () => 'stop'),
+      running.length ? h('button', { class: 'chip', disabled: busy, 'aria-haspopup': 'dialog', onclick: (e: Event) => { e.stopPropagation();
+        askStop(e.currentTarget as HTMLElement, key, { title: `Stop ${running.length === 1 ? 'this task' : `all ${running.length} tasks`}?`, text: 'Each stops where it is. You can continue them later.' }, () => this.actAll(key, running, () => 'stop')); } },
+        running.length === ts.length ? 'Stop all' : `Stop all (${running.length})`) : null,
       btn('Merge', merge, () => 'merge', 'chip go', 'Merge every branch that waits'),
     ];
   }
@@ -1227,13 +1233,14 @@ export class BoardPanel {
   // what can be done with it in its state. page: at the foot of its own page, where the message
   // box goes on with a stopped one
   private actsOf(t: BoardTask, busy: boolean, page = false) {
+    const ask = stopAsk(t);
     const btn = (label: string, action: Parameters<typeof api.taskAction>[1], cls = 'chip', title?: string) =>
       h('button', { class: cls, disabled: busy, title, onclick: (e: Event) => { e.stopPropagation(); this.act(t, action); } }, label);
     return [
       t.state === 'ready' ? btn('Run', 'run', 'chip go') : null,
       (t.state === 'failed' || t.state === 'stopped') && !(page && t.runs.length) ? btn(t.runs.length ? 'Continue' : 'Run', t.runs.length ? 'again' : 'run', 'chip go', 'Resume the session where it stopped') : null,
       shipNowTip(t) && t.state === 'done' ? btn('Ship now', 'ship', 'chip go', shipNowTip(t)!) : null,
-      t.state === 'running' || shipBusy(t) ? btn('Stop', 'stop', 'chip', shipBusy(t) ? 'Stop shipping' : undefined) : null,
+      ask ? stopButton(t.state === 'running' ? 'Stop' : 'Stop shipping', busy, b => askStop(b, t.id, ask, () => this.act(t, 'stop'))) : null,
       canShip(t) ? btn('Ship again', 'ship', 'chip go', 'Run the ship recipe again (after fixing something outside the code)') : null,
       t.state === 'queued' && t.wait ? h('button', { class: 'chip', disabled: busy, title: 'Start now without waiting for the task it depends on',
         onclick: (e: Event) => { e.stopPropagation(); this.act(t, 'run', { force: true }); } }, 'Start anyway') : null,
@@ -1322,7 +1329,7 @@ export class BoardPanel {
   }
 
   // an open task: its conversation as VS Code shows it, what you can do with it, and everything
-  // the board knows about it (project, branch, shipping, runs) folded under Details
+  // the board knows about it (project, branch, shipping, runs) folded under Details once it has stopped working
   private detail(t: BoardTask, busy: boolean) {
     const key = t.id + ':note', next = nextOf(t);
     const note = h('textarea', { class: 'bd-ans', rows: 1, 'data-k': key, 'aria-label': t.state === 'done' ? 'Follow-up' : 'Note before it continues', placeholder: next.hint,
@@ -1349,7 +1356,7 @@ export class BoardPanel {
       t.pending || t.state === 'running' || t.state === 'done' && !canDelete(t) ? null : h('div', { class: 'bd-opts' },
         t.state !== 'done' ? h('button', { class: 'chip', disabled: busy, title: 'Mark as done and drop its open questions', onclick: () => this.act(t, 'close') }, 'Mark done') : null,
         canDelete(t) ? h('button', { class: 'chip ghost', disabled: busy, onclick: () => this.act(t, 'delete') }, 'Delete') : null),
-      this.fold(t.id, 'Details', ...this.facts(t, busy, answered)));
+      hasDetails(t) ? this.fold(t.id, 'Details', ...this.facts(t, busy, answered)) : null);
   }
   private stepRows(t: BoardTask) {
     return t.steps.map(s => h('div', { class: 'bd-step ' + s.state },

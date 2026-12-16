@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-const { titleOf, chipOf, ofTask, isOf, termOf, dotOf, shipNowTip, queuedLine, canDelete } = await import('../web/src/taskstate.ts');
+const { titleOf, chipOf, ofTask, isOf, termOf, dotOf, shipNowTip, queuedLine, canDelete, stopAsk, hasDetails } = await import('../web/src/taskstate.ts');
 const { pendingTask, withPending, onSent, tellSent, outbox, takeLost } = await import('../web/src/sending.ts');
 const { sideList, homeless } = await import('../web/src/sidelist.ts');
 const { taskHash, taskRoute, projectRoute } = await import('../web/src/routes.ts');
@@ -21,6 +21,21 @@ test('only a task that never ran can be deleted', () => {
   assert.equal(canDelete(t('a', 1, { ran: true })), false, 'the light list');
   assert.equal(canDelete(t('a', 1, { sid: 'x' })), false);
   assert.equal(canDelete(t('a', 1, { state: 'running' })), false);
+});
+
+test('Stop asks first, about the run or about the shipping, and only while there is something to stop', () => {
+  assert.equal(stopAsk(t('a', 1, { state: 'running' })).title, 'Stop this task?');
+  assert.equal(stopAsk(t('a', 1, { state: 'done', ship: { state: 'checking' } })).title, 'Stop shipping?');
+  for (const o of [{ state: 'done' }, { state: 'done', ship: { state: 'live' } }, { state: 'queued' }, { state: 'stopped' }]) assert.equal(stopAsk(t('a', 1, o)), null);
+  // no way to stop a task past the question
+  const src = readFileSync(new URL('../web/src/board.ts', import.meta.url), 'utf8');
+  for (const l of src.split('\n').filter(l => /act(All)?\([^)]*'stop'|=> 'stop'/.test(l))) assert.match(l, /askStop\(/, l.trim());
+});
+
+test('a working task has no Details; it has them again once it stops', () => {
+  assert.equal(hasDetails(t('a', 1, { state: 'running' })), false);
+  assert.equal(hasDetails(t('a', 1, { state: 'ready', pending: true })), false);
+  for (const state of ['done', 'failed', 'stopped', 'needs-you', 'queued']) assert.equal(hasDetails(t('a', 1, { state })), true, state);
 });
 
 test('what needs the user stands apart from what works and what has finished, tasks and sessions alike', () => {

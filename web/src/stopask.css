@@ -1,0 +1,16 @@
+/* A task's Stop button and its question (stopask.ts) */
+.stop-btn { flex: none; display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 1.5px solid var(--text); border-radius: 50%; background: none; cursor: pointer; }
+.stop-btn > i { width: 11px; height: 11px; border-radius: 2px; background: var(--text); }
+.stop-btn:hover:not(:disabled) { border-color: var(--red); }
+.stop-btn:hover:not(:disabled) > i { background: var(--red); }
+.stop-btn:disabled { opacity: 0.4; cursor: default; }
+.stop-ask { position: fixed; z-index: 200; box-sizing: border-box; padding: 14px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel-solid); color: var(--text); box-shadow: 0 12px 34px rgba(0, 0, 0, 0.18); font: 14px/1.4 var(--ui); }
+.stop-ask p { margin: 4px 0 12px; font-size: 13px; color: var(--muted); }
+.stop-acts { display: flex; justify-content: flex-end; gap: 8px; }
+.stop-ask .stop-yes { color: #fff; background: var(--red); border-color: var(--red); font-weight: 600; }
+.stop-ask .stop-yes:hover { color: #fff; background: var(--red); filter: brightness(0.92); }
+@media (pointer: coarse), (max-width: 600px) {
+  .stop-btn { width: 44px; height: 44px; }
+  .stop-btn > i { width: 14px; height: 14px; }
+  .stop-ask .chip { flex: 1; justify-content: center; height: 44px; }
+}
