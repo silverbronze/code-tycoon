@@ -8,11 +8,12 @@ import { replyBar } from './phonelist';
 import { PermCard } from './permcard';
 import { permSwitch, nextPerm, type PermMode } from './permswitch';
 import { api, live, type Reply, type Conversation, type NextMode, type NextPreview } from './api';
-import { h, morph, every, ago, autoGrow, keepPlace } from './util';
+import { h, morph, every, ago, autoGrow, keepPlace, heldBy } from './util';
 import { keepRead } from './convfold';
 import { isSend, sendHint, SEND_KEY } from './enter';
 import { showEl } from './motion';
 import { ConvList } from './conv';
+import { Place } from './place';
 import { goBack } from './nav';
 import { thinking } from './thinking';
 import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
@@ -47,6 +48,7 @@ export class ChatView {
   private upBtn = h('button', { hidden: true, title: 'To the start', 'aria-label': 'To the start of the conversation', onclick: () => this.scroller.scrollTo({ top: 0 }) }, '↑');
   private downBtn = h('button', { hidden: true, title: 'To the latest', 'aria-label': 'To the latest message', onclick: () => this.toEnd() }, '↓');
   private conv = new ConvList(this.list, () => { this.render(); this.scrolled(); });
+  private place: Place;
   private stop: () => void;
   private busy = false;
   private disposed = false;
@@ -60,6 +62,7 @@ export class ChatView {
     this.scroller.addEventListener('scroll', () => this.scrolled(), { passive: true });
     this.fit = new ResizeObserver(() => { if (this.atEnd) this.toEnd(); else this.scrolled(); });
     this.fit.observe(this.scroller);
+    this.place = this.kept();
     this.composer = new Composer(this);
     this.root = h('div', { class: 'chat', role: 'main' }, h('div', { class: 'ch-head' }, this.head, h('span', { class: 'vc-slot' })), this.scroller, h('div', { class: 'ch-jump' }, h('div', {}, this.upBtn, this.downBtn)), this.replyEl, this.permEl, this.composer.el);
     parent.appendChild(this.root);
@@ -73,19 +76,30 @@ export class ChatView {
     this.loadPerms();
   }
 
+  // back on this session: where it was read, with what was open
+  private kept() {
+    const p = new Place('chat:' + this.sid, this.scroller, { end: () => this.atEnd, state: () => ({ limit: this.limit, open: this.conv.opened }) });
+    if (p.was?.s) { this.conv.reopen(p.was.s.open); this.limit = Math.max(this.limit, Number(p.was.s.limit) || 0); }
+    if (p.coming) this.atEnd = false;
+    return p;
+  }
+
   focusWhenReady(sid: string) {
     if (sid === this.sid) return;
-    this.sid = sid; this.sentAt = takeFresh(sid); this.data = null; this.limit = this.first; this.conv.reset(); this.composer.reset();
+    this.place.dispose();
+    this.sid = sid; this.sentAt = takeFresh(sid); this.data = null; this.limit = this.first; this.conv.reset(); this.composer.reset(); this.atEnd = true;
+    this.place = this.kept();
     this.waiting();
     this.load(true);
     this.reply = null; this.replyMsg = ''; this.drawReply(); this.loadReply();
     this.perm = null; this.permEl.replaceChildren(); this.loadPerms();
   }
 
-  dispose() { this.disposed = true; this.stop(); clearTimeout(this.slowTimer); this.fit.disconnect(); this.offViewport(); this.conv.dispose(); this.composer.dispose(); this.root.remove(); }
+  dispose() { this.disposed = true; this.place.dispose(); this.stop(); clearTimeout(this.slowTimer); this.fit.disconnect(); this.offViewport(); this.conv.dispose(); this.composer.dispose(); this.root.remove(); }
 
   private toEnd() { this.scroller.scrollTop = this.scroller.scrollHeight; this.atEnd = true; this.scrolled(); }
   private scrolled() {
+    if (this.place?.coming) return; // not there yet: what is on screen now is not what is read
     const s = this.scroller, below = s.scrollHeight - s.scrollTop - s.clientHeight;
     this.atEnd = below < 80;
     showEl(this.upBtn, s.scrollTop >= s.clientHeight);
@@ -118,14 +132,15 @@ export class ChatView {
       if (this.disposed || sid !== this.sid) return;
       clearTimeout(this.slowTimer);
       if ('same' in r) { if (this.sentAt && Date.now() - this.sentAt > 90e3) { this.sentAt = 0; this.render(); } return; }
-      const atEnd = first || this.atEnd;
+      if (!first && heldBy(this.root, () => this.load(false))) return; // being scrolled: asked again once it rests
+      const atEnd = !this.place.coming && (first || this.atEnd);
       // reading further up: what is on screen stays, though the server now sends a later stretch
       this.data = atEnd || !this.data ? r : keepRead(this.data, r);
       if (r.state === 'working' || Date.now() - this.sentAt > 90e3) this.sentAt = 0;
       if (atEnd) this.render(); else keepPlace(this.list, () => this.render());
       this.composer.sync();
       if (r.state !== 'working' && r.state !== 'needs-you') this.loadReply();
-      if (atEnd) this.toEnd(); else this.scrolled();
+      if (atEnd) this.toEnd(); else { this.place.back(); this.scrolled(); }
     } catch (e: any) {
       if (!this.data && this.sentAt && e.status === 404 && Date.now() - this.sentAt < 120e3) morph(this.list, h('div', { class: 'ch-working', 'data-key': 'working' }, thinking(sid, 'Starting the new session')));
       else if (!this.data) { clearTimeout(this.slowTimer); morph(this.list, h('div', { class: 'ch-empty' }, e.status === 404 ? 'This session is not in Code Tycoon’s index.' : 'Could not load the conversation: ' + e.message, e.status === 404 ? null : h('br', {}), e.status === 404 ? null : this.retry())); }
