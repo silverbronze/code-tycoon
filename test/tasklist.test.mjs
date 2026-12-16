@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-const { titleOf, chipOf, ofTask, isOf } = await import('../web/src/taskstate.ts');
+const { titleOf, chipOf, ofTask, isOf, termOf } = await import('../web/src/taskstate.ts');
 const { pendingTask, withPending, onSent, tellSent, outbox, takeLost } = await import('../web/src/sending.ts');
 const { sideList, homeless } = await import('../web/src/sidelist.ts');
 const { taskHash, taskRoute, projectRoute } = await import('../web/src/routes.ts');
@@ -109,4 +109,12 @@ test('the task page finds a prompt on its way; one that did not go out keeps its
   assert.equal(outbox.size, 0);
   assert.equal(takeLost(), lost);
   assert.equal(takeLost(), null); // once
+});
+
+test('a task\'s page is a terminal while it works, and only then', () => {
+  const steps = [{ n: 1, title: 'Look' }, { n: 2, title: 'Build' }];
+  assert.deepEqual(termOf(t('a', 1, { state: 'running', steps, runs: [{ started: 5, step: 2 }] })), { since: 5, note: 'step 2 of 2: Build' });
+  assert.deepEqual(termOf(t('a', 1, { state: 'routing', steps: [] })), { since: null, note: '' });
+  for (const state of ['done', 'failed', 'stopped', 'needs-you', 'queued', 'ready']) assert.equal(termOf(t('a', 1, { state })), null);
+  assert.equal(termOf(null), null);
 });
