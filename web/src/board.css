@@ -53,7 +53,6 @@
 .bd-cmd { font: 12px/1.45 var(--mono); background: rgba(0, 0, 0, 0.04); border-radius: 8px; padding: 8px 10px; margin: 8px 0 0; white-space: pre-wrap; word-break: break-all; max-height: 160px; overflow: auto; }
 .bd-perm { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line-2); }
 .bd-opts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-.bd-answer { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; }
 .bd-ans { flex: 1; min-width: 160px; min-height: 30px; max-height: min(45vh, 360px); overflow-y: auto; box-sizing: border-box; border: 1px solid var(--line); border-radius: 9px; padding: 6px 9px; font: 13px/1.4 var(--ui); resize: vertical; background: var(--bg); outline: 0; }
 .bd-ans:focus, .bd-text:focus-visible { border-color: var(--line-2); }
 
@@ -108,7 +107,6 @@
 .bd-wk.wait .bd-wk-t { font-family: var(--ui); }
 .bd-wk-list .bd-wk:last-child .bd-wk-i { color: var(--text); }
 .bd-say { font-size: 12.5px; font-style: italic; color: var(--muted); white-space: pre-wrap; }
-.bd-tell { display: flex; gap: 6px; align-items: flex-end; }
 .bd-state.unconfirmed { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--text); }
 .bd-dots { letter-spacing: 2px; color: var(--text); }
 .bd-steps { margin: 8px 0 4px; display: grid; gap: 5px; font-size: 12.5px; }
@@ -173,17 +171,40 @@
 
 /* touch screens: 44px targets, as in styles.css */
 @media (pointer: coarse) { .bd-sel { height: 44px; } }
-.bd-answer { flex-wrap: wrap; }
-.bd-answer > .bd-ans { flex: 1 1 260px; min-width: 0; }
+
+/* every box that messages a session (composer() in board.ts): the words, the suggestion, then
+   what it runs with and the send button at the bottom right. A grid, so the box keeps its own height */
+.bd-next { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel-solid); }
+.bd-next:focus-within { border-color: var(--text); }
+.bd-next-h { display: grid; gap: 2px; margin-bottom: 6px; }
+.bd-next-h b { font-size: 14px; }
+.bd-next > .bd-ans { width: 100%; border: 0; border-radius: 0; padding: 6px 0; background: none; }
+.bd-next-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-top: 6px; }
+.bd-runs-with { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.bd-runs-with::before { content: 'Runs with'; font-size: 12.5px; color: var(--muted); }
+.bd-mode { flex: 1 1 100%; }
+.bd-next-go { display: flex; gap: 6px; margin-left: auto; }
+.bd-next:is(.ready, :has(> .bd-ans:not(:placeholder-shown), > .att-tray)) .bd-send { color: var(--bg); background: var(--text); border-color: var(--text); font-weight: 600; }
+.bd-if1, .bd-next:has(> .bd-ans:not(:placeholder-shown), > .att-tray) .bd-if0 { display: none; }
+.bd-next:has(> .bd-ans:not(:placeholder-shown), > .att-tray) .bd-if1 { display: inline; }
+/* the suggestion folds away once the box holds words: it is in the box, or not wanted */
+.bd-sugs { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 0.3s cubic-bezier(.22, .8, .3, 1), opacity 0.2s, visibility 0.3s; }
+.bd-sugs > div { display: flex; min-height: 0; overflow: hidden; }
+.bd-next:has(> .bd-ans:not(:placeholder-shown)) > .bd-sugs { grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { .bd-sugs { transition: none; } }
 
 /* a suggested next follow-up (server/suggest.mjs): desktop takes it with Tab (shown as the
    empty box's placeholder); touch screens get it on a full-width chip under the box */
-.bd-sug { flex: 1 1 100%; display: flex; align-items: flex-start; gap: 6px; height: auto; min-height: 44px; padding: 10px 12px;
-  white-space: normal; text-align: left; line-height: 1.35; font-style: italic; color: var(--dim); font-size: 13px; }
-.bd-sug.ready { font-style: normal; color: var(--text); border-style: dashed; }
-.bd-sug-i { flex: none; }
-.chip.ghost.bd-sug { border: 1px solid var(--line); background: var(--bg); }
-.chip.ghost.bd-sug.ready { border-style: dashed; border-color: var(--line-2); }
+.bd-sug { flex: 1 1 100%; display: flex; gap: 6px; height: auto; min-height: 44px; padding: 10px 12px;
+  white-space: normal; text-align: left; line-height: 1.35; color: var(--muted); font-size: 13px; align-items: center; }
+.bd-sug.ready { flex-direction: column; align-items: stretch; gap: 4px; color: var(--text); }
+.bd-sug-h { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted); }
+.bd-sug-h b { color: var(--text); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+/* not asked for yet: a plain button, not a second box to type in */
+.chip.ghost.bd-sug { border: 1px solid var(--line); background: rgba(0, 0, 0, 0.03); }
+.chip.ghost.bd-sug:not(.ready) { flex: none; }
+.bd-sugs .bd-sug { margin-top: 6px; }
+.chip.ghost.bd-sug.ready { background: var(--bg); border-style: dashed; border-color: var(--line-2); }
 @media (hover: hover) and (pointer: fine) { .board:not(.phone-board) .bd-sug { display: none; } }
 /* a card that needs no answer shows the next step it proposes, desktop too (autosug.ts) */
 @media (hover: hover) and (pointer: fine) { .board:not(.phone-board) .bd-sug.auto.ready { display: flex; } }
