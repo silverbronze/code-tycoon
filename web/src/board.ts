@@ -16,7 +16,7 @@ import { effortLabel, usualModel, type ModelData } from './modelchoice';
 import { chatHash, sessionOf, foldReply, phoneReply, showsAsWorking } from './phonelist';
 import { barOf, nextOf, termOf, isOf, ofTask, STATE, canMerge, chipOf, dotOf, queuedLine, canDelete, shipBusy, shipNowTip, stuck, unmerged, waits } from './taskstate';
 import { withoutSessions } from './sessiontasks';
-import { pickAuto, type SugCand } from './autosug';
+import { pickAuto, sugBox, type SugCand } from './autosug';
 import { enterSends, sendTip, SEND_KEY } from './enter';
 import { keepDraft, stash, unstash } from './drafts';
 import { homeless } from './sidelist';
@@ -94,8 +94,8 @@ export class BoardPanel {
   private permsSoon = 0;
   private repliesSoon = 0;
   private flash: { text: string; until: number } | null = null;
-  // suggested next follow-ups (server/suggest.mjs), per follow-up box; never typed in by
-  // themselves: Tab in the empty box (desktop) or a tap on the chip (touch) takes one
+  // suggested next follow-ups (server/suggest.mjs), per follow-up box: shown in the empty box as
+  // grey words, which are not its text until Tab or the button under them takes them
   private sugs = new Map<string, { stamp: string; state: 'loading' | 'ok' | 'err'; text: string; fill: boolean }>();
   // to-do cards that need no answer (a finished reply or task) propose their follow-up by
   // themselves: candidates collected during a render, fetched after it (autosug.ts)
@@ -189,7 +189,7 @@ export class BoardPanel {
     if (opts.task) {
       this.convEl.dataset.conv = opts.task;
       this.convEl.append(this.jumpBtn);
-      this.barEl.append(this.barAim, this.barTop, h('div', { class: 'tp-box' }, this.text, h('div', { class: 'tp-row' }, this.barOpts, this.mic, h('div', { class: 'tp-acts' }, this.barInfo, this.barStop), attachButton(() => this.text), this.addBtn)), sendTip(), this.addErr);
+      this.barEl.append(this.barAim, h('div', { class: 'tp-box' }, this.text, this.barTop, h('div', { class: 'tp-row' }, this.barOpts, this.mic, h('div', { class: 'tp-acts' }, this.barInfo, this.barStop), attachButton(() => this.text), this.addBtn)), sendTip(), this.addErr);
       this.text.rows = 1;
       // Tab in the empty box takes the suggested follow-up
       this.text.addEventListener('keydown', e => {
@@ -320,7 +320,6 @@ export class BoardPanel {
     const t = this.task;
     if (!t) return;
     const to = this.asksHere.find(x => x.key === this.aim), b = this.bar(t), key = t.id + ':note', busy = this.busy.has(key), set = this.busy.has(t.id);
-    this.text.placeholder = b.hint;
     this.addBtn.textContent = b.sendText && promptOf(this.text) ? b.sendText : b.send;
     // a stopped task goes on without a word too; everything else needs one
     this.addBtn.disabled = busy || b.kind === 'wait' || !(b.bare || b.kind === 'follow' && t.state !== 'done') && !promptOf(this.text) && !notReady(this.text);
@@ -328,13 +327,17 @@ export class BoardPanel {
     morph(this.barStop, ...this.actsOf(t, set, true));
     morph(this.barAim, aimLine(to ? to.p && this.permCards.get(to.p.id)?.card.asking || to.q : null, this.asksHere.length, barOf(t).kind === 'say' ? 'Message the task instead' : null, answer => this.aimAt(answer ? this.asksHere[0].key : null)));
     // the next step, or the likely answer to a question (not for a secret or a thing only the user
-    // can do); the answer is proposed by itself
+    // can do), in the empty box by itself
     const a = to?.a && ['decision', 'info', 'approval'].includes(to.a.kind) && t.state !== 'running' ? to.a : null;
     const sug = !!a || b.kind === 'follow' && !!t.sid, kind = a ? 'ask' : 'task', of = a ? t.id + '/' + a.id : t.id;
     const stamp = a ? `${a.id}:${t.runs.length}` : `${t.runs.length}:${t.runs.at(-1)?.ended || 0}:${t.state}`;
-    this.barSug = sug ? () => this.wantSug(key, kind, of, stamp, true) : null;
-    // the chip only: its box is ours, and takes its one Tab listener in the constructor
-    morph(this.barTop, sug && !promptOf(this.text) ? this.suggestable(document.createElement('textarea'), key, kind, of, stamp, b.hint, !!a) : null);
+    // each question has its own, so going from one to the other and back loses none
+    const sk = a ? key + '#' + a.id : key;
+    this.barSug = sug ? () => this.wantSug(sk, kind, of, stamp, true) : null;
+    const was = this.text.placeholder, take = sug ? this.showSug(this.text, sk, kind, of, stamp, b.hint, true) : null;
+    if (!sug) { this.text.placeholder = b.hint; this.text.classList.remove('has-sug'); }
+    if (this.text.placeholder !== was) this.fitText();
+    morph(this.barTop, promptOf(this.text) ? null : take);
     morph(this.barOpts, t.pending ? null : [
       permSwitch(t.mode, m => this.act(t, 'mode', { mode: m }), { disabled: set, scope: t.state === 'running' ? (t.live ? 'for this task, from now on' : 'for this task, from its next run') : 'for this task and its follow-ups' }),
       this.taskModel(t, set)]);
@@ -652,7 +655,7 @@ export class BoardPanel {
       ...enterSends(() => send()),
       oninput: () => this.drafts.set(key, note.value) });
     note.value = this.drafts.get(key) || ''; autoGrow(note);
-    const sug = r.canFollow && !running && r.text ? this.suggestable(note, key, 'reply', r.sid, `${r.at}:${r.follow?.at || 0}`, FOLLOW_HINT, !asks.length && !r.follow?.error) : null;
+    const sug = r.canFollow && !running && r.text ? this.suggestable(note, key, 'reply', r.sid, `${r.at}:${r.follow?.at || 0}`, FOLLOW_HINT, !asks.length) : null;
     const send = async () => { const v = this.said(note, 'reply:' + r.sid); if (v == null) return; await this.replyAct(r, 'follow', { note: v }); this.sent(note, 'reply:' + r.sid); };
     const open = () => { location.hash = '#/p/' + encodeURIComponent(r.pid) + '/chat/' + encodeURIComponent(r.sid); };
     // phone: the title only (the project and what you asked); a tap unfolds the reply and its buttons
@@ -744,35 +747,31 @@ export class BoardPanel {
     await this.loadReplies();
   }
   // ---------------------------------------------------------------- suggested follow-ups
-  // Hooks a follow-up box up to its suggestion: fetched when the box gets focus (so it's
-  // usually ready by the time you press Tab), shown as the empty box's placeholder on desktop,
-  // and on a chip under it on touch screens. Returns the chip.
-  // auto: a to-do card that needs no answer; its suggestion is fetched without a focus or tap
-  // and shown on the card, desktop too (autoSug)
+  // Hooks a follow-up box up to its suggestion: grey words in the empty box, taken with Tab or
+  // the button under them. Returns that button.
+  // auto: fetched by itself (autoSug); else once the box gets focus
   private suggestable(note: HTMLTextAreaElement, key: string, kind: 'reply' | 'task' | 'ask', id: string, stamp: string, base: string, auto = false) {
-    if (auto) this.autoCands.push({ key, stamp, quiet: true, kind, id });
-    const s = this.sugs.get(key), cur = s && s.stamp === stamp ? s : null;
-    const touch = !!this.opts.phone || matchMedia('(pointer: coarse)').matches;
-    if (!touch) note.placeholder = cur?.state === 'ok' ? 'Tab: ' + cur.text
-      : cur?.state === 'loading' ? 'Writing a suggestion…' : base + ' (Tab: suggest one)';
-    // placeholders clear on focus (styles.css); a suggestion must stay readable while typing is possible
-    if (!touch && cur && cur.state !== 'err') note.classList.add('has-sug');
-    // desktop: fetched on focus, ready for Tab. Touch: only on a tap of the chip (a fetch on
-    // focus redrew the card while the keyboard opened, and cost a model call per tap)
-    if (!touch) note.addEventListener('focus', () => this.wantSug(key, kind, id, stamp, false));
+    // not on touch: a fetch on focus redrew the card while the keyboard opened
+    if (!matchMedia('(pointer: coarse)').matches) note.addEventListener('focus', () => this.wantSug(key, kind, id, stamp, false));
     note.addEventListener('keydown', (e: KeyboardEvent) => {
       if (e.key !== 'Tab' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || note.value.trim()) return;
       e.preventDefault();
       this.wantSug(key, kind, id, stamp, true);
     });
-    const what = kind === 'ask' ? 'answer' : 'message';
-    const label = cur?.state === 'loading' ? 'Writing a suggestion…' : cur?.state === 'err' ? 'No suggestion. Try again' : `Suggest ${kind === 'ask' ? 'an' : 'a'} ${what} for me`;
-    return h('button', { class: 'chip ghost bd-sug' + (cur?.state === 'ok' ? ' ready' : '') + (auto ? ' auto' : ''), 'data-key': key + ':sug', disabled: cur?.state === 'loading',
-      title: cur?.state === 'err' ? cur.text : 'Goes into the box, to edit or send. Nothing is sent yet.', onclick: () => this.wantSug(key, kind, id, stamp, true) },
-      cur?.state === 'ok' ? [h('span', { class: 'bd-sug-h' }, 'Suggested ' + what, h('b', {}, 'Put in the box')), h('span', {}, cur.text)] : label);
+    return this.showSug(note, key, kind, id, stamp, base, auto);
+  }
+  private showSug(note: HTMLTextAreaElement, key: string, kind: 'reply' | 'task' | 'ask', id: string, stamp: string, base: string, auto: boolean) {
+    if (auto) this.autoCands.push({ key, stamp, quiet: true, kind, id });
+    const s = this.sugs.get(key), b = sugBox(s && s.stamp === stamp ? s : null, base);
+    note.placeholder = b.placeholder;
+    // placeholders clear on focus (styles.css); a suggestion must stay readable until you type
+    note.classList.toggle('has-sug', b.ghost);
+    if (!b.ghost) return b.note ? h('span', { class: 'bd-sug-wait', 'data-key': key + ':sug' }, b.note) : null;
+    return h('button', { class: 'chip bd-sug', 'data-key': key + ':sug', title: 'Puts the suggested words in the box, to edit or send. Nothing is sent yet.',
+      onclick: () => this.wantSug(key, kind, id, stamp, true) }, 'Use this suggestion', h('kbd', {}, 'Tab'));
   }
   // Every box that messages a session (a follow-up, an answer, a note before it continues): the
-  // words across the full width, the suggestion under them while the box is empty, then what it
+  // words across the full width, the button that takes the suggestion while the box is empty, then what it
   // runs with and the send button, always in the same corner. The button turns black once there is
   // something to send (ready: it goes on without a word too). All of that is CSS on the box's own
   // state (board.css), so typing needs no redraw.
@@ -809,7 +808,8 @@ export class BoardPanel {
     });
   }
   // only into an empty box: a suggestion never overwrites what you typed
-  private fillSug(key: string, text: string) {
+  private fillSug(sugKey: string, text: string) {
+    const key = sugKey.split('#')[0];
     const ta = this.el.querySelector<HTMLTextAreaElement>(`textarea[data-k="${CSS.escape(key)}"]`);
     if (!ta || ta.value.trim()) return;
     ta.value = text; this.drafts.set(key, text);
@@ -1333,7 +1333,7 @@ export class BoardPanel {
     const again = async () => { if (notReady(note)) { this.said(note, t.id); return; } await this.act(t, 'again', { note: promptOf(note) }, t.id); if (!this.errors.has(t.id)) this.drafts.delete(key); this.sent(note, t.id); };
     const answered = t.asks.filter(a => a.answer != null && a.answer !== '(closed)');
     const canFollow = t.runs.length && !t.open && (t.state === 'done' || t.state === 'failed' || t.state === 'stopped');
-    const sug = canFollow && t.sid ? this.suggestable(note, key, 'task', t.id, `${t.runs.length}:${t.runs.at(-1)?.ended || 0}:${t.state}`, next.hint) : null;
+    const sug = canFollow && t.sid ? this.suggestable(note, key, 'task', t.id, `${t.runs.length}:${t.runs.at(-1)?.ended || 0}:${t.state}`, next.hint, true) : null;
     const conv = this.conv(t);
     const runs = () => [permSwitch(t.mode, m => this.act(t, 'mode', { mode: m }), { disabled: busy, scope: t.state === 'running' ? (t.live ? 'for this task, from now on' : 'for this task, from its next run') : 'for this task and its follow-ups' }),
       this.taskModel(t, busy), h('span', { class: 'bd-why bd-mode' }, permHint(t.mode) + '.')];
