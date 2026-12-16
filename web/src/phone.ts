@@ -22,7 +22,7 @@ import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswit
 import { phoneSessions, chatHash, limitWarning } from './phonelist';
 import { SetupBanner } from './setupbanner';
 import { answered } from './busy';
-import { newTaskId, pendingTask, startStage, withPending } from './sending';
+import { pendingTask, startStage, withPending, idFor, sendTask, type Unsent } from './sending';
 import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
 import { enterSends } from './enter';
 import { openHistory } from './history';
@@ -161,6 +161,7 @@ export class PhoneProject {
   private sessions: LiveSession[] | null = null;
   private tasks: BoardTask[] | null = null;
   private pending = new Map<string, BoardTask>(); // sent, not confirmed by the server yet (sending.ts)
+  private unsent: Unsent = null; // the prompt put back in the box after a failed send
   private scrolled = false;
   private offPull: (() => void) | null = null;
 
@@ -219,19 +220,21 @@ export class PhoneProject {
     if (uploading(this.text)) { this.addMsg.textContent = 'Wait a moment: a file is still uploading.'; return; }
     const text = promptOf(this.text); if (!text) { this.text.focus(); return; }
     // in the list at once, the box free for the next one; live messages keep it current from here
-    const id = newTaskId();
+    const id = idFor(text, this.unsent);
+    const b = { id, text, pid: this.pid, mode: this.perm, autoRun: true, pause: false, ...this.model.value() };
     this.pending.set(id, pendingTask({ id, text, pid: this.pid, project: null, mode: this.perm }));
     this.text.value = ''; clearFiles(this.text); this.addMsg.textContent = '';
     if (matchMedia('(pointer: coarse)').matches) this.text.blur();
     this.draw();
     answered();
     try {
-      const { task } = await api.addTask({ id, text, pid: this.pid, mode: this.perm, autoRun: true, pause: false, ...this.model.value() });
+      const task = await sendTask(() => api.addTask(b), () => !!this.tasks?.some(t => t.id === id));
       this.tasks ||= [];
-      if (!this.tasks.some(t => t.id === task.id)) this.tasks.unshift(task);
+      if (task && !this.tasks.some(t => t.id === task.id)) this.tasks.unshift(task);
     } catch (e) {
       if (!this.tasks?.some(t => t.id === id)) {
         this.text.value = [text, this.text.value.trim()].filter(Boolean).join('\n\n');
+        this.unsent = { id, text };
         this.addMsg.textContent = 'Not sent: ' + (e as Error).message;
       }
     }
@@ -251,6 +254,11 @@ export class PhoneProject {
 
   // draws from what is already here: a tap answers at once, no fetch
   private draw() {
+    // it had arrived after all: take its words out of the box again
+    if (this.unsent && this.tasks?.some(t => t.id === this.unsent!.id)) {
+      if (promptOf(this.text) === this.unsent.text) this.text.value = '';
+      this.unsent = null; this.addMsg.textContent = '';
+    }
     const all = this.sessions || (this.pending.size ? [] : null);
     if (!all) return;
     if (heldBy(this.root, () => this.draw())) return;

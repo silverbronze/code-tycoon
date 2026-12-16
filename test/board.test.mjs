@@ -87,8 +87,12 @@ test('create: a picked project, and the errors', () => {
 test('create: takes the id the page already shows the task under, never one in use', () => {
   const a = create({ id: 'abcdef0123', text: '[t-id] tidy', pid: P.alpha.pid }).task;
   assert.equal(a.id, 'abcdef0123');
-  const b = create({ id: 'abcdef0123', text: '[t-id] tidy', pid: P.alpha.pid }).task;
+  const b = create({ id: 'abcdef0123', text: '[t-id] something else', pid: P.alpha.pid }).task;
   assert.notEqual(b.id, a.id);
+  // regression: the same prompt sent again after a lost answer became a second task
+  const n = listBoard().tasks.length;
+  assert.equal(create({ id: 'abcdef0123', text: ' [t-id] tidy ', pid: P.alpha.pid }).task.id, a.id);
+  assert.equal(listBoard().tasks.length, n);
   const c = create({ id: '../x', text: '[t-id] tidy', pid: P.alpha.pid }).task;
   assert.match(c.id, /^[0-9a-f]{10}$/);
   for (const t of [a, b, c]) boardAction(t.id, 'delete');

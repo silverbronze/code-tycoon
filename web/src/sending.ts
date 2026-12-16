@@ -22,6 +22,29 @@ export function withPending(tasks: BoardTask[], pending: Iterable<BoardTask>, ov
   return [...[...pending].filter(t => !here.has(t.id)).reverse(), ...(over?.size ? tasks.map(t => over.has(t.id) ? { ...t, ...over.get(t.id) } : t) : tasks)];
 }
 
+// Sends a prompt until the server says yes or no. A lost answer (the connection dropped, the PC
+// was too busy to reply in time) does not mean a lost prompt: the task often exists already, and
+// putting the words back in the box made people send it twice. So the same id is sent again
+// (create() in board.mjs answers with the task it has) and the row just stays. here(): the task
+// arrived another way (a live message), nothing left to send.
+const RETRY = [1e3, 2e3, 4e3, 8e3, 15e3, 30e3];
+export async function sendTask(send: () => Promise<{ task: BoardTask }>, here: () => boolean, waits = RETRY): Promise<BoardTask | null> {
+  for (let i = 0; ; i++) {
+    try { return (await send()).task; } catch (e) {
+      if (here()) return null;
+      const s = (e as { status?: number }).status;
+      if ((s && s >= 400 && s < 500) || i >= waits.length) throw e; // a real no, or out of tries
+    }
+    await new Promise(r => setTimeout(r, waits[i]));
+    if (here()) return null;
+  }
+}
+
+// A prompt that went back in the box: sent again unchanged it keeps its id, so it can't become
+// a second task if the first try did reach the server.
+export type Unsent = { id: string; text: string } | null;
+export const idFor = (text: string, unsent: Unsent) => unsent?.text === text ? unsent.id : newTaskId();
+
 // what a click makes of a task, until the server says so itself; null = wait for the answer
 export function guess(t: BoardTask, action: string, b: Record<string, unknown>, nameOf: (pid: string) => string | null): Partial<BoardTask> | null {
   const go: Partial<BoardTask> = { state: 'running', error: null, wait: null };
