@@ -16,6 +16,7 @@ import { showEl } from './motion';
 import { ConvList } from './conv';
 import { Place } from './place';
 import { goBack } from './nav';
+import { isPhone } from './phonemq';
 import { thinking } from './thinking';
 import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
 
@@ -25,6 +26,9 @@ const takeFresh = (sid: string) => { const f = freshSent; if (f?.sid !== sid) re
 
 export class ChatView {
   root: HTMLElement;
+  // Only a phone has a header, its way back. On the desktop the conversation starts at the top of
+  // the tab (the user asked: no bars above a session); what the header said is at the foot.
+  phone = isPhone(); // main.ts makes the page anew when that changes
   // the header's content is redrawn; the mic's spot (voice.ts docks it there) sits outside it,
   // or each redraw would take the mic out and it would blink back a second later
   private head = h('div', { class: 'ch-hmain' });
@@ -65,7 +69,7 @@ export class ChatView {
     this.fit.observe(this.scroller);
     this.place = this.kept();
     this.composer = new Composer(this);
-    this.root = h('div', { class: 'chat', role: 'main' }, h('div', { class: 'ch-head' }, this.head, h('span', { class: 'vc-slot' })), this.scroller, h('div', { class: 'ch-jump' }, h('div', {}, this.upBtn, this.downBtn)), this.replyEl, this.permEl, this.composer.el);
+    this.root = h('div', { class: 'chat', role: 'main' }, this.phone ? h('div', { class: 'ch-head' }, this.head, h('span', { class: 'vc-slot' })) : null, this.scroller, h('div', { class: 'ch-jump' }, h('div', {}, this.upBtn, this.downBtn)), this.replyEl, this.permEl, this.composer.el);
     parent.appendChild(this.root);
     this.waiting();
     this.load(true);
@@ -125,6 +129,7 @@ export class ChatView {
   private retry() { return h('button', { class: 'chip ch-retry', onclick: () => { this.busy = false; this.waiting(); this.load(true); } }, 'Try again'); }
   private back() { return h('a', { class: 'back', href: '#/p/' + encodeURIComponent(this.pid), title: 'Back', 'aria-label': 'Back', onclick: goBack }, '←'); }
   get state() { return this.data?.state || null; }
+  city() { return h('a', { class: 'chip', href: '#/p/' + encodeURIComponent(this.pid) + '/s/' + encodeURIComponent(this.sid), title: 'Follow this session on the project’s city map' }, 'Show in the city'); }
   sent() { this.sentAt = Date.now(); if (this.data) this.render(); this.toEnd(); }
 
   private async load(first: boolean) {
@@ -219,14 +224,16 @@ export class ChatView {
 
   private render() {
     const d = this.data!, s = d.session;
+    const facts = [s.project, s.branch, s.model?.replace(/^claude-/, ''), s.last ? 'last active ' + ago(s.last) : null].filter(Boolean).join(' · ');
     const state = d.state === 'needs-you' ? 'Needs you' : d.state === 'working' ? 'Working' : d.state === 'waiting' ? 'Your turn' : d.state === 'idle' ? 'Idle' : null;
     morph(this.head,
       this.back(),
       h('div', { class: 'ch-ttl' },
         h('h1', { title: s.title || '' }, s.title || 'Session'),
-        h('div', { class: 'ch-sub' }, [s.project, s.branch, s.model?.replace(/^claude-/, ''), s.last ? 'last active ' + ago(s.last) : null].filter(Boolean).join(' · '))),
+        h('div', { class: 'ch-sub' }, facts)),
       state ? h('span', { class: 'chip' + (d.state === 'needs-you' ? ' alarm' : d.state === 'working' ? ' working' : '') }, state) : null,
-      s.unindexed ? null : h('a', { class: 'chip', href: '#/p/' + encodeURIComponent(this.pid) + '/s/' + encodeURIComponent(s.id), title: 'Follow this session on the project’s city map' }, 'Show in the city'));
+      s.unindexed ? null : this.city());
+    this.composer.about([s.title, facts].filter(Boolean).join('\n'));
     // a task's session in an untracked project: the board goes on with it, this page can't
     showEl(this.composer.el, !s.unindexed);
     const more = d.total - d.messages.length;
@@ -263,6 +270,12 @@ class Composer {
   // the permissions mode of what is sent from here; the server keeps it per session
   private perm: PermMode | null = null;
   private permBox = h('span', { class: 'ch-permbox' });
+  // desktop: the link to the city, with the session's project, branch and model on hover
+  private cityBox = h('span', { class: 'ch-city' });
+  about(facts: string) {
+    if (this.view.phone) return;
+    const a = this.view.city(); a.title += '\n' + facts; morph(this.cityBox, a);
+  }
   private mode: NextMode = (localStorage.getItem(MODE_KEY) as NextMode) || 'auto';
   private pv: NextPreview | null = null;
   private status = '';
@@ -278,11 +291,11 @@ class Composer {
     this.modes = h('div', { class: 'ch-modes', role: 'radiogroup', 'aria-label': 'How to send it' });
     this.hint = h('div', { class: 'ch-hint' });
     this.modeBtn = h('button', { class: 'ch-modebtn', 'aria-haspopup': 'true', 'aria-expanded': 'false', title: 'How to send it', onclick: () => { this.modesOpen = !this.modesOpen; this.draw(); } }) as HTMLButtonElement;
-    this.meta = h('div', { class: 'ch-cmeta' }, this.permBox, this.modeBtn, this.modes, this.hint, sendTip());
+    this.meta = h('div', { class: 'ch-cmeta' }, this.permBox, this.modeBtn, this.modes, this.hint, this.cityBox, sendTip());
     this.ta.addEventListener('keydown', e => { if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); this.setPerm(nextPerm(this.perm || 'full')); } });
     this.setPerm(null);
     this.el = h('div', { class: 'ch-compose' }, h('div', { class: 'ch-ccol' },
-      h('div', { class: 'ch-cbox' }, this.ta, attachButton(() => this.ta, 'ch-attach'), this.sendBtn), this.meta));
+      h('div', { class: 'ch-cbox' }, this.ta, view.phone ? null : h('span', { class: 'vc-slot' }), attachButton(() => this.ta, 'ch-attach'), this.sendBtn), this.meta));
     attachable(this.el);
     autoGrow(this.ta);
     this.ta.addEventListener('keydown', e => {

@@ -47,6 +47,9 @@
 .ch-mode:disabled { color: var(--dim); cursor: default; }
 .ch-hint { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-hint.warn { color: var(--red); }
+.ch-city:empty { display: none; }
+.ch-city .chip { height: 26px; font-size: 12px; text-decoration: none; white-space: nowrap; }
+.ch-cbox .vc-lang { display: none; }
 
 @media (max-width: 640px) {
   .ch-col { padding: 12px 12px 40px; }

@@ -31,6 +31,12 @@ export function stateOf(t: BoardTask): [string, string] {
 // the chip with the one state stateOf() leaves to its callers: done, but its branch did not merge
 export const chipOf = (t: BoardTask): [string, string] => stuck(t) ? ['needs-you', 'Not merged'] : stateOf(t);
 
+// the dot before the last line of a task's page (conv.ts): the same state as a colour
+export const dotOf = (t: BoardTask): 'ok' | 'bad' | 'warn' | 'live' | 'none' => {
+  const s = chipOf(t)[0];
+  return s === 'done' ? 'ok' : s === 'failed' ? 'bad' : s === 'running' || s === 'routing' ? 'live' : s === 'queued' || s === 'ready' ? 'none' : 'warn';
+};
+
 // The message box at the foot of a task's page: what a send does now. say: into the running session;
 // follow: its next turn; wait: nothing can be sent yet (what is typed stays in the box).
 // sendText: the button once something is typed
@@ -42,8 +48,8 @@ export function nextOf(t: Pick<BoardTask, 'state'>) {
     : { title: 'Continue this task', why: (t.state === 'stopped' ? 'It was stopped before it finished.' : t.state === 'failed' ? 'Its last run ended before it finished.' : 'It is not finished yet.') + ' Claude picks up where it left off.',
       hint: 'Add a note first, or just press Continue', send: 'Continue', sendText: 'Send and continue' };
 }
-// A task at work: its page is a terminal, with no header and no facts above it (taskpage.ts, conv.ts).
-// since: when this run started; note: the step of its plan. null: the page shows everything again
+// A task at work: its page shows every call with its output, nothing folded (conv.ts, term.css).
+// since: when this run started; note: the step of its plan. null: it does not work, its calls are folded
 export type Term = { since: number | null; note: string };
 export function termOf(t: Pick<BoardTask, 'state' | 'runs' | 'steps'> | null): Term | null {
   if (!t || t.state !== 'routing' && t.state !== 'running') return null;

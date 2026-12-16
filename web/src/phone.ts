@@ -9,6 +9,7 @@
 // events), refresh on live messages with a slow fallback timer that rests while the page is
 // hidden, and fetch the slim variants of the API (one project, a lite board).
 import './phone.css';
+import { PHONE_MQ, isPhone } from './phonemq';
 import { api, live, type LiveSession, type OpenSession, type BoardTask, type PlanLimit } from './api';
 import { h, morph, heldBy, keepBelow, tail, every } from './util';
 import { thinking } from './thinking';
@@ -33,8 +34,7 @@ import { pullToReload } from './pull';
 import { Place, forgetPlace } from './place';
 
 // phones in portrait, and phones on their side (short and touch-only); tablets keep the maps
-export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const isPhone = () => matchMedia(PHONE_MQ).matches;
+export { PHONE_MQ, isPhone };
 
 const STATE: Record<LiveSession['state'], string> = { 'needs-you': 'Needs you', working: 'Working', waiting: 'Your turn', idle: 'Idle', ended: 'Ended' };
 const TASK: Partial<Record<BoardTask['state'], string>> = { 'needs-you': 'Needs you', running: 'Running', queued: 'Queued', ready: 'Ready', routing: 'Routing', targets: 'Pick projects', unrouted: 'No project', failed: 'Failed' };
