@@ -440,8 +440,8 @@ export const api = {
   addTask: async (b: { id?: string; text: string; pid?: string | null; mode: PermMode; autoRun: boolean; pause?: boolean; model?: string | null; effort?: string | null;
     // written on the Analytics page, which shows amounts in this unit
     scope?: 'analytics'; unit?: 'plan' | 'api' }) => {
-    const r = await post('/api/board', b), d = await r.json();
-    if (!r.ok) throw new Error(d.error || String(r.status));
+    const r = await post('/api/board', b), d = await r.json().catch(() => null);
+    if (!r.ok || !d) throw Object.assign(new Error(d?.error || String(r.status)), { status: r.status });
     return d as { task: BoardTask };
   },
   taskOutput: (id: string) => get<{ sid: string; pid: string | null; project: string | null; tldr: string | null; summary: string | null; answer: string | null; text: string | null }>(`/api/board/${enc(id)}/output`),

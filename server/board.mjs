@@ -1135,6 +1135,9 @@ export function create({ id, text, pid, mode, autoRun, pause, model, effort, sco
   text = String(text || '').trim();
   if (!text) return { error: 'write a task first' };
   if (text.length > 8000) return { error: 'task is too long (8000 characters at most)' };
+  // the page sends again when the answer got lost on the way (sending.ts): still the one task
+  const sent = tasks.get(id);
+  if (sent && sent.text === text) return { task: view(sent) };
   // tasks bypass permissions unless the user picks "ask me"
   const t = { ...blank(), text, mode: toMode(mode), autoRun: !!autoRun, pause: !!pause, model: isPickable(model) ? model : null, effort: isEffort(effort) ? effort : null };
   if (/^[0-9a-f]{10}$/.test(id || '') && !tasks.has(id)) t.id = id;

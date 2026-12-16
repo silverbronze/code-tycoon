@@ -20,7 +20,7 @@ import './board.css';
 import { cityHash } from './routes';
 import { ConvBox } from './conv';
 import { answered } from './busy';
-import { guess, newTaskId, pendingTask, startStage, withPending } from './sending';
+import { guess, pendingTask, startStage, withPending, idFor, sendTask, type Unsent } from './sending';
 import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
 
 const STATE: Record<BoardTask['state'], string> = { routing: 'Finding project', unrouted: 'Pick project', targets: 'Pick projects', ready: 'Ready', queued: 'Queued', running: 'Running',
@@ -53,6 +53,7 @@ export class BoardPanel {
   // prompts just sent, drawn before the server has them, and what a click just started (sending.ts)
   private pending = new Map<string, BoardTask>();
   private over = new Map<string, Partial<BoardTask>>();
+  private unsent: Unsent = null; // the prompt put back in the box after a failed send
   private open = new Set<string>();
   private ticks = new Map<string, Set<string>>(); // fan-out: the projects ticked so far, per task
   private moreOpen = new Set<string>();
@@ -215,7 +216,7 @@ export class BoardPanel {
     if (!text) { this.text.focus(); return; }
     this.addErr.textContent = '';
     // the task is in the list and the box is free for the next one before the server answers
-    const id = newTaskId(), pid = this.pick.value || null;
+    const id = idFor(text, this.unsent), pid = this.pick.value || null;
     const unit = this.opts.analytics ? view.mode() : null;
     const b = { id, text, pid, mode: this.perm, autoRun: true, pause: false, ...this.model.value(), ...(unit ? { scope: 'analytics' as const, unit } : {}) };
     this.pending.set(id, pendingTask({ id, text, pid, project: unit ? 'Analytics' : pid === '*' ? 'All projects' : this.nameOf(pid), mode: this.perm, analytics: unit }));
@@ -225,12 +226,13 @@ export class BoardPanel {
     this.listEl.querySelector(`[data-key="row:${id}"]`)?.scrollIntoView({ block: 'nearest' });
     answered();
     try {
-      const { task } = await api.addTask(b);
-      if (this.data && !this.data.tasks.some(t => t.id === task.id)) this.data.tasks.unshift(task);
+      const task = await sendTask(() => api.addTask(b), () => !!this.data?.tasks.some(t => t.id === id));
+      if (task && this.data && !this.data.tasks.some(t => t.id === task.id)) this.data.tasks.unshift(task);
     } catch (e) {
       // not sent: the words go back in the box, in front of whatever was typed since
       if (!this.data?.tasks.some(t => t.id === id)) {
         this.text.value = [text, this.text.value.trim()].filter(Boolean).join('\n\n'); this.fitText();
+        this.unsent = { id, text };
         if (pid && !this.pick.value) this.pick.value = pid;
         this.addErr.textContent = 'Not sent: ' + (e as Error).message;
       }
@@ -300,6 +302,11 @@ export class BoardPanel {
     const all = withPending(base.tasks, this.pending.values(), this.over);
     const d: Board = { ...base, tasks: this.opts.analytics ? all.filter(t => t.analytics) : all };
     this.count = d.tasks.length;
+    // it had arrived after all: take its words out of the box again
+    if (this.unsent && base.tasks.some(t => t.id === this.unsent!.id)) {
+      if (promptOf(this.text) === this.unsent.text) { this.text.value = ''; this.fitText(); }
+      this.unsent = null; this.addErr.textContent = '';
+    }
     if (heldBy(this.el, () => this.render())) return; // a click in progress
     // On a touch screen nothing moves while a box has focus: a redraw there replaced the card
     // being typed in (its "2m ago" ticked), the keyboard closed and reopened and the page

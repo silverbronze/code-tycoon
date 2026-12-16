@@ -1,7 +1,7 @@
 // A sent prompt is on screen at once, before the server answers (web/src/sending.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-const { newTaskId, pendingTask, withPending, guess, startStage } = await import('../web/src/sending.ts');
+const { newTaskId, pendingTask, withPending, guess, startStage, sendTask, idFor } = await import('../web/src/sending.ts');
 
 const pend = (id, pid = null) => pendingTask({ id, text: 'do it', pid, project: null, mode: 'full', now: 5 });
 
@@ -37,4 +37,29 @@ test('every moment between sending and the session says what happens', () => {
   assert.equal(startStage({ state: 'running', pid: 'c:/x', runs: [] }), 'Planning the work');
   assert.equal(startStage({ state: 'running', pid: 'c:/x', runs: [{}] }), null);
   assert.equal(startStage({ state: 'running', pid: 'c:/x', runs: [], ran: true }), null); // the lite list leaves runs out
+});
+
+// regression: the answer to a sent prompt got lost, the page said "Not sent", and sending it again made a second task
+test('a lost answer is sent again quietly; only a real no comes back as an error', async () => {
+  const fail = status => Object.assign(new Error('x'), status ? { status } : {});
+  let n = 0;
+  const flaky = async () => { if (++n < 3) throw fail(n === 1 ? 504 : 0); return { task: pend('aaaaaaaaaa') }; };
+  assert.equal((await sendTask(flaky, () => false, [1, 1])).id, 'aaaaaaaaaa');
+  assert.equal(n, 3);
+  n = 0;
+  await assert.rejects(sendTask(async () => { n++; throw fail(400); }, () => false, [1, 1]));
+  assert.equal(n, 1);
+  n = 0;
+  await assert.rejects(sendTask(async () => { n++; throw fail(); }, () => false, [1, 1]));
+  assert.equal(n, 3);
+  n = 0; // a live message brought the task meanwhile
+  assert.equal(await sendTask(async () => { n++; throw fail(); }, () => n > 0, [1, 1]), null);
+  assert.equal(n, 1);
+});
+
+test('a prompt put back in the box keeps its id when sent unchanged', () => {
+  const u = { id: 'aaaaaaaaaa', text: 'do it' };
+  assert.equal(idFor('do it', u), u.id);
+  assert.notEqual(idFor('do it now', u), u.id);
+  assert.match(idFor('do it', null), /^[0-9a-f]{10}$/);
 });
