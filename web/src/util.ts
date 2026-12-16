@@ -108,11 +108,14 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<s
 // click (the "have to click twice" bug). heldBy(root, redo) returns true while a press that
 // started inside root is still down, and runs redo once after the release (the click has
 // fired by then), so a render just returns when it is held.
-// A press is held for 2 s at most: a native <select> list can swallow the release.
+// A press is held for 2 s at most: a native <select> list can swallow the release. A press in a
+// textarea has no limit: it is a drag of its corner (or of a selection), its release always
+// comes, and a redraw in the middle replaced the box under the pointer.
 let pressed: Element | null = null, pressedAt = 0, giveUp = 0;
 const held = new Map<Element, () => void>();
 addEventListener('pointerdown', e => { pressed = e.target as Element; pressedAt = Date.now(); }, true);
 const release = () => {
+  if (pressed instanceof HTMLTextAreaElement) keepSize(pressed);
   pressed = null; clearTimeout(giveUp);
   if (!held.size) return;
   const fns = [...held.values()]; held.clear();
@@ -131,9 +134,10 @@ export function skeleton(lines = 3, label = 'Loading') {
 
 export function heldBy(root: Element, redo: () => void) {
   if (!pressed || !root.contains(pressed)) return false;
+  const drag = pressed instanceof HTMLTextAreaElement;
   const left = 2000 - (Date.now() - pressedAt);
-  if (left <= 0) return false;
-  if (!held.size) giveUp = window.setTimeout(release, left);
+  if (left <= 0 && !drag) return false;
+  if (!held.size && !drag) giveUp = window.setTimeout(release, left);
   held.set(root, redo);
   return true;
 }
@@ -143,18 +147,36 @@ export function heldBy(root: Element, redo: () => void) {
 // Measuring collapses the box to height:auto for a moment; near the bottom of a scrolled page
 // that shortened the page, the browser clamped the scroll position, and the screen jumped on
 // every key typed. The scroll positions of its ancestors are put back after measuring.
+// A box whose corner was dragged keeps that height instead, also when a redraw replaces it by a
+// new box with the same data-k.
 const FITS = new WeakMap<HTMLTextAreaElement, () => void>();
+const fitted = new WeakMap<HTMLTextAreaElement, string>(); // the height fit() gave it
+const sizedEl = new WeakMap<HTMLTextAreaElement, number>(), sizedKey = new Map<string, number>();
+export function keepSize(ta: HTMLTextAreaElement) {
+  if (!FITS.has(ta) || !ta.style.height || ta.style.height === fitted.get(ta)) return;
+  const px = parseFloat(ta.style.height), k = ta.getAttribute('data-k');
+  if (!(px > 0)) return;
+  if (k) sizedKey.set(k, px); else sizedEl.set(ta, px);
+  FITS.get(ta)!();
+}
 export function autoGrow(ta: HTMLTextAreaElement) {
   const fit = () => {
     if (!ta.isConnected) return;
     const cs = getComputedStyle(ta);
     const max = parseFloat(cs.maxHeight) || Infinity;
+    const k = ta.getAttribute('data-k'), own = k ? sizedKey.get(k) : sizedEl.get(ta);
+    if (own) {
+      ta.style.height = Math.min(own, max) + 'px'; ta.style.overflowY = 'auto';
+      fitted.set(ta, ta.style.height);
+      return;
+    }
     const edge = cs.boxSizing === 'border-box' ? parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth) : -(parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom));
     const saved: [Element, number][] = [];
     for (let p = ta.parentElement; p; p = p.parentElement) if (p.scrollTop) saved.push([p, p.scrollTop]);
     ta.style.height = 'auto';
     const want = ta.scrollHeight + edge;
     ta.style.height = Math.min(want, max) + 'px';
+    fitted.set(ta, ta.style.height);
     ta.style.overflowY = want > max ? 'auto' : 'hidden';
     for (const [p, top] of saved) if (p.scrollTop !== top) p.scrollTop = top;
   };
