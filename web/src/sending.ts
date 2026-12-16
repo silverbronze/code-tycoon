@@ -45,6 +45,10 @@ export async function sendTask(send: () => Promise<{ task: BoardTask }>, here: (
 export type Unsent = { id: string; text: string } | null;
 export const idFor = (text: string, unsent: Unsent) => unsent?.text === text ? unsent.id : newTaskId();
 
+// The server answered with another task than the one sent: the same prompt is already under way
+// (sentAlready() in board.mjs). Says so, since the new row goes away again.
+export const twinNote = (id: string, task: Pick<BoardTask, 'id'> | null) => task && task.id !== id ? 'You already sent this one. It is in the list below.' : '';
+
 // what a click makes of a task, until the server says so itself; null = wait for the answer
 export function guess(t: BoardTask, action: string, b: Record<string, unknown>, nameOf: (pid: string) => string | null): Partial<BoardTask> | null {
   const go: Partial<BoardTask> = { state: 'running', error: null, wait: null };

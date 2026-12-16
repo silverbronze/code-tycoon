@@ -1,7 +1,7 @@
 // A sent prompt is on screen at once, before the server answers (web/src/sending.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-const { newTaskId, pendingTask, withPending, guess, startStage, sendTask, idFor } = await import('../web/src/sending.ts');
+const { newTaskId, pendingTask, withPending, guess, startStage, sendTask, idFor, twinNote } = await import('../web/src/sending.ts');
 
 const pend = (id, pid = null) => pendingTask({ id, text: 'do it', pid, project: null, mode: 'full', now: 5 });
 
@@ -62,4 +62,10 @@ test('a prompt put back in the box keeps its id when sent unchanged', () => {
   assert.equal(idFor('do it', u), u.id);
   assert.notEqual(idFor('do it now', u), u.id);
   assert.match(idFor('do it', null), /^[0-9a-f]{10}$/);
+});
+
+test('a prompt the server already had under another id says so', () => {
+  assert.equal(twinNote('aaaaaaaaaa', { id: 'aaaaaaaaaa' }), '');
+  assert.equal(twinNote('aaaaaaaaaa', null), '');
+  assert.match(twinNote('aaaaaaaaaa', { id: 'bbbbbbbbbb' }), /already sent/);
 });
