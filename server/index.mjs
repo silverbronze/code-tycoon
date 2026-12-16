@@ -10,7 +10,7 @@ import { PORT, TRANSCRIPT_DIRS, transcriptSlug, rel } from './paths.mjs';
 import { CODEX_DIR, isCodexFile, codexCwd, codexSlug } from './codex.mjs';
 import { GEMINI_DIR, isGeminiFile, geminiCwd, geminiSlug } from './gemini.mjs';
 import crypto from 'node:crypto';
-import { discover, indexFile, indexProject, listProjects, setTracked, trackedSet, refreshProjectAgg, backfillUsage, backfillResults, backfillCoach, repriceUsage } from './indexer.mjs';
+import { discover, indexFile, indexProject, listProjects, setTracked, setProjectName, trackedSet, refreshProjectAgg, backfillUsage, backfillResults, backfillCoach, repriceUsage } from './indexer.mjs';
 import { buildCity, invalidateScan, KIND_INDEX, KINDS } from './citymap.mjs';
 import { onHook, onTranscriptItems, onLive, openSessions, trackPlace, syncFromDb, sessions, listAlerts, dismissAlerts, alertOnce, decorateSessions, touchSession } from './live.mjs';
 import { sessionHealth, checkSession, review, insights, look, cosmetics, setCosmetic, taskFlags, weekly, fileHistory } from './analytics.mjs';
@@ -31,7 +31,7 @@ import { onReplies, listReplies, okAll as okAllReplies, repliesAction, replyCont
 import { onPerms, listPerms, onPermissionRequest, onPermTool, answerPerm, dropFor, dropRequest } from './perms.mjs';
 import { setPermBase } from './permrun.mjs';
 import { toMode } from './permmodes.mjs';
-import { onBoard, listBoard, taskModels, taskOfSession, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
+import { onBoard, listBoard, taskModels, taskOfSession, refreshProjectNames, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
 import { suggestNext } from './suggest.mjs';
 import { shotFile, headSha, SELF_ROOT } from './ship.mjs';
 import { voiceStatus, voiceCommand } from './voice.mjs';
@@ -663,6 +663,13 @@ const server = http.createServer(async (req, res) => {
         if (parts[3] === 'untrack' && req.method === 'POST') {
           setTracked(pid, false); cities.delete(pid);
           return send(res, 200, { ok: true }, req);
+        }
+        // {name}: what the project is called everywhere; empty = its folder's name
+        if (parts[3] === 'name' && req.method === 'POST') {
+          if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
+          const r = setProjectName(pid, JSON.parse(await readBody(req) || '{}').name);
+          if (!r.error) { cities.delete(pid); refreshProjectNames(); }
+          return send(res, r.error ? 400 : 200, r, req);
         }
         // git sync: GET the state, POST {pull, push} to switch, POST sync/now, POST sync/rebase
         if (parts[3] === 'sync') {

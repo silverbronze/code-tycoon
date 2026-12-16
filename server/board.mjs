@@ -136,7 +136,13 @@ function alias(root) {
   const w = String(n || '').toLowerCase().replace(/^@[^/]*\//, '').split(/[-_.\s]+/).filter(Boolean);
   return w.length >= 2 && !w.every(x => PLAIN.test(x)) ? w : null;
 }
-const names = (p, text) => p.name.length >= 3 && new RegExp(`(^|[^\\w-])${esc(p.name)}([^\\w-]|$)`, 'i').test(text)
+// A project named after its address ("codetycoon.dev") is also called by the part before the dot,
+// and still by its folder's name.
+function callNames(p) {
+  const bare = p.name.replace(/(\.(co|com|org|net))?\.[a-z]{2,}$/i, '');
+  return [...new Set([p.name, path.basename(p.root), ...(bare !== p.name && !PLAIN.test(bare.toLowerCase()) ? [bare] : [])])].filter(n => n.length >= 3);
+}
+const names = (p, text) => callNames(p).some(n => new RegExp(`(^|[^\\w-])${esc(n)}([^\\w-]|$)`, 'i').test(text))
   || !!p.alias && new RegExp(`(^|[^\\w-])${p.alias.map(esc).join('[\\s_-]*')}([^\\w-]|$)`, 'i').test(text);
 function about(root) {
   let out = '';
@@ -160,6 +166,15 @@ function profiles() {
     recent: [...new Set([...qS.all(p.id), ...qT.all(p.id)].map(r => String(r.title).slice(0, 70)))].slice(0, 8) }));
   profCache = { at: Date.now(), list };
   return list;
+}
+// Tasks carry their project's name: after a rename they show the new one.
+export function refreshProjectNames() {
+  profCache = null;
+  const now = new Map(db.prepare('SELECT id, name FROM projects').all().map(r => [r.id, r.name]));
+  for (const t of tasks.values()) {
+    const n = t.pid && now.get(t.pid);
+    if (n && n !== t.project) { t.project = n; save(t); }
+  }
 }
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -1460,6 +1475,7 @@ export function boardAction(id, action, b = {}) {
 for (const r of db.prepare('SELECT v FROM board ORDER BY created').all()) {
   try { const t = JSON.parse(r.v); tasks.set(t.id, t); } catch {}
 }
+refreshProjectNames();
 // tasks saved before steps: answers of earlier runs were already sent (runs used to pick
 // the answers to send by run number)
 for (const t of tasks.values()) {
