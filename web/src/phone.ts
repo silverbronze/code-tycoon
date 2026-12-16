@@ -1,10 +1,9 @@
 // Code Tycoon on a phone: give a task, see that it runs, answer what waits on you. Nothing else:
 // no city, no maps, no stats, no costs. Lists show titles only; a tap opens the rest.
 // main.ts picks these instead of Overview/CityView when isPhone().
-// - PhoneHome: two tabs. Sessions (the default): the task box, always open and pinned under the
-//   header, then what runs right now (sessions, and tasks not yet in a session). To-do (#/todo):
-//   "Needs you" (the board's to-do, only what asks for a decision), then "Finished tasks"
-//   (folded until tapped). Plan limits show only when one nears the end.
+// - PhoneHome: one page. The task box (pinned under the header), "Needs you" (every session and
+//   task that waits on the user, as cards), "Working" (what runs right now: tasks, then
+//   sessions), "Finished tasks" (folded until tapped). Plan limits show only when one nears the end.
 // - PhoneProject: the same for one project (reached from a notification or voice).
 // Both are built for a slow line (often through the relay): they subscribe `quiet` (no map
 // events), refresh on live messages with a slow fallback timer that rests while the page is
@@ -20,7 +19,7 @@ import { withoutSessions } from './sessiontasks';
 import { resetsAt } from './pulse';
 import { settingsButton } from './settings';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
-import { phoneSessions, chatHash, limitWarning, phoneTab, homeTab, tabHash, type PhoneTab } from './phonelist';
+import { phoneSessions, chatHash, limitWarning } from './phonelist';
 import { SetupBanner } from './setupbanner';
 import { answered } from './busy';
 import { newTaskId, pendingTask, startStage, withPending } from './sending';
@@ -81,10 +80,7 @@ export class PhoneHome {
   private limits: PlanLimit[] | null = null;
   private limitEl = h('div', { class: 'ph-slot' });
   private runEl = h('div', { class: 'ph-slot ph-run' });
-  private todoNone = h('div', { class: 'ph-slot ph-todo-none' });
-  private tab: PhoneTab = phoneTab(location.hash);
-  private tabs = h('nav', { class: 'ph-tabs', role: 'tablist' });
-  private onHash = () => { const t = homeTab(location.hash); if (t) this.show(t); };
+  private workHead = h('div', { class: 'ph-slot ph-work-h' });
   private off: () => void;
   private tick: ReturnType<typeof refresher>;
   private stopLimits: () => void;
@@ -102,18 +98,15 @@ export class PhoneHome {
     this.root = h('div', { class: 'phone home' + (desk ? ' desk' : ''), role: 'main' },
       h('header', { class: 'ph-top ph-head' }, h('div', { class: 'ph-bar' }, logo, h('span', { class: 'ph-grow' }),
         desk ? h('a', { class: 'chip ph-analytics', href: '#/analytics', title: 'Usage, sessions, how the models work, projects and their cities' }, 'Analytics') : null,
-        h('span', { class: 'vc-slot' }), settingsButton(false)), this.tabs),
+        h('span', { class: 'vc-slot' }), settingsButton(false))),
       this.setup?.el, this.limitEl, this.board.el);
-    // the board keeps its own boxes (task box, to-do, task list); the tabs only show and hide
-    // them (CSS, by the root's class), so typing and open cards survive a switch
-    this.board.el.append(this.runEl, this.todoNone);
+    // between the board's own boxes (task box, Needs you, task list, finished): phone.css orders them
+    this.board.el.append(this.workHead, this.runEl);
     parent.appendChild(this.root);
     // the task box pins right under the header: follow the header's height (notch, wrapping)
     const head = this.root.querySelector('.ph-head') as HTMLElement;
     this.ro = new ResizeObserver(() => this.root.style.setProperty('--ph-head', head.offsetHeight + 'px'));
     this.ro.observe(head);
-    addEventListener('hashchange', this.onHash);
-    this.show(this.tab, true);
     live.subscribe(null, true);
     // busy sessions send a message every few seconds: the list only needs to follow at this pace
     this.tick = refresher(() => this.render(), 2000);
@@ -132,47 +125,24 @@ export class PhoneHome {
     morph(this.limitEl, limitBanner(this.limits));
   }
 
-  // switch tabs: the address follows (replaceState, so Back still leaves the page) and a
-  // notification's #/todo lands on To-do even when the page is already open
-  private show(tab: PhoneTab, first = false) {
-    const was = this.tab;
-    this.tab = tab;
-    this.root.classList.toggle('tab-sessions', tab === 'sessions');
-    this.root.classList.toggle('tab-todo', tab === 'todo');
-    if (location.hash !== tabHash(tab) && !(tab === 'sessions' && !location.hash)) history.replaceState(null, '', tabHash(tab));
-    if (!first && was !== tab) this.root.scrollTop = 0;
-    this.drawTabs();
-  }
-
-  private drawTabs() {
-    const run = this.runN, need = this.board.needN;
-    const tab = (t: PhoneTab, label: string, n: number, alert = false) =>
-      h('button', { class: 'ph-tab' + (this.tab === t ? ' on' : ''), role: 'tab', 'aria-selected': String(this.tab === t), 'data-key': 'tab:' + t,
-        onclick: () => this.show(t) }, label, n ? h('span', { class: 'ph-tab-n' + (alert ? ' alert' : '') }, n) : null);
-    morph(this.tabs, tab('sessions', 'Sessions', run), tab('todo', 'To-do', need, true));
-  }
-  private runN = 0;
-
   private draw() {
     const all = this.sessions;
     if (!all || !this.board) return;
     if (heldBy(this.root, () => this.draw())) return;
-    // a session with a reply card in "Needs you" shows there only; a running task is listed
+    // a session with a reply card under "Needs you" shows there only; a running task is listed
     // once, as its own row in the board's list: the same row from Enter until it is done
-    const cards = phoneSessions(all, this.board.sids());
-    this.board.showSessions(cards.map(s => s.id), taskSids(all));
-    // the tasks stand first, right under the box, in the board's list
-    // (one that waits on you, needs-you or not merged, is a To-do card: phone.css hides it here)
-    const tasks = [...this.board.el.querySelectorAll('.bd-list .bd-task-row')].filter(r => !r.closest('.ph-fin') && !r.querySelector(':scope > .bd-main > .bd-state.needs-you')).length;
-    this.runN = cards.length + tasks;
-    morph(this.runEl, cards.length ? sect('Your sessions', cards.length, h('div', { class: 'ph-list' }, ...cards.map(s => sessionCard(s, null))))
-      : !tasks ? h('p', { class: 'ph-none ph-quiet', 'data-key': 'quiet' }, 'Nothing runs right now. Write a task above to start one.') : null);
-    const noTodo = !this.board.needN && !this.board.el.querySelector('.bd-todo > *, .ph-fin');
-    morph(this.todoNone, noTodo ? h('p', { class: 'ph-none ph-quiet', 'data-key': 'quiet' }, 'Nothing waits on you.') : null);
-    this.drawTabs();
+    const open = phoneSessions(all, this.board.sids());
+    const cards = open.filter(s => s.state !== 'needs-you');
+    this.board.showSessions(open.map(s => s.id), taskSids(all), open.filter(s => s.state === 'needs-you')
+      .map(s => ({ id: s.id, sig: s.title || '', card: () => sessionCard(s, null) })));
+    // the tasks stand first, in the board's list; its own sessions follow
+    const n = cards.length + this.board.el.querySelectorAll('.bd-list > .bd-task-row').length;
+    morph(this.workHead, n ? h('h2', { class: 'ph-h', 'data-key': 'working' }, 'Working', h('span', {}, n)) : null);
+    morph(this.runEl, cards.length ? h('div', { class: 'ph-list', 'data-key': 'sessions' }, ...cards.map(s => sessionCard(s, null)))
+      : !n && !this.board.needN ? h('p', { class: 'ph-none ph-quiet', 'data-key': 'quiet' }, 'Nothing runs right now. Write a task above to start one.') : null);
   }
 
-  dispose() { this.tick.stop(); this.stopLimits(); this.off(); this.ro.disconnect(); removeEventListener('hashchange', this.onHash); this.board.dispose(); this.setup?.dispose(); this.root.remove(); }
+  dispose() { this.tick.stop(); this.stopLimits(); this.off(); this.ro.disconnect(); this.board.dispose(); this.setup?.dispose(); this.root.remove(); }
 }
 
 // ------------------------------------------------------------------ one project
@@ -297,9 +267,9 @@ export class PhoneProject {
   private taskSid = new Map<string, string>();
   private task(t: BoardTask) {
     const sid = this.taskSid.get(t.id) || t.sid;
-    // the state and title only: a tap opens its conversation (or the to-do, for a question)
+    // the state and title only: a tap opens its conversation (or the home page's Needs you, for a question)
     const stage = startStage(t);
-    return h('div', { class: 'ph-task ' + t.state + (t.pending ? ' sending' : '') + (sid ? ' link' : ''), 'data-key': 't:' + t.id, onclick: t.state === 'needs-you' ? () => { location.hash = '#/todo'; } : sid ? () => { location.hash = chatHash(this.pid, sid); } : null },
+    return h('div', { class: 'ph-task ' + t.state + (t.pending ? ' sending' : '') + (sid ? ' link' : ''), 'data-key': 't:' + t.id, onclick: t.state === 'needs-you' ? () => { location.hash = '#/'; } : sid ? () => { location.hash = chatHash(this.pid, sid); } : null },
       h('div', { class: 'ph-row' }, h('span', { class: 'ph-tstate ' + t.state }, t.pending ? 'Starting' : TASK[t.state] || t.state)),
       h('div', { class: 'ph-title' }, t.text.split('\n')[0].slice(0, 140)),
       stage ? h('div', { class: 'bd-line bd-going' }, thinking(t.id, stage), h('span', {}, stage)) : null);

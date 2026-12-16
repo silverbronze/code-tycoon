@@ -23,7 +23,7 @@
 .board .chip { cursor: pointer; }
 .board .chip:disabled { opacity: 0.5; cursor: default; }
 
-/* your to-do */
+/* what needs you */
 .bd-todo { margin-top: 14px; }
 .bd-todo:empty { display: none; }
 .bd-todo-h { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
@@ -81,9 +81,6 @@
 .bd-meta i { font-style: normal; font-size: 12px; }
 .bd-acts { display: flex; gap: 6px; justify-content: flex-end; }
 .bd-detail { padding: 2px 10px 12px; }
-/* the project picker on the row of a task that waits for its project (rowPick) */
-.bd-pick { padding: 0 10px 12px 134px; }
-.bd-pick .bd-q { margin-bottom: 4px; }
 /* an open task: its conversation as VS Code shows it (conv.ts), then what the board adds */
 .bd-conv { margin: 4px 0 8px; }
 .bd-work.bare { border-left: 0; padding: 0; margin: 0 0 6px; }
@@ -133,11 +130,11 @@
   .bd-body, .bd-meta, .bd-acts { grid-column: 1 / -1; }
   .bd-meta { flex-direction: row; gap: 8px; text-align: left; }
   .bd-acts { justify-content: flex-start; }
-  .bd-detail, .bd-pick { padding-left: 10px; }
+  .bd-detail { padding-left: 10px; }
   .bd-hint { display: none; }
 }
 
-/* a finished task in the to-do: no alarm, just the one-liner */
+/* a finished task's card: no alarm, just the one-liner */
 .bd-item.done { border-left-color: var(--line-2); }
 .bd-item.done .bd-q { font-weight: 500; }
 /* the session's full reply (showOutput), over the page */
@@ -191,6 +188,6 @@
 .chip.ghost.bd-sug { border: 1px solid var(--line); background: var(--bg); }
 .chip.ghost.bd-sug.ready { border-style: dashed; border-color: var(--line-2); }
 @media (hover: hover) and (pointer: fine) { .board:not(.phone-board) .bd-sug { display: none; } }
-/* a to-do card that needs no answer shows the next step it proposes, desktop too (autosug.ts) */
+/* a card that needs no answer shows the next step it proposes, desktop too (autosug.ts) */
 @media (hover: hover) and (pointer: fine) { .board:not(.phone-board) .bd-sug.auto.ready { display: flex; } }
 .bd-ans.has-sug:focus::placeholder { color: var(--dim); }

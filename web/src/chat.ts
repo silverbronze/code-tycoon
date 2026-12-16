@@ -25,7 +25,7 @@ export class ChatView {
   // the header's content is redrawn; the mic's spot (voice.ts docks it there) sits outside it,
   // or each redraw would take the mic out and it would blink back a second later
   private head = h('div', { class: 'ch-hmain' });
-  // a finished turn's reply, with the to-do card's OK and Commit / Merge (replies.mjs)
+  // a finished turn's reply, with the home card's OK and Commit / Merge (replies.mjs)
   private replyEl = h('div', { class: 'ch-reply' });
   private reply: Reply | null = null;
   private replyMsg = '';
@@ -186,7 +186,7 @@ export class ChatView {
     morph(this.replyEl, h('div', { class: 'ch-rcol' },
       h('span', { class: 'ch-rline', title: bar.line }, this.replyMsg || 'Finished · ' + bar.line),
       bar.merge ? h('button', { class: 'chip', disabled: this.replyBusy || r.merging, onclick: () => act('merge') }, r.merging ? 'Merging…' : bar.merge) : null,
-      h('button', { class: 'chip go', disabled: this.replyBusy, title: 'Seen: take it off your to-do', onclick: () => act('ok') }, 'OK')));
+      h('button', { class: 'chip go', disabled: this.replyBusy, title: 'Seen: take it off your list', onclick: () => act('ok') }, 'OK')));
   }
 
   private render() {

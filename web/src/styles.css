@@ -296,8 +296,6 @@ select.ctl { background: var(--panel-solid); flex: none; }
 .an-board.phone-board { margin-top: 0; }
 .an-board.phone-board .bd-compose .bd-row .mp-btn { grid-column: 1 / -1; }
 .an-board .bd-list:not(:empty) { margin-top: 12px; }
-.an-board .bd-list:has(> .ph-fin:only-child) { padding: 0; border: 0; background: none; }
-.an-board .ph-fin:only-child { margin-top: 0; }
 .an-title { margin: 0; font: 600 26px/1.2 var(--ui); }
 .an-grow { flex: 1; }
 .an-top .ov-switches { padding-top: 0; align-self: center; }

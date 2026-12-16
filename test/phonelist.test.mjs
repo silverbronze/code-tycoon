@@ -1,11 +1,11 @@
 // Phone lists show each session once (web/src/phonelist.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-const { phoneSessions, chatHash, foldReply, plainPreview, replyBar, needsAnswer, phoneReply, limitWarning, phoneTab, homeTab, tabHash, rowPicker } = await import('../web/src/phonelist.ts');
+const { phoneSessions, chatHash, foldReply, plainPreview, replyBar, needsAnswer, phoneReply, limitWarning, waitsOnYou, showsAsWorking } = await import('../web/src/phonelist.ts');
 
 const s = (id, state, since = 1) => ({ id, state, since });
 
-// regression: on the phone home the same session showed as a reply card in the to-do and as an open session card below it
+// regression: on the phone home the same session showed as a reply card and as an open session card below it
 test('a session shown elsewhere on the page is left out of the list', () => {
   const r = phoneSessions([s('a', 'waiting'), s('b', 'working')], new Set(['a']));
   assert.deepEqual(r.map(x => x.id), ['b']);
@@ -96,25 +96,18 @@ test('plan limits show only near the end, fullest first', () => {
   assert.deepEqual(limitWarning(null), []);
 });
 
-test('the phone home opens on Sessions; #/todo opens To-do', () => {
-  assert.equal(phoneTab(''), 'sessions');
-  assert.equal(phoneTab('#/'), 'sessions');
-  assert.equal(phoneTab('#/todo'), 'todo');
-  assert.equal(phoneTab('#/p/x'), 'sessions');
-  assert.equal(phoneTab(tabHash('todo')), 'todo');
-  assert.equal(phoneTab(tabHash('sessions')), 'sessions');
+// regression: with the To-do tab gone, Needs you and Working are on one page: a task that waits on
+// the user (a question, its project to pick, a step to check, a stuck merge) showed in both
+test('a task that waits on you is under Needs you, not under Working too', () => {
+  for (const x of ['needs-you', 'unrouted', 'targets', 'paused']) assert.equal(waitsOnYou(x), true, x);
+  for (const x of ['routing', 'ready', 'queued', 'running', 'done', 'failed', 'stopped']) assert.equal(waitsOnYou(x), false, x);
+  assert.equal(waitsOnYou('done', true), true, 'finished, its branch not merged');
 });
 
-// regression: a task the router couldn't place showed "Pick project" on its row with no picker
-// there (the picker sat only in the To-do tab), so there was no way to pick from where it showed
-test('a task waiting for its project carries the picker on its row', () => {
-  assert.equal(rowPicker('unrouted'), 'route');
-  assert.equal(rowPicker('targets'), 'targets');
-  for (const s of ['routing', 'ready', 'running', 'needs-you', 'done', 'failed']) assert.equal(rowPicker(s), null);
-});
-
-// regression: leaving the home for Analytics, the home took the new address as its own and put '#/' back; Analytics' Home button then did nothing
-test('the home page only follows its own addresses', () => {
-  assert.deepEqual(['', '#', '#/', '#/todo'].map(homeTab), ['sessions', 'sessions', 'sessions', 'todo']);
-  for (const x of ['#/analytics', '#/analytics/llm', '#/p/c%3A%2Fx', '#/p/c%3A%2Fx/chat/a']) assert.equal(homeTab(x), null, x);
+test('a change in several projects stays under Working while one of them still runs', () => {
+  const run = { waits: false, finished: false }, ask = { waits: true, finished: false }, done = { waits: false, finished: true };
+  assert.equal(showsAsWorking([run]), true);
+  assert.equal(showsAsWorking([ask]), false);
+  assert.equal(showsAsWorking([ask, run]), true);
+  assert.equal(showsAsWorking([ask, done]), false);
 });
