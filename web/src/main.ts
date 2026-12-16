@@ -7,7 +7,9 @@ import { Voice } from './voice';
 import { PhoneHome, PhoneProject, PHONE_MQ, isPhone } from './phone';
 import { markEntry } from './nav';
 import { analyticsHash } from './analytics';
-import { projectRoute } from './routes';
+import { TaskSidebar } from './sidebar';
+import { TaskPage } from './taskpage';
+import { projectRoute, taskRoute } from './routes';
 import { installMotion, turnPage } from './motion';
 
 installBusy(); // press ripple + working sweep + ✓/✕ on any clicked control (busy.ts)
@@ -18,6 +20,7 @@ type View = { dispose(): void; focusWhenReady?(sid: string): void };
 let view: View | null = null;
 let viewPid: string | null = null;
 let viewKind: unknown = null;
+let side: TaskSidebar | null = null; // desktop: the tasks, beside the home, a project's page and a task's
 let seq = 0;
 
 // The desktop views are loaded on demand: the city brings three.js and the maps (most of the
@@ -37,6 +40,14 @@ async function route() {
     const Kind: any = await busyWhile(desktopOverview());
     if (my !== seq) return;
     show(() => new Kind(app, tab), null, 'analytics');
+    return;
+  }
+  // #/task/<id>: one board task, followed as it works (taskpage.ts)
+  const task = taskRoute(location.hash);
+  if (task) {
+    if (viewPid === 'task:' + task && viewKind === TaskPage && view) return;
+    ++seq;
+    show(() => new TaskPage(app, task), 'task:' + task, TaskPage);
     return;
   }
   const r = projectRoute(location.hash);
@@ -59,7 +70,9 @@ function show(make: () => View, pid: string | null, key: unknown) {
   viewPid = pid; viewKind = key;
   const swap = () => {
     if (viewPid !== pid || viewKind !== key) return; // another page was asked for meanwhile
-    const old = view;
+    const old = view, beside = !isPhone() && (key === PhoneHome || key === PhoneProject || key === TaskPage);
+    if (beside) side ||= new TaskSidebar(app);
+    side?.show(beside, key === TaskPage ? pid!.slice(5) : null);
     view = make();
     old?.dispose();
     // the first page fades in (opacity only: a transform here would become the containing block

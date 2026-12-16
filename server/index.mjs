@@ -604,7 +604,7 @@ const server = http.createServer(async (req, res) => {
         if (req.method !== 'POST' && parts[2] && parts[3] === 'output') { const r = taskOutput(parts[2]); return send(res, r.error ? 404 : 200, r, req); }
         // the model and effort picker (GET .../models?pid=)
         if (req.method !== 'POST' && parts[2] === 'models') return send(res, 200, taskModels(u.searchParams.get('pid')), req);
-        if (req.method !== 'POST') return send(res, 200, listBoard({ pid: u.searchParams.get('pid'), lite: u.searchParams.get('lite') === '1' }), req);
+        if (req.method !== 'POST') return send(res, 200, listBoard({ pid: u.searchParams.get('pid'), lite: u.searchParams.get('lite') === '1', id: u.searchParams.get('id') }), req);
         if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
         const b = JSON.parse(await readBody(req) || '{}');
         const r = parts[2] ? boardAction(parts[2], parts[3], b) : createTask(b);
