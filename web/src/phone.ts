@@ -22,9 +22,11 @@ import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswit
 import { phoneSessions, chatHash, sessionOf, limitWarning } from './phonelist';
 import { SetupBanner } from './setupbanner';
 import { answered } from './busy';
-import { pendingTask, startStage, withPending, idFor, sendTask, twinNote, type Unsent } from './sending';
+import { pendingTask, startStage, withPending, idFor, sendTask, tellSent, twinNote, type Unsent } from './sending';
 import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
 import { enterSends, sendHint, SEND_KEY } from './enter';
+import { arrived, notSent, openTask } from './opentask';
+import { taskHash } from './routes';
 import { openHistory } from './history';
 import { pullToReload } from './pull';
 
@@ -76,7 +78,9 @@ function limitBanner(limits: PlanLimit[] | null) {
 // ------------------------------------------------------------------ home
 export class PhoneHome {
   root: HTMLDivElement;
-  private board = new BoardPanel({ phone: true, onChange: () => this.draw() });
+  private desk = !isPhone();
+  // on the desktop the tasks stand in the sidebar, and a new one opens on its own page
+  private board = new BoardPanel({ phone: true, side: this.desk, onAdded: this.desk ? openTask : undefined, onChange: () => this.draw() });
   private sessions: OpenSession[] | null = null;
   private limits: PlanLimit[] | null = null;
   private limitEl = h('div', { class: 'ph-slot' });
@@ -94,7 +98,7 @@ export class PhoneHome {
   // as the phone), plus the first-run setup box and a link to Analytics, where every number,
   // project card and the cities live (overview.ts).
   constructor(parent: HTMLElement) {
-    const desk = !isPhone();
+    const desk = this.desk;
     const logo = h('img', { class: 'ph-logo', src: '/logo-light.svg', alt: 'Code Tycoon' });
     if (desk) this.setup = new SetupBanner();
     this.root = h('div', { class: 'phone home' + (desk ? ' desk' : ''), role: 'main' },
@@ -142,7 +146,7 @@ export class PhoneHome {
     const n = cards.length + this.board.el.querySelectorAll('.bd-list > .bd-task-row').length;
     morph(this.workHead, n ? h('h2', { class: 'ph-h', 'data-key': 'working' }, 'Working', h('span', {}, n)) : null);
     morph(this.runEl, cards.length ? h('div', { class: 'ph-list', 'data-key': 'sessions' }, ...cards.map(s => sessionCard(s, null)))
-      : !n && !this.board.needN ? h('p', { class: 'ph-none ph-quiet', 'data-key': 'quiet' }, 'Nothing runs right now. Write a task above to start one.') : null);
+      : !n && !this.board.needN && !this.desk ? h('p', { class: 'ph-none ph-quiet', 'data-key': 'quiet' }, 'Nothing runs right now. Write a task above to start one.') : null);
   }
 
   dispose() { this.offPull?.(); this.tick.stop(); this.stopLimits(); this.off(); this.ro.disconnect(); this.board.dispose(); this.setup?.dispose(); this.root.remove(); }
@@ -223,21 +227,28 @@ export class PhoneProject {
     const id = idFor(text, this.unsent);
     const b = { id, text, pid: this.pid, mode: this.perm, autoRun: true, ...this.model.value() };
     this.pending.set(id, pendingTask({ id, text, pid: this.pid, project: null, mode: this.perm }));
+    tellSent({ sent: this.pending.get(id)! });
     this.text.value = ''; clearFiles(this.text); this.addMsg.textContent = '';
     if (matchMedia('(pointer: coarse)').matches) this.text.blur();
     this.draw();
     answered();
+    const desk = !isPhone();
+    if (desk) openTask(id);
     try {
       const task = await sendTask(() => api.addTask(b), () => !!this.tasks?.some(t => t.id === id));
       this.tasks ||= [];
       if (task && !this.tasks.some(t => t.id === task.id)) this.tasks.unshift(task);
       const note = twinNote(id, task);
       if (note) this.addMsg.textContent = note;
+      arrived(id, task);
     } catch (e) {
-      if (!this.tasks?.some(t => t.id === id)) {
+      const here = this.tasks?.some(t => t.id === id), error = (e as Error).message;
+      if (here || !desk) tellSent({ settled: id, task: null });
+      else notSent({ id, text, pid: this.pid, error }); // its page is open: the words go to the home's box
+      if (!here && !desk) {
         this.text.value = [text, this.text.value.trim()].filter(Boolean).join('\n\n');
         this.unsent = { id, text };
-        this.addMsg.textContent = 'Not sent: ' + (e as Error).message;
+        this.addMsg.textContent = 'Not sent: ' + error;
       }
     }
     this.pending.delete(id);
@@ -284,7 +295,7 @@ export class PhoneProject {
     const sid = sessionOf(t, this.taskSid.get(t.id));
     // the state and title only: a tap opens its conversation (or the home page's Needs you, for a question)
     const stage = startStage(t);
-    return h('div', { class: 'ph-task ' + t.state + (t.pending ? ' sending' : '') + (sid ? ' link' : ''), 'data-key': 't:' + t.id, onclick: t.state === 'needs-you' ? () => { location.hash = '#/'; } : sid ? () => { location.hash = chatHash(this.pid, sid); } : null },
+    return h('div', { class: 'ph-task ' + t.state + (t.pending ? ' sending' : '') + (sid || !isPhone() ? ' link' : ''), 'data-key': 't:' + t.id, onclick: !isPhone() ? () => { location.hash = taskHash(t.id); } : t.state === 'needs-you' ? () => { location.hash = '#/'; } : sid ? () => { location.hash = chatHash(this.pid, sid); } : null },
       h('div', { class: 'ph-row' }, h('span', { class: 'ph-tstate ' + t.state }, t.pending ? 'Starting' : TASK[t.state] || t.state)),
       h('div', { class: 'ph-title' }, t.text.split('\n')[0].slice(0, 140)),
       stage ? h('div', { class: 'bd-line bd-going' }, thinking(t.id, stage), h('span', {}, stage)) : null);

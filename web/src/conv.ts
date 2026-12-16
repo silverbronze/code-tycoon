@@ -9,8 +9,10 @@ import './conv.css';
 import { api, type Conversation, type ConvMsg } from './api';
 import { h, morph, every, shortTime, scrollerOf } from './util';
 import { md } from './md';
+import { glide } from './motion';
 import { thinking } from './thinking';
-import { endOf, endWords, foldTurns, keyOf, thoughtWords, type Ended, type Fold, type Step, type ToolMsg } from './convfold';
+import { Follow } from './follow';
+import { keepRead, endOf, endWords, foldTurns, keyOf, thoughtWords, type Ended, type Fold, type Step, type ToolMsg } from './convfold';
 
 type Opts = { from: number; live: boolean; pid: string | null };
 type Child = Node | string | null | false;
@@ -168,7 +170,10 @@ const diff = (s: string) => h('pre', {}, ...s.split('\n').map(l => h('span', { c
 export type BoxTask = { sid: string | null; pid: string | null; text: string; live: boolean; stage: string | null };
 export class ConvBox {
   private list = h('div', { class: 'cv-list' });
-  private conv = new ConvList(this.list, () => this.draw());
+  private conv = new ConvList(this.list, () => {
+    // opened or closed by the reader: they look at that now, not at the last line
+    this.follow.on = false; this.draw(); this.scrolled();
+  });
   el = h('div', { class: 'cv-box', 'data-side': '', tabindex: '0', role: 'log', 'aria-label': 'The conversation' }, this.list);
   private t: BoxTask;
   private data: Conversation | null = null;
@@ -176,15 +181,32 @@ export class ConvBox {
   private busy = false;
   private limit = 400;
   private top = 0;
-  private atEnd = true;
+  private follow = new Follow();
+  private ro: ResizeObserver;
   private stop: () => void;
 
-  constructor(t: BoxTask) {
+  // onFollow: it started or stopped following the last line (the task's page shows its ↓ button)
+  constructor(t: BoxTask, private onFollow: (on: boolean) => void = () => {}) {
     this.t = t;
-    this.el.addEventListener('scroll', () => { if (!this.el.isConnected) return; this.top = this.el.scrollTop; this.atEnd = this.el.scrollHeight - this.top - this.el.clientHeight < 60; }, { passive: true });
+    this.el.addEventListener('scroll', () => this.scrolled(), { passive: true });
+    // a taller prompt box or a picture that loaded: the last line stays in view
+    this.ro = new ResizeObserver(() => {
+      if (!this.el.isConnected) return;
+      this.follow.sized(this.el.scrollHeight, this.el.clientHeight);
+      if (this.follow.on) this.el.scrollTop = this.el.scrollHeight;
+    });
+    this.ro.observe(this.el); this.ro.observe(this.list);
     this.stop = every(3000, () => { if (this.t.live) this.load(); });
     this.draw(); this.load();
   }
+  private scrolled() {
+    if (!this.el.isConnected) return;
+    this.top = this.el.scrollTop;
+    this.follow.scrolled(this.top, this.el.scrollHeight, this.el.clientHeight);
+    this.onFollow(this.follow.on);
+  }
+  // to the last line, and follow it from there
+  toEnd() { this.follow.on = true; this.onFollow(true); this.el.scrollTo({ top: this.el.scrollHeight, behavior: glide() }); }
   get missing() { return this.gone || !this.t.sid; }
   set(t: BoxTask) {
     const was = this.t;
@@ -195,12 +217,12 @@ export class ConvBox {
   }
   mount(slot: Element) {
     if (this.el.parentElement === slot) return;
-    const top = this.top, end = this.atEnd;
+    const top = this.top, end = this.follow.on;
     slot.append(this.el);
     this.conv.measure();
     this.el.scrollTop = end ? this.el.scrollHeight : top;
   }
-  dispose() { this.stop(); this.conv.dispose(); this.el.remove(); }
+  dispose() { this.stop(); this.ro.disconnect(); this.conv.dispose(); this.el.remove(); }
 
   private async load() {
     const sid = this.t.sid;
@@ -210,13 +232,14 @@ export class ConvBox {
       const r = await api.conversation(sid, this.limit, this.data?.ver || '');
       if (sid !== this.t.sid) return;
       this.gone = false;
-      if (!('same' in r)) { this.data = r; this.draw(); }
+      // reading further up: what is on screen stays, though the server sends a later stretch
+      if (!('same' in r)) { this.data = this.follow.on || !this.data ? r : keepRead(this.data, r); this.draw(); }
     } catch (e: any) { if (sid === this.t.sid && !this.data && e.status === 404) { this.gone = true; this.draw(); } }
     finally { this.busy = false; if (sid !== this.t.sid) this.load(); }
   }
 
   private draw() {
-    const d = this.data, more = d ? d.total - d.messages.length : 0, end = this.atEnd;
+    const d = this.data, more = d ? d.total - d.messages.length : 0, end = this.follow.on;
     morph(this.list,
       more > 0 ? h('button', { class: 'chip cv-earlier', 'data-key': 'more', onclick: () => {
         this.limit += 1000; if (this.data) this.data.ver = ''; const keep = this.el.scrollHeight - this.el.scrollTop;

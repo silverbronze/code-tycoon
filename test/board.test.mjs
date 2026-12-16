@@ -220,6 +220,11 @@ test('one change for several projects waits for the user to confirm them, then f
   const kids = listBoard().tasks.filter(x => x.group?.id === t.id);
   assert.deepEqual(kids.map(x => x.project).sort(), ['alpha', 'beta']);
   assert.ok(kids.every(x => x.group.fan && x.state === 'ready'));
+  // a task's own page loads that task, with its twins in the other projects, and nothing else
+  assert.ok(listBoard().tasks.length > 2);
+  for (const x of kids) assert.deepEqual(listBoard({ id: x.id }).tasks.map(k => k.id).sort(), kids.map(k => k.id).sort());
+  assert.deepEqual(listBoard({ id: 'old-paused' }).tasks.map(k => k.id), ['old-paused']);
+  assert.deepEqual(listBoard({ id: 'nope' }).tasks, []);
   for (const x of kids) boardAction(x.id, 'delete');
 });
 
@@ -557,4 +562,13 @@ test('a base that moves while conflicts are resolved gets another round', async 
   assert.equal(d.wt.merge.state, 'merged', d.wt.merge.why);
   assert.equal(agent.pending('[t-moved]'), 0);
   assert.match(fs.readFileSync(path.join(root, 'src/app.js'), 'utf8'), /task\+one\+two/);
+});
+
+test('the light list says how a task\'s merge and ship stand, and nothing more of them', () => {
+  const full = listBoard().tasks.find(t => t.wt?.merge && t.ship), lite = listBoard({ lite: true }).tasks;
+  assert.ok(full, 'an earlier test merged and shipped a task');
+  const l = lite.find(t => t.id === full.id);
+  assert.deepEqual(l.wt, { merge: { state: full.wt.merge.state } });
+  assert.deepEqual(l.ship, { state: full.ship.state });
+  assert.equal(lite.length, listBoard().tasks.length); // no pid: every project's tasks
 });

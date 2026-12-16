@@ -94,11 +94,12 @@ function save(t, pub = true) {
   if (pub) for (const l of listeners) l({ type: 'board', task: view(t) });
 }
 
-// lite (the phone's project page): one project's tasks as one-liners, without runs, steps,
-// questions or worktrees, and without the picker lists; the whole board was ~330 KB a refresh
+// lite (the project page; the desktop's sidebar, all projects): tasks as one-liners, without runs,
+// steps or questions, of the worktree and the ship only their state, and without the picker lists; the whole board was ~330 KB a refresh
 const liteView = t => ({ id: t.id, pid: t.pid, project: t.project, state: t.state, text: t.text.slice(0, 300), tldr: t.tldr || null,
   summary: t.summary ? t.summary.slice(0, 300) : null, error: t.error ? String(t.error).slice(0, 300) : null,
-  created: t.created, updated: t.updated, open: openAsks(t).length, asks: [], runs: [], steps: [], ran: t.runs.length > 0 });
+  created: t.created, updated: t.updated, open: openAsks(t).length, asks: [], runs: [], steps: [], wt: t.wt?.merge ? { merge: { state: t.wt.merge.state } } : null, ship: t.ship ? { state: t.ship.state } : null,
+  group: t.group ? { id: t.group.id, i: t.group.i, n: t.group.n, fan: t.group.fan } : null, ran: t.runs.length > 0 });
 // the sessions the board ran: their finished turns are on the board already, not in replies.mjs
 export function boardSids() {
   const s = new Set();
@@ -113,8 +114,10 @@ export function taskModels(pid = null) {
   return { ...modelGroups(db.prepare('SELECT model FROM sessions WHERE model IS NOT NULL GROUP BY model ORDER BY MAX(last_ts) DESC LIMIT 20').all().map(r => r.model)),
     project: pid ? effectiveModel(projectModel(pid)) : null };
 }
-export function listBoard({ pid = null, lite = false } = {}) {
-  const list = [...tasks.values()].filter(t => !pid || t.pid === pid);
+// id: one task for its own page, with the other projects of its fan-out; the whole board is ~900 KB
+export function listBoard({ pid = null, lite = false, id = null } = {}) {
+  const fan = id && tasks.get(id)?.group?.fan ? tasks.get(id).group.id : null;
+  const list = [...tasks.values()].filter(t => (!pid || t.pid === pid) && (!id || t.id === id || !!fan && t.group?.fan && t.group.id === fan));
   if (lite) return { tasks: list.sort((a, b) => b.created - a.created).map(liteView), projects: [], ships: {} };
   const { models, groups } = taskModels();
   return { tasks: list.sort((a, b) => b.created - a.created).map(view),

@@ -414,7 +414,8 @@ export const api = {
   rerunSetupAudit: async () => { const r = await post('/api/setup/audit'); return r.json() as Promise<{ running: boolean; error: string | null; result: SetupAudit | null }>; },
   setSync: async (pid: string, b: { pull?: boolean; push?: boolean }) => { const r = await post(`/api/projects/${enc(pid)}/sync`, b), d = await r.json(); if (!r.ok) throw new Error(d.error || String(r.status)); return d as SyncStatus; },
   syncNow: async (pid: string, how: 'now' | 'rebase') => { const r = await post(`/api/projects/${enc(pid)}/sync/${how}`, {}), d = await r.json(); if (!r.ok) throw new Error(d.error || String(r.status)); return d; },
-  board: () => get<Board>('/api/board'),
+  // id: one task, with the other projects of its fan-out (its own page)
+  board: (id?: string) => get<Board>('/api/board' + (id ? '?id=' + enc(id) : '')),
   replies: () => get<{ replies: Reply[] }>('/api/replies'),
   perms: () => get<{ perms: PermRequest[] }>('/api/perms'),
   answerPerm: async (id: string, b: PermAnswer) => {
@@ -436,7 +437,8 @@ export const api = {
   },
   repliesOkAll: async () => { const r = await post('/api/replies/ok-all', {}); if (!r.ok) throw new Error(String(r.status)); },
   // one project's tasks as one-liners (phone): no runs, steps, questions or picker lists
-  boardLite: (pid: string) => get<Board>(`/api/board?pid=${enc(pid)}&lite=1`),
+  // no pid: every project's tasks (the sidebar)
+  boardLite: (pid?: string) => get<Board>(`/api/board?${pid ? `pid=${enc(pid)}&` : ''}lite=1`),
   // every installed CLI's models and effort levels, and what this project's tasks run on by default
   taskModels: (pid: string) => get<ModelData>('/api/board/models?pid=' + enc(pid)),
   addTask: async (b: { id?: string; text: string; pid?: string | null; mode: PermMode; autoRun: boolean; model?: string | null; effort?: string | null;

@@ -40,6 +40,22 @@ export async function sendTask(send: () => Promise<{ task: BoardTask }>, here: (
   }
 }
 
+// Tells the sidebar (sidebar.ts) about a prompt the moment it is sent, and once the server has said
+// yes (its task) or no (null); the page that sent it keeps its own list.
+// lost: the words of a prompt that did not go out, for the task box of the home.
+export type Lost = { id: string; text: string; pid: string | null; error: string };
+export type SentNews = { sent: BoardTask } | { settled: string; task: BoardTask | null; lost?: Lost };
+// what is on its way right now: the task's own page opens before the server has it (taskpage.ts)
+export const outbox = new Map<string, BoardTask>();
+let lost: Lost | null = null;
+export const takeLost = () => { const l = lost; lost = null; return l; };
+const hears = new Set<(e: SentNews) => void>();
+export const onSent = (fn: (e: SentNews) => void) => { hears.add(fn); return () => { hears.delete(fn); }; };
+export const tellSent = (e: SentNews) => {
+  if ('sent' in e) outbox.set(e.sent.id, e.sent); else { outbox.delete(e.settled); if (e.lost) lost = e.lost; }
+  for (const fn of hears) fn(e);
+};
+
 // A prompt that went back in the box: sent again unchanged it keeps its id, so it can't become
 // a second task if the first try did reach the server.
 export type Unsent = { id: string; text: string } | null;
