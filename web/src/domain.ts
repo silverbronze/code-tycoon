@@ -6,7 +6,8 @@ import { Stage } from './city/scene';
 import { ink } from './city/env';
 import { api, live, type City, type DomainState, type DomainModel, type DEntity, type DFlow, type DAssumption, type Brief, type DriftFile, type EStatus, type OptJob } from './api';
 import { h, put, ago, dur, money, autoGrow } from './util';
-import { enterSends } from './enter';
+import { enterSends, SEND_KEY } from './enter';
+import { showEl, swap } from './motion';
 import './domain.css';
 
 // The domain map: what the project is about, as floating isles. Every entity
@@ -1294,7 +1295,7 @@ export class DomainMap {
       working ? null : auto);
     this.renderEmpty();
     const shown = m || this.busy() ? '' : 'none';
-    if (this.panel.style.display !== shown) { this.panel.style.display = shown; this.host.onLayout(); }
+    if (this.panel.style.display !== shown) { showEl(this.panel, !shown); this.host.onLayout(); }
     if (!m) { fill(this.tabsEl); fill(this.body); return; }
     const tabB = (t: Tab, label: string, badge?: number) => h('button', { class: 'tab' + (this.tab === t && !this.sel ? ' on' : ''), onclick: () => { this.tab = t; this.select(null); } },
       label, badge ? h('span', { class: 'tbadge' }, badge) : null);
@@ -1394,7 +1395,7 @@ export class DomainMap {
       this.draft = '';
       this.load(false);
     };
-    const go = h('button', { class: 'chip go', disabled: !this.draft.trim(), onclick: send, title: 'Enter' }, 'Brief me') as HTMLButtonElement;
+    const go = h('button', { class: 'chip go', disabled: !this.draft.trim(), onclick: send, title: SEND_KEY }, 'Brief me') as HTMLButtonElement;
     const list = st.briefs.map(b => h('div', { class: 'dm-row', onclick: () => this.select({ k: 'brief', id: b.id }, true) },
       h('div', { class: 'dm-row-t' }, b.task),
       h('div', { class: 'dm-row-s' }, b.state === 'working' ? [h('span', { class: 'spinner sm' }), ' reading the code · ', since(b.started)]

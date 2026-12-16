@@ -1,3 +1,6 @@
+import { moving, scrollerOf, settle } from './motion';
+export { scrollerOf };
+
 type Child = Node | string | number | null | undefined | false | Child[];
 
 // The listeners h() added to each element ("onclick,oninput,"), for morph() below.
@@ -73,6 +76,7 @@ function patchKids(el: Element, fresh: Node[]) {
     return { n, how: 'new' };
   });
   if (changed) for (const s of steps) if (s.o && s.o !== s.n && keyOf(s.n) == null && loose(s.o)) { s.how = 'new'; s.o = undefined; }
+  if (changed) moving(el); // what comes, goes or shifts slides (motion.ts)
   const next = steps.map(s => {
     if (s.how === 'patch') patch(s.o as Element, [...s.n.childNodes]);
     return s.how === 'new' ? s.n : s.o!;
@@ -166,15 +170,6 @@ export function refit(root: Element) {
   for (const ta of root.querySelectorAll('textarea')) FITS.get(ta)?.();
 }
 
-// The element that scrolls el: el itself, an ancestor, or the page.
-export function scrollerOf(el: Element): Element {
-  for (let p: Element | null = el; p; p = p.parentElement) {
-    const o = getComputedStyle(p).overflowY;
-    if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p;
-  }
-  return document.scrollingElement || document.documentElement;
-}
-
 // keepPlace(root, redraw): run a redraw of root and keep what the user is looking at where it
 // was on screen. A refresh that grows or shrinks something above (a new to-do item, a reply,
 // a longer line) moved the box being typed in, and the browser's own scroll anchoring lost its
@@ -182,6 +177,7 @@ export function scrollerOf(el: Element): Element {
 // else the first items on screen; an item a redraw replaced is found again by its data-key
 // (or data-k), and when one is gone (a to-do item just OK'd) the next one holds the place.
 export function keepPlace<T>(root: Element, redraw: () => T): T {
+  settle(root);
   const sc = scrollerOf(root);
   const page = sc === document.scrollingElement || sc === document.documentElement;
   const vr = page ? { top: 0, bottom: innerHeight } : sc.getBoundingClientRect();

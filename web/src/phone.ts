@@ -24,7 +24,7 @@ import { SetupBanner } from './setupbanner';
 import { answered } from './busy';
 import { pendingTask, startStage, withPending, idFor, sendTask, type Unsent } from './sending';
 import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
-import { enterSends } from './enter';
+import { enterSends, sendHint, SEND_KEY } from './enter';
 import { openHistory } from './history';
 import { pullToReload } from './pull';
 
@@ -133,7 +133,7 @@ export class PhoneHome {
     if (!all || !this.board) return;
     if (heldBy(this.root, () => this.draw())) return;
     // a session with a reply card under "Needs you" shows there only; a running task is listed
-    // once, as its own row in the board's list: the same row from Enter until it is done
+    // once, as its own row in the board's list: the same row from the send until it is done
     const open = phoneSessions(all, this.board.sids());
     const cards = open.filter(s => s.state !== 'needs-you');
     this.board.showSessions(open.map(s => s.id), taskSids(all), open.filter(s => s.state === 'needs-you')
@@ -204,9 +204,9 @@ export class PhoneProject {
   private model!: ReturnType<typeof modelPick>;
   // the task box is built once, so typing survives every refresh
   private taskBox() {
-    this.text = h('textarea', { class: 'ph-text', rows: 2, placeholder: 'A task for this project',
+    this.text = h('textarea', { class: 'ph-text', rows: 2, placeholder: 'A task for this project' + sendHint(),
       ...enterSends(() => this.add()) }) as HTMLTextAreaElement;
-    this.addBtn = h('button', { class: 'chip go', onclick: () => this.add() }, 'Add task') as HTMLButtonElement;
+    this.addBtn = h('button', { class: 'chip go', title: SEND_KEY, onclick: () => this.add() }, 'Add task') as HTMLButtonElement;
     this.addMsg = h('div', { class: 'ph-msg' }) as HTMLDivElement;
     const sw = permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, scope: 'for the tasks you add here', box: this.text });
     this.model = modelPick(() => this.models);

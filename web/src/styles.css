@@ -889,6 +889,27 @@ button:disabled { cursor: default; }
 /* a new page fades in instead of popping (main.ts) */
 #app.vz-enter { animation: vz-enter 0.24s ease-out; }
 @keyframes vz-enter { from { opacity: 0; } }
+/* the motion rule (motion.ts): what comes or goes by a stylesheet rule alone slides too */
+@keyframes vz-in { from { opacity: 0; transform: translateX(-20px); } }
+.bd-compose .bd-err, .ph-msg:not(:empty), .pm-err:not(:empty) { animation: vz-in 0.36s cubic-bezier(.22, .8, .3, 1); }
+.vc-panel, .ly-panel { opacity: 0; transform: translateY(12px); transition: opacity 0.3s, transform 0.3s cubic-bezier(.22, .8, .3, 1), display 0.3s allow-discrete; }
+.vc-panel.open, .layers.open .ly-panel { opacity: 1; transform: none; }
+@starting-style { .vc-panel.open, .layers.open .ly-panel { opacity: 0; transform: translateY(12px); } }
+@supports selector(::details-content) {
+  details { interpolate-size: allow-keywords; }
+  details::details-content { block-size: 0; opacity: 0; overflow: clip; overflow-clip-margin: 6px; transition: block-size 0.36s cubic-bezier(.22, .8, .3, 1), opacity 0.3s, content-visibility 0.36s allow-discrete; }
+  details[open]::details-content { block-size: auto; opacity: 1; }
+}
+/* page to page (turnPage): the old one leaves, the new one comes after it */
+::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; animation: 0.28s cubic-bezier(.5, 0, .75, .4) both vz-page-out; }
+::view-transition-new(root) { animation: 0.42s 0.1s cubic-bezier(.22, .8, .3, 1) both vz-page-in; }
+html[data-turn=back] { --turn: -1; }
+@keyframes vz-page-out { to { opacity: 0; transform: translateX(calc(var(--turn, 1) * -12vw)); } }
+@keyframes vz-page-in { from { opacity: 0; transform: translateX(calc(var(--turn, 1) * 12vw)); } }
+@media (prefers-reduced-motion: reduce) {
+  .bd-compose .bd-err, .ph-msg:not(:empty), .pm-err:not(:empty) { animation: none; }
+  .vc-panel, .ly-panel, details::details-content { transition: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   button, a.chip, [role=button], .chip { transition: none; }
   .vz-busy-ring::before { animation: none; width: 100%; background: color-mix(in srgb, var(--c, #000) 8%, transparent); }

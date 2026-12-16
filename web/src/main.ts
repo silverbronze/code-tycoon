@@ -8,9 +8,11 @@ import { PhoneHome, PhoneProject, PHONE_MQ, isPhone } from './phone';
 import { markEntry } from './nav';
 import { analyticsHash } from './analytics';
 import { projectRoute } from './routes';
+import { installMotion, turnPage } from './motion';
 
 installBusy(); // press ripple + working sweep + ✓/✕ on any clicked control (busy.ts)
 installBeat(); // the fade of running labels survives redraws (beat.ts)
+installMotion(); // popups slide in and out, as the lists do (motion.ts)
 const app = document.getElementById('app')!;
 type View = { dispose(): void; focusWhenReady?(sid: string): void };
 let view: View | null = null;
@@ -34,7 +36,7 @@ async function route() {
     const my = ++seq;
     const Kind: any = await busyWhile(desktopOverview());
     if (my !== seq) return;
-    show(new Kind(app, tab), null, 'analytics');
+    show(() => new Kind(app, tab), null, 'analytics');
     return;
   }
   const r = projectRoute(location.hash);
@@ -48,17 +50,26 @@ async function route() {
   const my = ++seq;
   const Kind: any = key === 'chat' ? await busyWhile(chatView()) : key === 'city' ? await busyWhile(desktopCity()) : key;
   if (my !== seq) return; // another route started while this one loaded
-  show(pid ? new Kind(app, pid, sid) : new Kind(app), pid, key);
+  show(() => pid ? new Kind(app, pid, sid) : new Kind(app), pid, key);
 }
-function show(next: View, pid: string | null, key: unknown) {
-  view?.dispose();
+// how deep a page sits: going to a shallower one slides back
+const depth = (key: unknown) => key === PhoneHome ? 0 : key === 'chat' || key === 'city' ? 2 : 1;
+function show(make: () => View, pid: string | null, key: unknown) {
+  const first = !view, back = depth(key) < depth(viewKind), at = location.hash;
   viewPid = pid; viewKind = key;
-  view = next;
-  // the new page fades in rather than popping (opacity only: a transform here would become the
-  // containing block of every position:fixed panel inside the page)
-  app.classList.remove('vz-enter'); void app.offsetWidth; app.classList.add('vz-enter');
-  (window as any).__view = view; // handy for debugging from the console
-  dispatchEvent(new Event('vz-view')); // the mic docks into the new page's header (voice.ts)
+  const swap = () => {
+    if (viewPid !== pid || viewKind !== key) return; // another page was asked for meanwhile
+    const old = view;
+    view = make();
+    old?.dispose();
+    // the first page fades in (opacity only: a transform here would become the containing block
+    // of every position:fixed panel inside the page); the next ones slide (motion.ts)
+    if (first) app.classList.add('vz-enter');
+    (window as any).__view = view; // handy for debugging from the console
+    dispatchEvent(new Event('vz-view')); // the mic docks into the new page's header (voice.ts)
+    if (location.hash !== at) route(); // the address moved on while the old page was leaving
+  };
+  if (first) swap(); else turnPage(swap, back);
 }
 window.addEventListener('hashchange', () => { markEntry(); route(); }); // back buttons return here (nav.ts)
 // turning a phone, or resizing a desktop window past the line, swaps the view

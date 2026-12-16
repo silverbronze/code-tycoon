@@ -1,9 +1,10 @@
 // The model and effort picker on the prompt boxes: the CLIs' own /model and /effort in one popup.
-// A button names what the task runs on ("Opus 5.5 · High"); the popup lists every installed CLI's
-// models and the levels the chosen one takes. It sits on <body> (position: fixed), so a redraw of
+// A button names the model a task runs on, its effort level drawn as a small bar; the popup lists
+// every installed CLI's models and a bar to set the level: click, drag or arrow keys. It sits on <body> (position: fixed), so a redraw of
 // the page under it leaves it open.
 import { h } from './util';
-import { choiceLabel, choiceModel, effortLabel, parseRemembered, projectLabel, runsAt, type ModelChoice, type ModelData, type ModelOption } from './modelchoice';
+import { slideIn } from './motion';
+import { choiceLabel, choiceModel, choiceName, effortBar, effortLabel, parseRemembered, projectLabel, stepAt, stepKey, type ModelChoice, type ModelData, type ModelOption } from './modelchoice';
 import './modelpick.css';
 
 const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -47,24 +48,57 @@ function popup(anchor: HTMLElement, data: () => ModelData | null, start: ModelCh
       const mine = d.models.filter(m => (m.prov || d.groups[0]?.id) === g.id), old = mine.filter(m => m.more);
       const show = older.has(g.id) || old.some(m => m.id === cur.model), opt = (m: ModelOption) => row(m.id, m.label, m.desc);
       return [h('div', { class: 'mp-h' }, `${g.label} · ${g.cli}`), ...mine.filter(m => !m.more).map(opt), ...(show ? old.map(opt) : []),
-        old.length && !show ? h('button', { type: 'button', class: 'mp-more', 'data-f': 'old:' + g.id, onclick: () => { older.add(g.id); draw(); } }, `${old.length} older models`) : null];
+        old.length && !show ? h('button', { type: 'button', class: 'mp-more', 'data-f': 'old:' + g.id, onclick: () => {
+          const had = new Set([...el.querySelectorAll<HTMLElement>('.mp-row')].map(r => r.dataset.f));
+          older.add(g.id); draw();
+          [...el.querySelectorAll<HTMLElement>('.mp-row')].filter(r => !had.has(r.dataset.f)).forEach((r, i) => slideIn(r, Math.min(i, 8) * 40));
+        } }, `${old.length} older models`) : null];
     };
-    const m = choiceModel(d, cur), at = runsAt(d, cur);
-    const chip = (id: string | null, label: string, on: boolean) => h('button', { type: 'button', class: 'mp-eff' + (on ? ' on' : ''), 'aria-pressed': String(on), 'data-f': 'e:' + (id || ''),
-      onclick: () => pick({ ...cur, effort: id }) }, label);
-    const cli = d.groups.find(g => g.id === m.prov)?.cli;
-    const says = cur.effort ? m.efforts.find(e => e.id === at)?.desc : `The level ${cli || 'the CLI'} is set to${m.effort ? ' for this model' : ''}`;
+    const m = choiceModel(d, cur), cli = d.groups.find(g => g.id === m.prov)?.cli;
     el.replaceChildren(
       h('div', { class: 'mp-list' }, row(null, projectLabel(d.project), 'What the project’s latest session ran on'), ...d.groups.flatMap(group)),
-      h('div', { class: 'mp-foot' }, h('div', { class: 'mp-h' }, 'Effort'),
-        m.efforts.length ? [h('div', { class: 'mp-effs', role: 'group', 'aria-label': 'Effort' },
-          chip(null, m.effort ? `Default (${effortLabel(m.effort).toLowerCase()})` : 'Default', !cur.effort),
-          ...m.efforts.map(e => chip(e.id, effortLabel(e.id), !!cur.effort && e.id === at))),
-          h('div', { class: 'mp-desc' }, says || '')]
-          : h('div', { class: 'mp-desc' }, m.prov === 'gemini' ? 'Gemini CLI has no effort setting.' : `${m.label || 'This model'} has no effort setting.`)));
+      h('div', { class: 'mp-foot' },
+        m.efforts.length ? effort(d, cli || 'the CLI') : h('div', { class: 'mp-desc' }, m.prov === 'gemini' ? 'Gemini CLI has no effort setting.' : `${m.label || 'This model'} has no effort setting.`)));
     el.querySelector('.mp-list')!.scrollTop = top;
     if (focus != null) el.querySelector<HTMLElement>(`[data-f="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
     place();
+  };
+  // The effort bar: one step per level the model takes, filled up to the chosen one; a dot marks
+  // the CLI's own setting. It paints itself, so a drag is never cut by a redraw.
+  const effort = (d: ModelData, cli: string) => {
+    const { levels, def } = effortBar(d, cur), steps = levels.map((_, i) => h('i', { style: `--k:${levels.length > 1 ? i / (levels.length - 1) : 1}` }));
+    const bar = h('div', { class: 'mp-bar', role: 'slider', tabindex: '0', 'data-f': 'effort', 'aria-label': 'Effort', 'aria-valuemin': '1', 'aria-valuemax': String(levels.length) }, ...steps);
+    const reset = h('button', { type: 'button', class: 'mp-reset', 'data-f': 'reset', title: `Back to the level ${cli} is set to`, onclick: () => { set(null); bar.focus({ preventScroll: true }); } }, 'Reset');
+    if (def) steps[def - 1].classList.add('def');
+    let n = 0;
+    const paint = () => {
+      n = effortBar(d, cur).n;
+      steps.forEach((s, i) => s.classList.toggle('on', i < n));
+      const name = n ? effortLabel(levels[n - 1].id) : 'Default';
+      if (n) bar.setAttribute('aria-valuenow', String(n)); else bar.removeAttribute('aria-valuenow');
+      bar.setAttribute('aria-valuetext', name);
+      bar.title = [name, levels[n - 1]?.desc].filter(Boolean).join(': ') + (cur.effort ? '' : ` (what ${cli} is set to)`);
+      bar.classList.toggle('own', !!cur.effort);
+      reset.style.visibility = cur.effort ? 'visible' : 'hidden';
+    };
+    const set = (k: number | null) => {
+      const id = k == null ? null : levels[k - 1].id;
+      if (id === cur.effort) return;
+      cur = { ...cur, effort: id }; paint();
+      if (!dragging) onChange(cur);
+    };
+    let dragging = false, from: string | null = null;
+    const at = (e: PointerEvent) => { const r = bar.getBoundingClientRect(); set(stepAt((e.clientX - r.left) / r.width, levels.length)); };
+    bar.addEventListener('pointerdown', e => { if (e.button) return; from = cur.effort; dragging = true; bar.setPointerCapture(e.pointerId); at(e); });
+    bar.addEventListener('pointermove', e => { if (dragging) at(e); });
+    const up = () => { if (!dragging) return; dragging = false; if (cur.effort !== from) onChange(cur); }; // one save per drag
+    bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
+    bar.addEventListener('keydown', e => {
+      const k = stepKey(e.key, n, levels.length);
+      if (k != null) { e.preventDefault(); e.stopPropagation(); set(k); }
+    });
+    paint();
+    return [h('div', { class: 'mp-h' }, 'Effort', reset), bar, h('div', { class: 'mp-ends', 'aria-hidden': 'true' }, h('span', {}, 'Faster'), h('span', {}, 'Smarter'))];
   };
   // under the button, or above it when there is more room there
   const place = () => {
@@ -108,11 +142,15 @@ function popup(anchor: HTMLElement, data: () => ModelData | null, start: ModelCh
 }
 
 const label = (b: HTMLElement, d: ModelData | null, c: ModelChoice) => {
-  const text = d ? choiceLabel(d, c) : 'Project’s model';
-  const s = b.firstElementChild as HTMLElement;
+  const text = d ? choiceName(d, c) : 'Project’s model', s = b.firstElementChild as HTMLElement;
   if (s.textContent !== text) s.textContent = text;
+  const { levels, n } = d ? effortBar(d, c) : { levels: [], n: 0 }, bar = b.lastElementChild as HTMLElement;
+  const html = n ? levels.map((_, i) => `<b${i < n ? ' class="on"' : ''}></b>`).join('') : '';
+  if (bar.innerHTML !== html) bar.innerHTML = html;
+  const says = `${d ? choiceLabel(d, c) : text}\n${b.dataset.tip}`;
+  if (b.title !== says) { b.title = says; b.setAttribute('aria-label', 'Model and effort: ' + (d ? choiceLabel(d, c) : text)); }
 };
-const button = (scope: string) => h('button', { type: 'button', class: 'mp-btn', title: 'The model and effort level it runs on' + (scope ? `\n(${scope})` : ''), 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, h('span', {}, 'Project’s model')) as HTMLButtonElement;
+const button = (scope: string) => h('button', { type: 'button', class: 'mp-btn', 'data-tip': 'The model and effort level it runs on' + (scope ? ` (${scope})` : ''), 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, h('span', {}, 'Project’s model'), h('i', { class: 'mp-mini', 'aria-hidden': 'true' })) as HTMLButtonElement;
 
 // A new-task box's picker, kept per browser. data() is read on every draw: call paint() when it changed.
 export function modelPick(data: () => ModelData | null) {

@@ -4,10 +4,6 @@
 .bd-text { width: 100%; border: 0; outline: 0; resize: vertical; min-height: 44px; max-height: min(60vh, 560px); overflow-y: auto; box-sizing: border-box; background: none; font: 14px/1.45 var(--ui); color: var(--text); }
 .bd-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 /* a sent prompt waiting for its answer (thinking.ts): the words, then the usual line */
-/* a prompt just sent slides in; the server's copy takes the row over without replaying it */
-.bd-task-row.sending, .ph-task.sending { animation: bd-in .22s cubic-bezier(.2, .8, .3, 1); }
-@keyframes bd-in { from { opacity: 0; transform: translateY(-10px); } }
-@media (prefers-reduced-motion: reduce) { .bd-task-row.sending, .ph-task.sending { animation: none; } }
 /* the gap and the dot between them are drawn here: a flex item drops a leading space in its text */
 .bd-going { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .bd-going > .th { flex: none; }
