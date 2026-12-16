@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db } from './db.mjs';
+import { findTranscript } from './paths.mjs';
 import { cleanPrompt, redact, noiseLine } from './transcript.mjs';
 import { isCodexFile } from './codex.mjs';
 import { isGeminiFile } from './gemini.mjs';
@@ -192,7 +193,12 @@ function fromDb(sid) {
   return out;
 }
 
-const filesOf = sid => db.prepare('SELECT file FROM transcripts WHERE session_id=? AND agent_id IS NULL').all(sid).map(r => r.file).filter(f => fs.existsSync(f));
+function filesOf(sid) {
+  const fs1 = db.prepare('SELECT file FROM transcripts WHERE session_id=? AND agent_id IS NULL').all(sid).map(r => r.file).filter(f => fs.existsSync(f));
+  if (fs1.length) return fs1;
+  const f = findTranscript(sid);
+  return f ? [f] : [];
+}
 
 // changes whenever a file of the session grows: the page asks with it and gets { same: true } back
 export function conversationVersion(sid) {
@@ -201,11 +207,19 @@ export function conversationVersion(sid) {
   return String(v);
 }
 
-// The session, its last `limit` messages, and how many there are in all.
-export function conversation(sid, { limit = 400 } = {}) {
+// The session, its last `limit` messages, and how many there are in all. known: what the board
+// knows of a task's session (taskSession), for one that is not in the index (untracked project).
+export function conversation(sid, { limit = 400, known = null } = {}) {
   const s = db.prepare('SELECT s.*, p.name project, p.root FROM sessions s LEFT JOIN projects p ON p.id = s.project_id WHERE s.id=?').get(sid);
-  if (!s) return null;
+  if (!s && !known) return null;
   const files = filesOf(sid);
+  if (!s) {
+    if (!files.length) return null;
+    let msgs = [];
+    try { msgs = parseConversation(fs.readFileSync(files[0], 'utf8').split('\n'), known.cwd); } catch {}
+    if (!msgs.length) return null; // just created: no line of it yet
+    return { session: { ...known, last: msgs.at(-1).ts || known.last, unindexed: true }, total: msgs.length, messages: msgs.slice(-limit), ver: conversationVersion(sid) };
+  }
   const claude = files.filter(f => !isCodexFile(f) && !isGeminiFile(f));
   let msgs;
   if (claude.length) {

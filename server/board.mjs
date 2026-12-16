@@ -17,8 +17,7 @@
 // A task with distinct stages runs in steps: the first run writes a plan (steps, and which
 // earlier steps each one needs) and does step 1; every later step is one more run of the
 // same session (or, without resume, a fresh run handed the plan and the step reports).
-// A step that waits for the user does not hold up the steps that don't need it. With
-// "pause", the board stops after each step for the user to check it before going on.
+// A step that waits for the user does not hold up the steps that don't need it.
 //
 // One change meant for several projects ("in all my projects", "every site that...") is a
 // fan-out: the router lists the projects it fits, the task waits ('targets') for the user to
@@ -39,7 +38,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { db } from './db.mjs';
 import { digest, analyticsNote } from './askanalytics.mjs';
-import { SUMMARIZER_CWD, OWN_DIR_RE, CLAUDE_PROJECT_DIRS, DATA_DIR } from './paths.mjs';
+import { SUMMARIZER_CWD, OWN_DIR_RE, findTranscript, DATA_DIR } from './paths.mjs';
 import { listProjects } from './indexer.mjs';
 import { runAgent, provider, codexBlocked, modelGroups, isPickable, providerOf, effectiveModel, modelFor, effortFor, refreshCatalogs } from './llm.mjs';
 import { isEffort } from './models.mjs';
@@ -289,7 +288,7 @@ confidence is how sure you are that this is the right project; use null when non
   }
   const group = t.id, source = t.text, all = [];
   pieces.forEach((x, i) => {
-    const u = i === 0 ? t : { ...blank(), mode: t.mode, model: t.model, effort: t.effort, autoRun: t.autoRun, pause: t.pause, created: t.created + i };
+    const u = i === 0 ? t : { ...blank(), mode: t.mode, model: t.model, effort: t.effort, autoRun: t.autoRun, created: t.created + i };
     Object.assign(u, { text: String(x.text).trim().slice(0, 8000), group: { id: group, i, n: pieces.length, source } });
     if (x.fan) toTargets(u, x);
     else if (x.across) setAcross(u, { how: 'model', why: String(x.why || '').slice(0, 300), conf: 1, picks: [] });
@@ -439,7 +438,7 @@ function afterStep(t) {
   const st = t.steps;
   if (st.every(s => s.state === 'done')) return 'done';
   if (st.some(s => s.state === 'failed')) return 'failed';
-  if (pickStep(t)) return t.pause ? 'paused' : null;
+  if (pickStep(t)) return null;
   if (openAsks(t).length) return 'needs-you';
   t.error = 'the plan is stuck: no step can run';
   return 'failed';
@@ -480,18 +479,8 @@ export function taskOutput(id) {
   if (!t) return { error: 'unknown task' };
   if (!t.sid) return { error: 'no session yet' };
   let file = db.prepare('SELECT file FROM transcripts WHERE session_id=? AND agent_id IS NULL LIMIT 1').get(t.sid)?.file;
-  if (!file || !fs.existsSync(file)) {
-    // untracked project: its transcript is not indexed, but it sits in a Claude config folder's projects
-    for (const base of CLAUDE_PROJECT_DIRS) {
-      try {
-        for (const d of fs.readdirSync(base)) {
-          const f = path.join(base, d, t.sid + '.jsonl');
-          if (fs.existsSync(f)) { file = f; break; }
-        }
-      } catch {}
-      if (file && fs.existsSync(file)) break;
-    }
-  }
+  // untracked project: its transcript is not indexed, but it sits in a Claude config folder's projects
+  if (!file || !fs.existsSync(file)) file = findTranscript(t.sid);
   const base = { sid: t.sid, pid: t.pid, project: t.project, tldr: t.tldr || tldrOf(null, t.summary), summary: t.summary, answer: t.answer || null };
   if (!file || !fs.existsSync(file)) return { ...base, text: null };
   // the last assistant message with text (its blocks come one per line, sharing message.id)
@@ -608,7 +597,9 @@ function run(t, retry = true) {
   const prompt = cut ? cutShortPrompt(cut)
     : step ? stepPrompt(t, step, resume) : last < 0 ? firstPrompt(t) : resume ? followUp(t)
     : `${firstPrompt(t)}\n\nThis task was started before; the files already hold that work, so check them first.\nLast report: ${t.summary || '(none)'}\n${answers(t)}`;
-  const rec = { n: last + 1, step: step?.n ?? null, model: modelFor(taskModel(t), prov), effort: taskEffort(t), started: Date.now(), ended: null, sid: null, cost: 0, status: 'running', summary: null, error: null };
+  // Claude Code takes the session's id from us, so "Open session" works from the first second
+  const sessionId = prov === 'claude' && !resume ? crypto.randomUUID() : null;
+  const rec = { n: last + 1, step: step?.n ?? null, model: modelFor(taskModel(t), prov), effort: taskEffort(t), started: Date.now(), ended: null, sid: resume || sessionId, cost: 0, status: 'running', summary: null, error: null };
   t.runs.push(rec);
   if (step) { step.state = 'running'; step.runs.push(rec.n); }
   Object.assign(t, { state: 'running', error: null, provider: prov });
@@ -619,7 +610,7 @@ function run(t, retry = true) {
   // Agent SDK runs (claudesdk.mjs): done = the JSON report is in; costBase = the session's
   // running total so far (its first result carries the earlier turns too)
   const costBase = resume ? (t.sdkTotal?.sid === resume ? t.sdkTotal.v : t.cost) : 0;
-  runAgent({ want: taskModel(t), effort: t.effort, prov, tools: 'task', perm: t.mode, asker: askerOf(t), allow: t.allow, resume, persist: true, dirs, name: 'Task: ' + t.text.replace(/\s+/g, ' ').slice(0, 50),
+  runAgent({ want: taskModel(t), effort: t.effort, prov, tools: 'task', perm: t.mode, asker: askerOf(t), allow: t.allow, resume, sessionId, persist: true, dirs, name: 'Task: ' + t.text.replace(/\s+/g, ' ').slice(0, 50),
     budgetUsd: RUN_USD, cwd: t.wt ? t.wt.cwd : t.root, prompt, timeoutMs: RUN_MS, onSpawn: p => procs.set(t.id, p),
     isDone: text => !!report(text).j, onEvent: ev => onActivity(t, ev), costBase })
     .then(({ text, cost, sid, denials, total }) => {
@@ -1134,7 +1125,7 @@ const get = id => tasks.get(id);
 function blank() {
   return { id: newId(), text: '', created: Date.now(), updated: Date.now(), pid: null, project: null, root: null, route: null,
     mode: 'full', autoRun: false, state: 'routing', runs: [], sid: null, provider: null,
-    cost: 0, asks: [], allow: [], summary: null, error: null, group: null, after: null, noSplit: false, steps: [], pause: false, fan: null, model: null, effort: null, answer: null, across: false };
+    cost: 0, asks: [], allow: [], summary: null, error: null, group: null, after: null, noSplit: false, steps: [], fan: null, model: null, effort: null, answer: null, across: false };
 }
 // the model picked for the task, else the one the project's sessions use now
 const taskModel = t => t.model && isPickable(t.model) ? t.model : projectModel(t.pid);
@@ -1158,7 +1149,7 @@ function sentAlready({ text, pid, autoRun, scope }) {
     && (scope === 'analytics' || !pid || (pid === '*' ? t.across : t.pid === pid)));
 }
 
-export function create({ id, text, pid, mode, autoRun, pause, model, effort, scope, unit }) {
+export function create({ id, text, pid, mode, autoRun, model, effort, scope, unit }) {
   text = String(text || '').trim();
   if (!text) return { error: 'write a task first' };
   if (text.length > 8000) return { error: 'task is too long (8000 characters at most)' };
@@ -1168,7 +1159,7 @@ export function create({ id, text, pid, mode, autoRun, pause, model, effort, sco
   const twin = sentAlready({ text, pid, autoRun, scope });
   if (twin) return { task: view(twin) };
   // tasks bypass permissions unless the user picks "ask me"
-  const t = { ...blank(), text, mode: toMode(mode), autoRun: !!autoRun, pause: !!pause, model: isPickable(model) ? model : null, effort: isEffort(effort) ? effort : null };
+  const t = { ...blank(), text, mode: toMode(mode), autoRun: !!autoRun, model: isPickable(model) ? model : null, effort: isEffort(effort) ? effort : null };
   if (/^[0-9a-f]{10}$/.test(id || '') && !tasks.has(id)) t.id = id;
   tasks.set(t.id, t);
   if (scope === 'analytics') {
@@ -1227,7 +1218,7 @@ export function fanOut(id, pids, go = true) {
   }
   const group = { id: t.id, n: targets.length, source: t.group?.source || t.text, fan: true, names: targets.map(p => p.name) };
   const all = targets.map((p, i) => {
-    const u = i === 0 ? t : { ...blank(), text: t.text, mode: t.mode, model: t.model, effort: t.effort, autoRun: t.autoRun, pause: t.pause, created: t.created + i };
+    const u = i === 0 ? t : { ...blank(), text: t.text, mode: t.mode, model: t.model, effort: t.effort, autoRun: t.autoRun, created: t.created + i };
     Object.assign(u, { group: { ...group, i }, after: null, fan: null });
     setProject(u, p, route);
     tasks.set(u.id, u);
@@ -1307,14 +1298,6 @@ export function again(id, note) {
   return start(id);
 }
 
-export function setPause(id, on) {
-  const t = get(id);
-  if (!t) return { error: 'unknown task' };
-  t.pause = !!on;
-  save(t);
-  return { task: view(t) };
-}
-
 export function stop(id) {
   const t = get(id);
   if (t?.state === 'queued') { t.state = 'ready'; save(t); return { task: view(t) }; }
@@ -1375,17 +1358,36 @@ export function say(id, text) {
 // (not norm(): it folds a worktree into its project, which would match every task of the project)
 const plain = p => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 const under = (cwd, dir) => { const c = plain(cwd), d = plain(dir); return !!d && (c === d || c.startsWith(d + '/')); };
-// The running task an open session belongs to, or null. A run's session id is only known when it
-// ends, so a first run is matched by its worktree folder; a task without one (not a git repo)
-// shares its folder with the user's own sessions and is matched by id only.
+// The running task an open session belongs to, or null. Codex and Gemini tell a run's session id
+// only when it ends, so there a first run is matched by its worktree folder; a task without one
+// (not a git repo) shares its folder with the user's own sessions and is matched by id only.
 export function taskOfSession(sid, cwd = null) {
   const live = [...tasks.values()].filter(t => t.state === 'running' && t.runs.length);
   if (!live.length) return null;
-  const own = live.find(t => t.sid === sid) || (cwd && live.find(t => t.wt && under(cwd, t.wt.cwd)));
+  const own = live.find(t => t.sid === sid || t.runs.at(-1).sid === sid) || (cwd && live.find(t => t.wt && under(cwd, t.wt.cwd)));
   if (own) return own.id;
   // no hook told its folder: the transcript's folder name does (sessions.cwd holds the project's)
   const slug = db.prepare('SELECT slug FROM transcripts WHERE session_id=? AND agent_id IS NULL').get(sid)?.slug?.toLowerCase();
   return (slug && live.find(t => t.wt && slug === plain(t.wt.cwd).replace(/[^a-z0-9]/g, '-')))?.id || null;
+}
+// A session of a board task, as conversation.mjs describes one, or null. The newest task wins.
+const taskWith = sid => sid ? [...tasks.values()].reverse().find(x => x.sid === sid || x.runs.some(r => r.sid === sid)) : null;
+export const sessionRuns = sid => { const t = taskWith(sid); return !!t && t.state === 'running' && t.runs.at(-1)?.sid === sid; };
+export function taskSession(sid) {
+  const t = taskWith(sid);
+  if (!t) return null;
+  const runs = t.runs.filter(r => r.sid === sid), last = runs.at(-1);
+  return { id: sid, pid: t.pid, project: t.project, title: t.text.replace(/\s+/g, ' ').slice(0, 80), cwd: t.wt?.cwd || t.root || null, branch: t.wt?.branch || null,
+    model: last?.model || null, entrypoint: null, first: runs[0]?.started || t.created, last: last?.ended || last?.started || t.updated, source: 'transcript' };
+}
+// The page of a run's session that has no transcript yet (it just started, or failed before it
+// wrote one): the task's words, never "not found"
+export function pendingTask(sid) {
+  const session = taskSession(sid);
+  if (!session) return null;
+  const t = taskWith(sid), on = sessionRuns(sid), run = t.runs.findLast(r => r.sid === sid);
+  return { session: { ...session, unindexed: true }, total: on ? 1 : 2, ver: 'pending-task:' + on, state: on ? 'working' : null,
+    messages: [{ k: 'user', ts: session.first, text: t.text }, ...(on ? [] : [{ k: 'note', ts: session.last, text: run?.error ? 'No transcript of this session. The run ended with: ' + run.error : 'The transcript of this session is no longer on this machine' }])] };
 }
 // root: the main folder, when the run works in a worktree of it
 export function runningTaskFor({ id, sid, cwd }) {
@@ -1467,11 +1469,8 @@ export function boardAction(id, action, b = {}) {
       // force: start without waiting for the task it depends on
       const t = get(id);
       if (t && b.force && t.after) { t.after = null; if (t.state === 'queued') { t.state = 'ready'; save(t, false); } }
-      // "continue without pausing" from a paused task
-      if (t && b.pause === false) t.pause = false;
       return start(id);
     }
-    case 'pause': return setPause(id, b.pause);
     case 'again': return again(id, b.note);
     case 'answer': return answer(id, String(b.ask || ''), b.answer, !!b.all);
     case 'stop': return stop(id);
@@ -1496,7 +1495,10 @@ refreshProjectNames();
 // tasks saved before steps: answers of earlier runs were already sent (runs used to pick
 // the answers to send by run number)
 for (const t of tasks.values()) {
-  t.steps ||= []; t.pause ??= false;
+  t.steps ||= [];
+  // "Pause after each step" was removed (2026-12-16): a task it left waiting goes on with Continue
+  delete t.pause;
+  if (t.state === 'paused') { Object.assign(t, { state: 'stopped', error: 'It was paused between steps: Continue goes on with the next one' }); save(t, false); }
   // "allow all" became the default (2026-11-16): tasks saved before then switch once
   if (!t.fullDefault) { t.mode = 'full'; t.fullDefault = true; save(t, false); }
   for (const a of t.asks) if (a.sent == null) a.sent = a.answer != null && a.run < t.runs.length - 1;

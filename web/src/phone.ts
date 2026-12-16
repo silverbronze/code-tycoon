@@ -19,7 +19,7 @@ import { withoutSessions } from './sessiontasks';
 import { resetsAt } from './pulse';
 import { settingsButton } from './settings';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
-import { phoneSessions, chatHash, limitWarning } from './phonelist';
+import { phoneSessions, chatHash, sessionOf, limitWarning } from './phonelist';
 import { SetupBanner } from './setupbanner';
 import { answered } from './busy';
 import { pendingTask, startStage, withPending, idFor, sendTask, twinNote, type Unsent } from './sending';
@@ -33,7 +33,7 @@ export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 
 export const isPhone = () => matchMedia(PHONE_MQ).matches;
 
 const STATE: Record<LiveSession['state'], string> = { 'needs-you': 'Needs you', working: 'Working', waiting: 'Your turn', idle: 'Idle', ended: 'Ended' };
-const TASK: Partial<Record<BoardTask['state'], string>> = { 'needs-you': 'Needs you', running: 'Running', queued: 'Queued', ready: 'Ready', paused: 'Paused', routing: 'Routing', targets: 'Pick projects', unrouted: 'No project', failed: 'Failed' };
+const TASK: Partial<Record<BoardTask['state'], string>> = { 'needs-you': 'Needs you', running: 'Running', queued: 'Queued', ready: 'Ready', routing: 'Routing', targets: 'Pick projects', unrouted: 'No project', failed: 'Failed' };
 const DAY = 24 * 3600e3;
 const FALLBACK = 30e3; // live messages do the refreshing; this only catches what they missed
 
@@ -221,7 +221,7 @@ export class PhoneProject {
     const text = promptOf(this.text); if (!text) { this.text.focus(); return; }
     // in the list at once, the box free for the next one; live messages keep it current from here
     const id = idFor(text, this.unsent);
-    const b = { id, text, pid: this.pid, mode: this.perm, autoRun: true, pause: false, ...this.model.value() };
+    const b = { id, text, pid: this.pid, mode: this.perm, autoRun: true, ...this.model.value() };
     this.pending.set(id, pendingTask({ id, text, pid: this.pid, project: null, mode: this.perm }));
     this.text.value = ''; clearFiles(this.text); this.addMsg.textContent = '';
     if (matchMedia('(pointer: coarse)').matches) this.text.blur();
@@ -281,7 +281,7 @@ export class PhoneProject {
 
   private taskSid = new Map<string, string>();
   private task(t: BoardTask) {
-    const sid = this.taskSid.get(t.id) || t.sid;
+    const sid = sessionOf(t, this.taskSid.get(t.id));
     // the state and title only: a tap opens its conversation (or the home page's Needs you, for a question)
     const stage = startStage(t);
     return h('div', { class: 'ph-task ' + t.state + (t.pending ? ' sending' : '') + (sid ? ' link' : ''), 'data-key': 't:' + t.id, onclick: t.state === 'needs-you' ? () => { location.hash = '#/'; } : sid ? () => { location.hash = chatHash(this.pid, sid); } : null },

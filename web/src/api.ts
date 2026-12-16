@@ -261,7 +261,7 @@ export interface SetupAudit {
 
 // The task board (server/board.mjs): tasks for any project, routed and run by real sessions.
 // asks: what a run left for the user (the to-do); permission asks are commands it was not allowed to run.
-export type BoardState = 'routing' | 'unrouted' | 'targets' | 'ready' | 'queued' | 'running' | 'needs-you' | 'done' | 'failed' | 'stopped' | 'paused';
+export type BoardState = 'routing' | 'unrouted' | 'targets' | 'ready' | 'queued' | 'running' | 'needs-you' | 'done' | 'failed' | 'stopped';
 export interface BoardAsk {
   id: string; run: number; kind: 'decision' | 'secret' | 'action' | 'info' | 'approval' | 'permission'; question: string; why: string; options: string[];
   step?: number | null; tool?: string; cmd?: string | null; detail?: string | null; answer: string | null; answeredAt?: number;
@@ -290,8 +290,8 @@ export interface BoardTask {
   // fan: one change for several projects, waiting (state 'targets') for the user to confirm them
   fan?: { picks: { pid: string; name: string }[] } | null;
   wait: { id: string; text: string; project: string | null } | null;
-  // steps: the plan the first run wrote (empty for one-piece tasks); pause: stop after each step
-  steps: BoardStep[]; pause: boolean;
+  // steps: the plan the first run wrote (empty for one-piece tasks)
+  steps: BoardStep[];
   // tree: works in a git worktree of its own (wt), merged into the main folder's branch when done
   tree?: boolean; wt?: BoardTree | null;
   // ship: after the merge, the project's ship recipe puts it live and checks it (server/ship.mjs)
@@ -375,7 +375,9 @@ export type NextPreview = { mode: 'continue' | 'fresh'; why: string; sure: boole
   run: { mode: string; state: 'running' | 'done' | 'failed'; newSid: string | null; prompt: string; at: number; error: string | null } | null; error?: string };
 export type Conversation = {
   session: { id: string; pid: string; project: string | null; title: string | null; cwd: string | null; branch: string | null; model: string | null;
-    entrypoint: string | null; first: number | null; last: number | null; source: 'transcript' | 'index' };
+    entrypoint: string | null; first: number | null; last: number | null; source: 'transcript' | 'index';
+    // a board task's session in an untracked project: read from its file, in no other list
+    unindexed?: boolean };
   total: number; messages: ConvMsg[]; ver: string; state: string | null;
 };
 
@@ -437,7 +439,7 @@ export const api = {
   boardLite: (pid: string) => get<Board>(`/api/board?pid=${enc(pid)}&lite=1`),
   // every installed CLI's models and effort levels, and what this project's tasks run on by default
   taskModels: (pid: string) => get<ModelData>('/api/board/models?pid=' + enc(pid)),
-  addTask: async (b: { id?: string; text: string; pid?: string | null; mode: PermMode; autoRun: boolean; pause?: boolean; model?: string | null; effort?: string | null;
+  addTask: async (b: { id?: string; text: string; pid?: string | null; mode: PermMode; autoRun: boolean; model?: string | null; effort?: string | null;
     // written on the Analytics page, which shows amounts in this unit
     scope?: 'analytics'; unit?: 'plan' | 'api' }) => {
     const r = await post('/api/board', b), d = await r.json().catch(() => null);
@@ -445,7 +447,7 @@ export const api = {
     return d as { task: BoardTask };
   },
   taskOutput: (id: string) => get<{ sid: string; pid: string | null; project: string | null; tldr: string | null; summary: string | null; answer: string | null; text: string | null }>(`/api/board/${enc(id)}/output`),
-  taskAction: async (id: string, action: 'route' | 'run' | 'again' | 'answer' | 'stop' | 'mode' | 'model' | 'close' | 'delete' | 'join' | 'pause' | 'seen' | 'merge' | 'fan' | 'ship' | 'say', b: Record<string, unknown> = {}) => {
+  taskAction: async (id: string, action: 'route' | 'run' | 'again' | 'answer' | 'stop' | 'mode' | 'model' | 'close' | 'delete' | 'join' | 'seen' | 'merge' | 'fan' | 'ship' | 'say', b: Record<string, unknown> = {}) => {
     const r = await post(`/api/board/${enc(id)}/${action}`, b), d = await r.json();
     if (!r.ok) throw new Error(d.error || String(r.status));
     return d as { task?: BoardTask; ok?: boolean };

@@ -32,7 +32,7 @@ import { onReplies, listReplies, okAll as okAllReplies, repliesAction, replyCont
 import { onPerms, listPerms, onPermissionRequest, onPermTool, answerPerm, dropFor, dropRequest } from './perms.mjs';
 import { setPermBase } from './permrun.mjs';
 import { toMode } from './permmodes.mjs';
-import { onBoard, listBoard, taskModels, taskOfSession, refreshProjectNames, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
+import { onBoard, listBoard, taskModels, taskOfSession, pendingTask, taskSession, sessionRuns, refreshProjectNames, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
 import { suggestNext } from './suggest.mjs';
 import { shotFile, headSha, SELF_ROOT } from './ship.mjs';
 import { voiceStatus, voiceCommand } from './voice.mjs';
@@ -501,9 +501,9 @@ const server = http.createServer(async (req, res) => {
         const sid = decodeURIComponent(parts[2]);
         const ver = u.searchParams.get('ver');
         if (ver && ver === conversationVersion(sid)) return send(res, 200, { same: true }, req);
-        const c = conversation(sid, { limit: Math.min(5000, Math.max(50, Number(u.searchParams.get('limit')) || 400)) });
-        if (!c) { const p = pendingConversation(sid); return p ? send(res, 200, p, req) : send(res, 404, { error: 'not found' }, req); }
-        c.state = openSessions(c.session.pid).find(x => x.id === sid)?.state || null;
+        const c = conversation(sid, { limit: Math.min(5000, Math.max(50, Number(u.searchParams.get('limit')) || 400)), known: taskSession(sid) });
+        if (!c) { const p = pendingConversation(sid) || pendingTask(sid); return p ? send(res, 200, p, req) : send(res, 404, { error: 'not found' }, req); }
+        c.state = openSessions(c.session.pid).find(x => x.id === sid)?.state || (sessionRuns(sid) ? 'working' : null);
         return send(res, 200, c, req);
       }
       // the next prompt from a session's page (handoff.mjs): GET = what Auto would do (?warm=1 starts
@@ -611,7 +611,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, r.error === 'busy' ? 409 : r.error ? 400 : 200, r, req);
       }
       // voice control (server/voice.mjs): POST a recording (audio/*) or {text} as JSON; the page and
-      // the board defaults come in the query (lang, pid, layer, mode, auto, pause)
+      // the board defaults come in the query (lang, pid, layer, mode, auto)
       if (parts[1] === 'voice') {
         if (req.method !== 'POST') return send(res, 200, voiceStatus(), req);
         const ct = req.headers['content-type'] || '';
@@ -620,7 +620,7 @@ const server = http.createServer(async (req, res) => {
         const body = json ? JSON.parse(await readBody(req) || '{}') : null;
         try {
           return send(res, 200, await voiceCommand({ audio: json ? null : await readBytes(req), type: ct, text: json ? String(body.text || '') : null, lang: q.get('lang') || 'auto',
-            page: { pid: q.get('pid') || null, layer: q.get('layer') || null }, prefs: { mode: toMode(q.get('mode')), autoRun: q.get('auto') !== '0', pause: q.get('pause') === '1', model: q.get('model') || null, effort: q.get('effort') || null } }), req);
+            page: { pid: q.get('pid') || null, layer: q.get('layer') || null }, prefs: { mode: toMode(q.get('mode')), autoRun: q.get('auto') !== '0', model: q.get('model') || null, effort: q.get('effort') || null } }), req);
         } catch (e) { return send(res, 502, { error: e.message }, req); }
       }
       // attachments (attach.mjs): the raw file as the body, its name in ?name=; answers the saved path

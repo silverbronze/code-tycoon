@@ -47,6 +47,21 @@ export function claudeDirOf(file) {
 // More folders laid out like ~/.claude/projects (<slug>/<session>.jsonl), e.g. transcripts
 // copied in from another machine; CODETYCOON_TRANSCRIPT_DIRS, separated like PATH
 export const TRANSCRIPT_DIRS = [...new Map([...CLAUDE_PROJECT_DIRS, ...envList('CODETYCOON_TRANSCRIPT_DIRS')].map(d => [sameKey(d), d])).values()];
+// A Claude session's transcript by its id, indexed or not (an untracked project's isn't), or null
+const found = new Map();
+export function findTranscript(sid) {
+  if (!/^[\w-]+$/.test(String(sid || ''))) return null;
+  const was = found.get(sid);
+  if (was && fs.existsSync(was)) return was;
+  for (const base of TRANSCRIPT_DIRS) {
+    let dirs; try { dirs = fs.readdirSync(base); } catch { continue; }
+    for (const d of dirs) {
+      const f = path.join(base, d, sid + '.jsonl');
+      if (fs.existsSync(f)) { found.set(sid, f); return f; }
+    }
+  }
+  return null;
+}
 // the transcript folder a file sits in, and its slug (the folder under it)
 export function transcriptSlug(file) {
   for (const base of TRANSCRIPT_DIRS) {

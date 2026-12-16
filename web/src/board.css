@@ -109,7 +109,7 @@
 .bd-wk-list .bd-wk:last-child .bd-wk-i { color: var(--text); }
 .bd-say { font-size: 12.5px; font-style: italic; color: var(--muted); white-space: pre-wrap; }
 .bd-tell { display: flex; gap: 6px; align-items: flex-end; }
-.bd-state.paused { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--text); }
+.bd-state.unconfirmed { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--text); }
 .bd-dots { letter-spacing: 2px; color: var(--text); }
 .bd-steps { margin: 8px 0 4px; display: grid; gap: 5px; font-size: 12.5px; }
 .bd-step { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 6px; }
@@ -152,7 +152,6 @@
 .bd-fan-p.needs-you { color: #fff; background: var(--red); box-shadow: none; }
 .bd-fan-p.failed { color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
 .bd-fan-p.done { color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
-.bd-fan-p.paused { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--text); }
 .bd-fan-rows { margin: 0 6px 8px 24px; border-left: 2px solid var(--line-2); padding-left: 6px; }
 .bd-state.targets { color: #fff; background: var(--red); box-shadow: none; }
 .bd-state.stopped { color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-2); }
