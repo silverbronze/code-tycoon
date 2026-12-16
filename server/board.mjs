@@ -37,6 +37,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { db } from './db.mjs';
+import { redact } from './transcript.mjs';
 import { digest, analyticsNote } from './askanalytics.mjs';
 import { SUMMARIZER_CWD, OWN_DIR_RE, findTranscript, DATA_DIR } from './paths.mjs';
 import { listProjects } from './indexer.mjs';
@@ -105,6 +106,25 @@ export function boardSids() {
   const s = new Set();
   for (const t of tasks.values()) { if (t.sid) s.add(t.sid); for (const r of t.runs) if (r.sid) s.add(r.sid); }
   return s;
+}
+// What the chat search (search.mjs) reads of the board: each task's words, what it asked and was
+// answered, and its result, with the sessions it ran in. brief: only what names a found task.
+export function searchTasks(brief = false) {
+  return [...tasks.values()].map(t => {
+    const b = { id: t.id, pid: t.pid, project: t.project, state: t.state };
+    if (brief) return b;
+    const docs = [{ role: 'user', ts: t.created, text: t.text }];
+    for (const s of t.steps) docs.push({ role: 'text', ts: t.updated, text: [s.title, s.summary].filter(Boolean).join(': ') });
+    for (const a of t.asks) {
+      if (a.board) continue; // the board's own notes to the session
+      docs.push({ role: 'text', ts: t.updated, text: a.question });
+      if (a.answer) docs.push({ role: 'user', ts: a.answeredAt || t.updated, text: String(a.answer) });
+    }
+    for (const x of [t.summary, t.answer]) if (x) docs.push({ role: 'text', ts: t.updated, text: x });
+    return { ...b, title: redact((t.tldr || t.text).replace(/\s+/g, ' ').slice(0, 140)), updated: t.updated,
+      docs: docs.filter(d => d.text).map(d => ({ ...d, text: redact(String(d.text)) })),
+      sids: [...new Set([...t.runs.map(r => r.sid), t.sid].filter(Boolean))] };
+  });
 }
 // The models and effort levels a task can be started on, grouped by maker (groups), one group per
 // installed CLI and each as that CLI's own picker lists them (models.mjs). project: what a task in

@@ -11,19 +11,27 @@ import { h, morph, heldBy, keepBelow, ago, every, skeleton } from './util';
 import { withPending, onSent } from './sending';
 import { sideList, type SideRow } from './sidelist';
 import { tabKey } from './tablist';
+import { chatHash } from './phonelist';
+import { taskHash } from './routes';
 import type { TabInfo } from './tabs';
 import { notify } from './notify';
 import { Place } from './place';
+import { ChatSearch } from './chatsearch';
+import { showEl } from './motion';
 
 const PAGE = 100; // finished rows at first, and how many "Show older" adds
 
 export class TaskSidebar {
   private needEl = h('section', { class: 'sd-need', 'aria-label': 'Needs you' });
   private list = h('div', { class: 'sd-list' });
+  private rows = new Map<string, SideRow>(); // as last drawn: the search shows the same states
+  // while it is on, what it finds stands in place of the lists
+  private search = new ChatSearch({ name: 'side', known: k => this.rows.get(k), current: () => this.hash, onDraw: () => this.name(),
+    onToggle: on => { showEl(this.needEl, !on); showEl(this.list, !on); if (!on) this.place.again(); } });
   el = h('nav', { class: 'side', 'aria-label': 'Tasks and sessions' },
     h('div', { class: 'sd-head' }, h('b', {}, 'Tasks'),
       h('a', { class: 'chip', href: '#/', title: 'Write a new task', onclick: (e: Event) => this.compose(e) }, 'New task')),
-    this.needEl, this.list);
+    this.search.bar, this.search.list, this.needEl, this.list);
   private tasks: BoardTask[] | null = null;
   private sessions: OpenSession[] = [];
   private replies: Reply[] = [];
@@ -31,6 +39,8 @@ export class TaskSidebar {
   private pending = new Map<string, BoardTask>(); // sent, not confirmed by the server yet
   private shown = PAGE;
   private current: string | null = null; // tabKey of the page on screen
+  private hash = '';
+  private info: TabInfo = new Map();
   private needed: Set<string> | null = null; // what needed the user at the last draw
   private soon = new Map<string, number>();
   // a new browser tab has a sidebar of its own: it starts where this one stands
@@ -58,6 +68,10 @@ export class TaskSidebar {
       else { this.pending.delete(e.settled); if (e.task) this.put(e.task); }
       this.draw();
     });
+    addEventListener('keydown', e => {
+      if (e.key.toLowerCase() !== 'k' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || !this.host.classList.contains('with-side')) return;
+      e.preventDefault(); this.search.input.focus(); this.search.input.select();
+    });
     // "5m ago", and what the live messages missed
     every(60e3, () => { this.loadReplies(); this.loadPerms(); this.loadSessions(); this.draw(); });
     this.load();
@@ -70,7 +84,8 @@ export class TaskSidebar {
     this.host.classList.toggle('with-side', on);
     if (back && !this.list.scrollTop) this.place.again(); // hidden, a box forgets its scroll
     const current = tabKey(hash);
-    if (this.current !== current) { this.current = current; this.draw(); }
+    this.hash = hash;
+    if (this.current !== current) { this.current = current; this.draw(); this.search.draw(); }
   }
 
   // on the home already: the link goes nowhere, so the cursor goes to the task box
@@ -111,8 +126,18 @@ export class TaskSidebar {
       l.needs.length + l.working.length + l.finished.length ? null : h('p', { class: 'sd-none', 'data-key': 'none' }, 'No tasks yet.')));
     this.place.back();
     this.tell(l.needs);
-    const info: TabInfo = new Map();
+    this.rows = new Map([...l.needs, ...l.working, ...l.finished].map(r => [r.key, r]));
+    const info: TabInfo = this.info = new Map();
     for (const part of ['needs', 'working', 'finished'] as const) for (const r of l[part]) if (r.href) info.set(tabKey(r.href)!, { title: r.title, need: part === 'needs', works: part === 'working' });
+    if (this.search.on) this.search.draw(); else this.name();
+  }
+  // the names of the pages that can be open in a tab; a chat the search found may be in no list
+  private name() {
+    const info: TabInfo = new Map(this.info);
+    for (const r of this.search.result?.rows || []) {
+      const k = r.title && tabKey(r.task ? taskHash(r.task) : chatHash(r.pid || '', r.s || ''));
+      if (k && !info.has(k)) info.set(k, { title: r.title!, need: false, works: false });
+    }
     this.onRows(info);
   }
   private head(title: string, n: number) { return h('h2', { class: 'sd-h', 'data-key': 'h:' + title }, title, h('span', {}, n)); }

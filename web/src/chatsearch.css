@@ -1,0 +1,40 @@
+/* the search bar over the tasks and what it finds (chatsearch.ts) */
+.cs-bar { position: relative; flex: none; }
+.cs-in { display: block; width: 100%; height: 36px; padding: 0 34px 0 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel-solid); color: var(--text); outline: none; text-overflow: ellipsis; }
+.cs-in::placeholder { color: var(--dim); }
+.cs-in:focus { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
+.cs-x { position: absolute; right: 0; top: 0; width: 34px; height: 100%; padding: 0; border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; }
+.cs-x:hover { color: var(--text); }
+.cs-list { flex-direction: column; gap: 2px; }
+.cs-note { flex: none; margin: 4px 8px 6px; font-size: 12px; color: var(--muted); }
+.cs-note span { display: block; margin-top: 3px; color: var(--dim); }
+.cs-row { position: relative; flex: none; display: block; padding: 10px 8px 11px; border-radius: 10px; color: var(--text); text-decoration: none; }
+.side .cs-row + .cs-row::before { content: ''; position: absolute; inset: -2px 8px auto; height: 1px; background: var(--line); }
+a.cs-row:hover { background: rgba(0, 0, 0, 0.05); }
+.cs-row[aria-current] { background: rgba(0, 0, 0, 0.07); }
+.cs-row:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.cs-top { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; color: var(--muted); }
+.cs-top .bd-state { flex: none; padding: 3px 7px; font-size: 11px; }
+.cs-proj { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cs-age { flex: none; color: var(--dim); white-space: nowrap; }
+.cs-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 5px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.cs-p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; margin-top: 6px; font-size: 12.5px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.cs-p > b { font-weight: 600; color: var(--text); }
+.cs-n { display: block; margin-top: 6px; font-size: 12px; color: var(--dim); }
+.cs-row mark { padding: 0 1px; border-radius: 3px; background: rgba(0, 0, 0, 0.15); color: var(--text); font-weight: 600; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.cs-more { flex: none; align-self: center; margin: 8px 0; }
+/* the sidebar: between its head and the lists */
+.side .cs-bar { margin: 10px 12px; }
+.side .cs-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 8px; }
+/* the phone's home: under the task box. 16px, or iOS zooms the page on focus */
+.phone .cs-bar { margin: 16px 0 4px; }
+.phone .cs-in { height: 46px; padding: 0 46px 0 14px; border-radius: 12px; font-size: 16px; }
+.phone .cs-x { width: 46px; font-size: 22px; }
+.phone .cs-list { gap: 8px; margin-top: 8px; }
+.phone .cs-note { margin: 4px 2px; font-size: 14px; }
+.phone .cs-row { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-solid); }
+.phone .cs-title { font-size: 16px; }
+.phone .cs-p { font-size: 14px; }
+.phone .cs-n, .phone .cs-top { font-size: 13px; }
+.phone .cs-more { min-height: 44px; }
+.phone.home .phone-board > .cs-bar, .phone.home .phone-board > .cs-list { order: 0; }
