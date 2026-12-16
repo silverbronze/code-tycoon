@@ -1278,8 +1278,41 @@ function answerOne(t, a, v) {
   save(t);
   // the last answer sends them all back to the session; in a plan, the last answer a
   // step waits for sends that step back (other steps may still wait for the user)
-  if (t.state === 'needs-you' && (t.steps.length ? pickStep(t) : !openAsks(t).length)) return start(t.id);
+  if (t.state === 'needs-you' && (t.steps.length ? pickStep(t) : !openAsks(t).length)) {
+    const r = start(t.id);
+    if (!r.error) return r;
+    // nothing is left to answer, so it can't stay under Needs you: say why it did not go on
+    // (Continue starts it, with the answer)
+    Object.assign(t, { state: 'failed', error: 'Your answer is saved, but the session could not go on: ' + r.error });
+    save(t);
+  }
   return { task: view(t) };
+}
+
+// A prompt written on the page of a task's session (handoff.mjs) is the task's next turn, not a
+// run beside it: otherwise the task kept saying "Needs you" while its session worked. What it had
+// asked is closed, and the session is told so. null: no task's current session.
+export function taskTurn(sid) {
+  const t = taskWith(sid);
+  return t && t.sid === sid && !t.across ? { id: t.id, mode: t.mode } : null;
+}
+export function tellTask(id, text, mode = null) {
+  const t = get(id);
+  if (!t) return { error: 'unknown task' };
+  text = String(text || '').trim().slice(0, 8000);
+  if (!text) return { error: 'write the prompt first' };
+  if (mode && toMode(mode) !== t.mode) setMode(id, mode);
+  if (t.state === 'running') return procs.get(id)?.send ? say(id, text) : { error: 'busy' };
+  if (!['done', 'failed', 'stopped', 'needs-you'].includes(t.state)) return { error: 'the task has not started yet' };
+  const open = openAsks(t);
+  if (open.length === 1 && open[0].shipAsk) return answerOne(t, open[0], text);
+  const had = t.asks.length;
+  for (const a of open) Object.assign(a, { answer: '(closed)', answeredAt: Date.now() });
+  if (open.length) t.asks.push({ id: newId(), run: t.runs.length - 1, step: null, kind: 'info', board: true, question: 'Questions left open', why: '', options: [], answeredAt: Date.now(),
+    answer: `The user wrote the message below instead of answering these one by one. Ask again only what you still need:\n${open.map(a => '  * ' + a.question).join('\n')}` });
+  const r = again(id, text);
+  if (r.error) { t.asks.length = had; for (const a of open) Object.assign(a, { answer: null, answeredAt: undefined }); save(t); }
+  return r;
 }
 
 // run again after a failure or a stop (resumes the session), or once more after "done"
@@ -1288,7 +1321,7 @@ export function again(id, note) {
   const t = get(id);
   if (!t) return { error: 'unknown task' };
   if (t.state === 'running') return { error: 'busy' };
-  note = String(note || '').trim().slice(0, 4000);
+  note = String(note || '').trim().slice(0, 8000);
   if (t.steps.length && t.state === 'done') {
     if (!note) return { error: 'write the follow-up first' };
     const n = t.steps.length + 1;
@@ -1513,6 +1546,11 @@ for (const t of tasks.values()) {
   Object.assign(t, { state: 'stopped', error: 'interrupted by a restart' });
   for (const s of t.steps) if (s.state === 'running') s.state = 'stopped';
   if (!t.runs.length) t.planned = false; // cut off while planning: plan again
+  save(t, false);
+}
+// every question answered, yet still under Needs you: the answer had not reached the session
+for (const t of tasks.values()) if (t.state === 'needs-you' && !openAsks(t).length) {
+  Object.assign(t, { state: 'stopped', error: 'Your answer is saved but did not reach the session: Continue sends it' });
   save(t, false);
 }
 // a merge cut off by a restart: undo the half-done merge in the worktree and try again

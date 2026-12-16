@@ -42,6 +42,12 @@ db.prepare('INSERT INTO board(id, created, v) VALUES(?,?,?)').run('old-paused', 
   runs: [{ n: 0, step: 1, started: 1, ended: 2, sid: null, cost: 0, status: 'done', summary: 'Drafted.', error: null }],
   steps: [{ n: 1, title: 'Draft', after: [], state: 'done', summary: 'Drafted.', cost: 0, runs: [0] }, { n: 2, title: 'Polish', after: [1], state: 'todo', summary: null, cost: 0, runs: [] }] }));
 
+// a task whose last answer was saved but never reached its session
+db.prepare('INSERT INTO board(id, created, v) VALUES(?,?,?)').run('old-answered', 2, JSON.stringify({ id: 'old-answered', created: 2, updated: 2, text: '[t-oldans] paint it', pid: P.plainproj.pid, project: 'plainproj', root: P.plainproj.root,
+  mode: 'full', fullDefault: true, autoRun: true, state: 'needs-you', planned: true, cost: 0, sid: 'sid-oldans', provider: 'claude', allow: [], after: null, group: null, steps: [],
+  asks: [{ id: 'q', run: 0, kind: 'decision', question: 'Which colour?', options: [], answer: 'Green', sent: false }],
+  runs: [{ n: 0, step: null, started: 1, ended: 2, sid: 'sid-oldans', cost: 0, status: 'needs-you', summary: '', error: null }] }));
+
 const board = await import('../server/board.mjs');
 await new Promise(r => setImmediate(r)); // the module re-routes saved tasks right after load
 const { refreshProjectNames, create, start, answer, fanOut, boardAction, listBoard, denialAsks, taskOfSession, pendingTask, taskSession, sessionRuns } = board;
@@ -400,6 +406,45 @@ test('questions become the user\'s to-do; the answer resumes the session once', 
   assert.equal(runs[1].resume, d.sid);
   assert.match(runs[1].prompt, /Blue or green buttons\?[\s\S]*answered[^:]*: Green/);
   assert.equal(answer(t.id, w.asks[0].id, 'Blue').error, 'already answered');
+});
+
+// regression: the project's folder had been renamed when the answer came: the answer was saved, the
+// session never started, and the task stayed under Needs you with nothing left to answer
+test('a task with every question answered never stays under Needs you', async () => {
+  agent.task('[t-gone]', { status: 'needs-you', asks: [{ kind: 'action', question: 'Rename the folder' }] }, { summary: 'Went on.' });
+  const t = create({ text: '[t-gone] rename it', pid: P.plainproj.pid, autoRun: true }).task;
+  const w = await settle(t.id);
+  const away = P.plainproj.root + '-away';
+  fs.renameSync(P.plainproj.root, away);
+  try { answer(t.id, w.asks[0].id, 'Done'); } finally { fs.renameSync(away, P.plainproj.root); }
+  assert.equal(task(t.id).state, 'failed');
+  assert.match(task(t.id).error, /answer is saved.*folder not found/);
+  board.again(t.id, '');
+  await until('done', () => task(t.id)?.state === 'done');
+  assert.match(agent.runs('[t-gone]')[1].prompt, /Rename the folder[\s\S]*answered[^:]*: Done/);
+  // and one left so by an older version can be continued after a restart
+  assert.equal(task('old-answered').state, 'stopped');
+  assert.match(task('old-answered').error, /Continue/);
+});
+
+// regression: a prompt sent from the page of a waiting task's session ran beside the task, which
+// kept saying "Needs you" while its session worked
+test('a prompt on the page of a task\'s session is the task\'s next turn: it is running, not waiting', async () => {
+  const { send, preview } = await import('../server/handoff.mjs');
+  agent.task('[t-page]', { status: 'needs-you', asks: [{ kind: 'decision', question: 'Blue or green?' }, { kind: 'info', question: 'Which font?' }] }, { summary: 'Plain it is.' });
+  const t = create({ text: '[t-page] restyle', pid: P.plainproj.pid, autoRun: true }).task;
+  const w = await settle(t.id);
+  db.prepare('INSERT INTO sessions (id, project_id, title, cwd, last_ts) VALUES (?, ?, ?, ?, ?)').run(w.sid, P.plainproj.pid, 'Restyle', P.plainproj.root, Date.now());
+  assert.equal(preview(w.sid, 'a long enough prompt to look like new work').mode, 'continue');
+  const r = await send(w.sid, { prompt: 'Leave the styling, only fix the layout', mode: 'auto', perm: 'full' });
+  assert.equal(r.mode, 'continue');
+  assert.deepEqual([task(t.id).state, task(t.id).open], ['running', 0]);
+  await until('done', () => task(t.id)?.state === 'done');
+  const run = agent.runs('[t-page]')[1];
+  assert.equal(run.resume, w.sid);
+  assert.match(run.prompt, /Blue or green\?[\s\S]*Which font\?[\s\S]*only fix the layout/);
+  const { boardTurn } = await import('../server/boardprompt.mjs');
+  assert.equal(boardTurn(run.prompt).text, 'Leave the styling, only fix the layout', 'the conversation shows your words only');
 });
 
 test('blocked commands become Allow/Deny asks, and an answer carries into the next run', async () => {

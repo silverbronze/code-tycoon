@@ -31,6 +31,16 @@ test('a click that starts a task shows it running before the answer', () => {
   for (const a of ['stop', 'pause', 'mode', 'merge', 'say']) assert.equal(guess(t, a, {}, () => null), null, a);
 });
 
+// regression: a task said "Needs you" until the server had answered, though its last question was
+test('the last answer makes a task read as running at once; an earlier one, or a failed ship\'s, does not', () => {
+  const t = { ...pend('a', 'c:/x'), state: 'needs-you', open: 2, asks: [{ id: 'q1', answer: null }, { id: 'q2', answer: null }] };
+  assert.equal(guess(t, 'answer', { ask: 'q1' }, () => null), null);
+  t.asks[0].answer = 'yes';
+  assert.equal(guess(t, 'answer', { ask: 'q2' }, () => null).state, 'running');
+  t.asks[1].shipAsk = true;
+  assert.equal(guess(t, 'answer', { ask: 'q2' }, () => null), null);
+});
+
 test('every moment between sending and the session says what happens', () => {
   assert.equal(startStage(pend('a')), 'Finding the project');
   assert.equal(startStage(pend('a', 'c:/x')), 'Starting');

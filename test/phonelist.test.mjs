@@ -86,7 +86,12 @@ test('a phone shows a reply card only when it needs a decision', () => {
   assert.equal(phoneReply(q), false);
   assert.equal(phoneReply({ ...q, text: 'Want me to merge it?' }), false);
   assert.equal(phoneReply({ ...q, text: 'Which branch should it go to?' }), true);
-  for (const k of ['asks', 'running', 'failed', 'draft', 'error']) assert.equal(phoneReply({ ...q, [k]: k === 'asks' ? 1 : true }), true, k);
+  for (const k of ['asks', 'failed', 'draft', 'error']) assert.equal(phoneReply({ ...q, [k]: k === 'asks' ? 1 : true }), true, k);
+});
+
+// regression: a session you had answered stayed under "Needs you" while it worked on the follow-up
+test('a reply whose follow-up runs does not need you, whatever it asked before', () => {
+  assert.equal(phoneReply({ text: 'Which branch should it go to?', asks: 0, running: true, failed: false, draft: false, error: false }), false);
 });
 
 // regression: the phone showed plan usage all the time; it should only warn when a limit nears the end

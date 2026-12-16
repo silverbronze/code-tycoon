@@ -32,10 +32,11 @@ export function needsAnswer(md: string | null | undefined) {
     .some(s => !OFFER.test(s) && (/\?/.test(s) || ASKING.test(s)));
 }
 
-// A reply card on a phone shows only when it needs a decision: the session asked something,
-// a follow-up waits on Allow / Deny, runs, or failed, or the card holds a draft or an error.
+// A reply card on a phone shows under Needs you only when it needs a decision: the session asked
+// something, a follow-up waits on Allow / Deny or failed, or the card holds a draft or an error.
+// While a follow-up runs the session has what it needed: its card stands under Working.
 export function phoneReply(r: { text: string | null; asks: number; running: boolean; failed: boolean; draft: boolean; error: boolean }) {
-  return r.asks > 0 || r.running || r.failed || r.draft || r.error || needsAnswer(r.text);
+  return !r.running && (r.asks > 0 || r.failed || r.draft || r.error || needsAnswer(r.text));
 }
 
 // Plan limits on a phone: nothing until one nears the end (at least `at` percent used).

@@ -361,7 +361,14 @@ export class BoardPanel {
     if (action === 'delete') gone = ['del:' + t.id];
     if (gone.length) {
       this.busy.add(key); this.errors.delete(key);
-      await this.opt.run(gone, () => api.taskAction(t.id, action, b), {
+      // the last answer sends its task (and the fan-out's others) back to work: it reads so at once
+      const sentOn: string[] = [];
+      if (action === 'answer') for (const g of gone) {
+        const at = g.indexOf(':'), u = this.data?.tasks.find(x => x.id === g.slice(0, at));
+        const now = u && guess(u, 'answer', { ask: g.slice(at + 1) }, () => null);
+        if (now) { this.over.set(u!.id, now); sentOn.push(u!.id); }
+      }
+      await this.opt.run(gone, () => api.taskAction(t.id, action, b).finally(() => { for (const id of sentOn) this.over.delete(id); }), {
         ok: r => { if (!this.data) return;
           if (action === 'delete') { this.data.tasks = this.data.tasks.filter(x => x.id !== t.id); return; }
           const i = this.data.tasks.findIndex(x => x.id === t.id);
@@ -460,15 +467,17 @@ export class BoardPanel {
 
   // sessions this panel shows as a reply card: the phone's session list leaves them out (a
   // running task goes the other way: listed as its session, left out here via showSessions)
-  sids() { return new Set<string>(this.shownReplies().map(r => r.sid)); }
+  sids() { return new Set<string>([...this.shownReplies(), ...this.goingReplies()].map(r => r.sid)); }
+  // sessions working on a follow-up sent from here: under Working, never under Needs you
+  private goingReplies() { return this.opts.analytics || this.opts.task ? [] : this.repliesList.filter(r => r.follow?.state === 'running' && !this.opt.hides('reply:' + r.sid)); }
   // phone: only the replies that ask for a decision; "X is done" stays on the desktop
   private shownReplies() {
     if (this.opts.analytics || this.opts.task) return [];
-    const list = this.repliesList.filter(r => !this.opt.hides('reply:' + r.sid));
+    const list = this.repliesList.filter(r => r.follow?.state !== 'running' && !this.opt.hides('reply:' + r.sid));
     if (!this.opts.phone) return list;
     return list.filter(r => {
-      const key = 'reply:' + r.sid, running = r.follow?.state === 'running';
-      return phoneReply({ text: r.text, asks: running ? 0 : r.follow?.asks?.length || 0, running, failed: !!r.follow?.error,
+      const key = 'reply:' + r.sid;
+      return phoneReply({ text: r.text, asks: r.follow?.asks?.length || 0, running: false, failed: !!r.follow?.error,
         draft: !!this.drafts.get(key)?.trim(), error: this.errors.has(key) });
     });
   }
@@ -965,7 +974,8 @@ export class BoardPanel {
     const live = board.tasks.filter(t => !this.opt.hides('del:' + t.id)); // a deleted task leaves at once
     if (this.opts.task) { const t = this.task; return { fin: null, rows: t ? [t.group?.fan ? this.fanBar(live) : null, this.row(t)].filter(Boolean) as HTMLElement[] : [] }; }
     const d = { ...board, tasks: this.openSids ? withoutSessions(live, this.openSids, true) : live };
-    if (!d.tasks.length && !this.opts.phone) return { fin: null, rows: [h('div', { class: 'bd-empty' }, 'No tasks yet. Write one above: the session runs on its own and lists here whatever it needs from you.')] };
+    const going = this.goingReplies().map(r => this.replyItem(r));
+    if (!d.tasks.length && !going.length && !this.opts.phone) return { fin: null, rows: [h('div', { class: 'bd-empty' }, 'No tasks yet. Write one above: the session runs on its own and lists here whatever it needs from you.')] };
     // newest first, with the pieces of one split together and in their order
     const firstOf = new Map<string, number>();
     for (const t of d.tasks) if (t.group) firstOf.set(t.group.id, Math.min(firstOf.get(t.group.id) ?? Infinity, t.created));
@@ -989,12 +999,13 @@ export class BoardPanel {
       const past = this.opts.side ? [] : done, n = past.length + reps.length;
       // the home lists a task that waits on you under Needs you only
       const rows = this.opts.side ? [] : this.opts.analytics ? active : active.filter(e => showsAsWorking(e.map(t => ({ waits: waits(t), finished: finished(t) }))));
-      return { rows: rows.map(show), fin: n ? h('div', { class: 'ph-fin' + (this.showDone ? ' open' : ''), 'data-key': 'finished' },
+      return { rows: [...going, ...rows.map(show)], fin: n ? h('div', { class: 'ph-fin' + (this.showDone ? ' open' : ''), 'data-key': 'finished' },
         h('button', { class: 'ph-fin-h', 'aria-expanded': String(this.showDone), onclick: () => { this.showDone = !this.showDone; this.render(); } },
           h('span', { class: 'ph-fin-arrow', 'aria-hidden': 'true' }, this.showDone ? '▾' : '▸'), this.opts.side ? 'Finished sessions' : 'Finished tasks', h('span', { class: 'ph-fin-n' }, n)),
         ...(this.showDone ? [...reps.map(r => this.replyItem(r)), ...past.map(show)] : [])) : null };
     }
     return { fin: null, rows: [
+      ...going,
       ...active.map(show),
       done.length ? h('button', { class: 'bd-more', onclick: () => { this.showDone = !this.showDone; this.render(); } }, `${this.showDone ? 'Hide' : 'Show'} done (${done.length})`) : null,
       ...(this.showDone ? done.map(show) : []),

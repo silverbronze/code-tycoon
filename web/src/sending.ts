@@ -69,6 +69,11 @@ export const twinNote = (id: string, task: Pick<BoardTask, 'id'> | null) => task
 export function guess(t: BoardTask, action: string, b: Record<string, unknown>, nameOf: (pid: string) => string | null): Partial<BoardTask> | null {
   const go: Partial<BoardTask> = { state: 'running', error: null, wait: null };
   if (action === 'run' || action === 'again') return go;
+  // the last open answer sends the task back to work (not a failed ship's: "Leave it" ends it)
+  if (action === 'answer') {
+    const a = t.asks.find(x => x.id === b.ask);
+    return t.state === 'needs-you' && a && !a.shipAsk && t.asks.every(x => x === a || x.answer != null) ? { ...go, open: 0 } : null;
+  }
   if (action === 'route') return { ...go, pid: b.pid === '*' ? null : String(b.pid), project: b.pid === '*' ? 'All projects' : nameOf(String(b.pid)) };
   if (action === 'fan' && b.run !== false && Array.isArray(b.pids) && b.pids.length)
     return { ...go, project: b.pids.length === 1 ? nameOf(String(b.pids[0])) : b.pids.length + ' projects' };
