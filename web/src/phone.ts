@@ -31,6 +31,8 @@ import { taskHash } from './routes';
 import { openHistory } from './history';
 import { pullToReload } from './pull';
 import { Place, forgetPlace } from './place';
+import { ChatSearch } from './chatsearch';
+import { showEl } from './motion';
 
 // phones in portrait, and phones on their side (short and touch-only); tablets keep the maps
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
@@ -94,6 +96,7 @@ export class PhoneHome {
   private ro: ResizeObserver;
 
   private setup: SetupBanner | null = null;
+  private search: ChatSearch | null = null; // the desktop's is in its sidebar
   private place: Place;
   private offPull: (() => void) | null = null;
 
@@ -111,6 +114,12 @@ export class PhoneHome {
       this.setup?.el, this.limitEl, this.board.el);
     // between the board's own boxes (task box, Needs you, task list, finished): phone.css orders them
     this.board.el.append(this.workHead, this.runEl);
+    if (!desk) {
+      // under the task box, over the tasks; what it finds takes their place
+      const lists = [...this.board.el.children].slice(1) as HTMLElement[];
+      this.search = new ChatSearch({ name: 'home', onDraw: () => this.place?.back(), onToggle: on => lists.forEach(l => showEl(l, !on)) });
+      this.board.el.append(this.search.bar, this.search.list);
+    }
     parent.appendChild(this.root);
     // back here from a task or after a reload: the same rows open, at the same place
     this.place = new Place('home', this.root, { state: () => this.board.kept() });
@@ -160,7 +169,7 @@ export class PhoneHome {
     this.place.back();
   }
 
-  dispose() { this.place.dispose(); this.offPull?.(); this.tick.stop(); this.stopLimits(); this.off(); this.ro.disconnect(); this.board.dispose(); this.setup?.dispose(); this.root.remove(); }
+  dispose() { this.place.dispose(); this.search?.dispose(); this.offPull?.(); this.tick.stop(); this.stopLimits(); this.off(); this.ro.disconnect(); this.board.dispose(); this.setup?.dispose(); this.root.remove(); }
 }
 
 // ------------------------------------------------------------------ one project
