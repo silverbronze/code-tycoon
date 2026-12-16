@@ -448,11 +448,13 @@ function afterStep(t) {
 }
 
 // the answers the session has not been given yet (each is sent once)
+// what the user wrote along with a no ("Deny: use the local copy", from the box of the task's page)
+const denyWords = v => { const w = v.replace(/^deny[:.,]?\s*/i, ''); return w ? ' The user said: ' + w : ''; };
 function answers(t) {
   const xs = t.asks.filter(a => a.answer != null && !a.sent && a.answer !== '(closed)');
   for (const a of xs) a.sent = true;
   return xs.map(a => a.board ? `- From the board: ${a.answer}` : a.kind === 'permission'
-    ? `- ${a.cmd ? `Command \`${a.cmd}\`` : `Tool ${a.tool}`}: ${/^deny/i.test(a.answer) ? 'denied. Do not use it; do without it or say what is left.' : 'allowed. It will run if you try again.'}`
+    ? `- ${a.cmd ? `Command \`${a.cmd}\`` : `Tool ${a.tool}`}: ${/^deny/i.test(a.answer) ? 'denied. Do not use it; do without it or say what is left.' + denyWords(a.answer) : 'allowed. It will run if you try again.'}`
     : `- You asked (${a.kind}): ${a.question}\n  The user answered${a.auto ? ` (to the same question from the session doing this in ${a.auto})` : ''}: ${a.answer}`).join('\n');
 }
 // how often a run that ended without its JSON report is resumed before the task counts as failed

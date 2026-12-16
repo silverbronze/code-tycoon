@@ -1,7 +1,9 @@
 // The approval prompt, as Claude Code shows it in VS Code: the command (editable), the diff, the
 // plan or the question, then Yes / Yes, allow … for … / No / "Tell Claude what to do instead".
 // Keys: 1 2 3, arrows, Enter, Esc = No. Used by the to-do (board.ts) and above the prompt box of a
-// session's page (chat.ts). Built once and kept between redraws, so what is typed in it stays.
+// session's page (chat.ts). On a page with a message box of its own (`bar`) the card has no text
+// boxes: "do this instead" and an answer in your own words come from that box, through tell().
+// Built once and kept between redraws, so what is typed in it stays.
 import './permcard.css';
 import './conv.css';
 import type { PermRequest, PermAnswer } from './api';
@@ -12,20 +14,35 @@ import { DEST, alwaysLabel } from './permlabel';
 
 const DEST_KEY = 'vz-perm-dest';
 type Kid = Node | string | null;
+// aim: the user wants to write the answer (text: the one he gave, to edit); changed: the box's hint may be another
+export type CardBar = { aim: (text: string) => void; changed: () => void };
+
+// Over the message box, when it isn't plain what it answers: which question, and the way to
+// write to the session instead (other: null = nothing else can be sent now), and back.
+export function aimLine(q: string | null, n: number, other: string | null, to: (answer: boolean) => void) {
+  if (!n || q != null && n < 2 && !other) return null;
+  return h('div', { class: 'pm-aim', 'data-key': 'aim' }, q != null ? [h('b', {}, 'Answering'), h('span', { title: q }, q)] : h('span', {}, 'What you write here is not an answer to what Claude asks above'),
+    q == null ? h('button', { class: 'pm-link', onclick: () => to(true) }, 'Answer it here') : other ? h('button', { class: 'pm-link', onclick: () => to(false) }, other) : null);
+}
 
 export class PermCard {
   el: HTMLElement;
   private left = h('span', {});
   private err = h('div', { class: 'pm-err', role: 'alert' });
   private buttons: HTMLButtonElement[] = [];
-  private instead!: HTMLTextAreaElement;
+  private instead: HTMLTextAreaElement | null = null;
   private cmd: HTMLTextAreaElement | null = null;
   private dest = 'localSettings';
   private picks: Set<string>[] = [];
   private others: HTMLInputElement[] = [];
   private sent = false;
+  // with a bar: the answers in the user's own words, and the question the box answers
+  private own: string[] = [];
+  private paints: (() => void)[] = [];
+  private atQ: number | null = null;
+  private lastQ = 0;
 
-  constructor(public p: PermRequest, private send: (b: PermAnswer) => void) {
+  constructor(public p: PermRequest, private send: (b: PermAnswer) => void, private bar: CardBar | null = null) {
     try { const d = localStorage.getItem(DEST_KEY); if (DEST.some(x => x[0] === d)) this.dest = d!; } catch {}
     this.el = h('div', { class: 'pm', tabindex: '0', role: 'group', 'aria-label': p.head.join(''), onkeydown: (e: KeyboardEvent) => this.key(e) }) as HTMLElement;
     this.build();
@@ -34,11 +51,27 @@ export class PermCard {
   update(p: PermRequest) {
     const more = p.suggestions.length !== this.p.suggestions.length;
     this.p = p;
-    if (more && !this.edited() && !this.instead.value) this.build();
+    if (more && !this.edited() && !this.instead?.value) this.build();
     this.tick();
   }
   fail(msg: string) { this.sent = false; this.err.textContent = msg; }
   focus() { this.el.focus({ preventScroll: true }); }
+  // the question the message box answers now, named when there are several
+  get asking() { const q = this.p.questions; return q && q.length > 1 ? q[this.at].question : ''; }
+  private get at() {
+    if (this.atQ != null) return this.atQ;
+    const i = Object.values(this.answers()).findIndex(a => !a);
+    return i < 0 ? this.lastQ : i;
+  }
+  // the message box was sent: the answer to its question, or what to do instead
+  tell(text: string) {
+    const q = this.p.questions;
+    if (!q) { this.go({ choice: 'no', text }); return; }
+    const i = this.at;
+    this.own[i] = text; if (!q[i].multi) this.picks[i].clear();
+    this.atQ = null; this.lastQ = i;
+    this.paints[i](); this.check(); this.answer(); // sent once every question has its answer
+  }
 
   private edited() { return !!this.cmd && this.cmd.value !== this.p.cmd; }
   private tick() {
@@ -50,7 +83,7 @@ export class PermCard {
   private yes(choice: 'yes' | 'always' | 'bypass') {
     this.go({ choice, ...(choice === 'always' ? { dest: this.dest } : {}), ...(this.edited() ? { command: this.cmd!.value } : {}) });
   }
-  private no() { const text = this.instead.value.trim(); this.go({ choice: 'no', ...(text ? { text } : {}) }); }
+  private no() { const text = this.instead?.value.trim(); this.go({ choice: 'no', ...(text ? { text } : {}) }); }
 
   private button(cls: string, act: () => void, ...label: Kid[]) {
     const b = h('button', { class: 'pm-b ' + cls, onclick: act }, h('span', { class: 'pm-n', 'aria-hidden': 'true' }, String(this.buttons.length + 1)), h('span', {}, ...label)) as HTMLButtonElement;
@@ -66,10 +99,10 @@ export class PermCard {
     if (plan) this.button('', () => this.yes('always'), 'Yes, and manually approve edits');
     else if (!q && p.suggestions.length) this.always();
     this.button('', () => this.no(), plan ? 'No, keep planning' : 'No');
-    this.instead = h('textarea', { class: 'pm-in', rows: 1, placeholder: 'Tell Claude what to do instead', 'aria-label': 'Tell Claude what to do instead',
+    this.instead = this.bar ? null : h('textarea', { class: 'pm-in', rows: 1, placeholder: 'Tell Claude what to do instead', 'aria-label': 'Tell Claude what to do instead',
       onkeydown: (e: KeyboardEvent) => { if (isSend(e)) { e.preventDefault(); e.stopPropagation(); this.no(); } } }) as HTMLTextAreaElement;
     this.el.replaceChildren(h('div', { class: 'pm-h' }, p.head[0], p.head[1] ? h('span', { class: 'pm-path', title: p.path || '' }, p.head[1]) : null, p.head[2]),
-      p.why ? h('div', { class: 'pm-why' }, p.why) : '', ...body, h('div', { class: 'pm-acts' }, ...this.buttons, this.instead), this.err,
+      p.why ? h('div', { class: 'pm-why' }, p.why) : '', ...body, h('div', { class: 'pm-acts' }, ...this.buttons, this.instead || ''), this.err,
       h('div', { class: 'pm-foot' }, 'Esc to cancel', this.left, p.canBypass ? h('button', { class: 'pm-link', title: 'Yes, and nothing more is asked here: switches to Bypass permissions', onclick: () => this.yes('bypass') }, 'Bypass permissions from here on') : null));
     this.check(); this.tick();
   }
@@ -102,21 +135,31 @@ export class PermCard {
   }
   private question(q: NonNullable<PermRequest['questions']>[number], i: number) {
     const picked = this.picks[i] ||= new Set<string>();
-    const other = h('input', { class: 'pm-in', type: 'text', placeholder: 'Other: type your own answer', 'aria-label': 'Your own answer',
-      oninput: () => { if (!q.multi && other.value.trim()) { picked.clear(); paint(); } this.check(); },
+    const other = this.bar ? null : h('input', { class: 'pm-in', type: 'text', placeholder: 'Other: type your own answer', 'aria-label': 'Your own answer',
+      oninput: () => { if (!q.multi && other!.value.trim()) { picked.clear(); paint(); } this.check(); },
       onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); e.stopPropagation(); this.answer(); } } }) as HTMLInputElement;
-    other.value = this.others[i]?.value || '';
-    this.others[i] = other;
+    if (other) { other.value = this.others[i]?.value || ''; this.others[i] = other; }
+    // the row that stands for the message box: a click writes there, or takes a given answer back to edit
+    const mine = !this.bar ? null : h('button', { class: 'pm-opt pm-mine', role: q.multi ? 'checkbox' : 'radio', onclick: () => {
+      const had = this.own[i] || ''; this.own[i] = ''; this.atQ = this.lastQ = i; paint(); this.check(); this.bar!.aim(had);
+    } });
     const opts = q.options.map(o => h('button', { class: 'pm-opt', role: q.multi ? 'checkbox' : 'radio', onclick: () => {
-      if (q.multi) { if (!picked.delete(o.label)) picked.add(o.label); } else { picked.clear(); picked.add(o.label); other.value = ''; }
-      paint(); this.check();
+      if (q.multi) { if (!picked.delete(o.label)) picked.add(o.label); } else { picked.clear(); picked.add(o.label); if (other) other.value = ''; this.own[i] = ''; }
+      this.atQ = null; this.lastQ = i;
+      paint(); this.check(); this.bar?.changed();
     } }, h('b', {}, o.label), o.description ? h('span', {}, o.description) : null, o.preview ? h('pre', { class: 'pm-code' }, o.preview) : null));
-    const paint = () => opts.forEach((b, k) => b.setAttribute('aria-checked', String(picked.has(q.options[k].label))));
+    const paint = () => {
+      opts.forEach((b, k) => b.setAttribute('aria-checked', String(picked.has(q.options[k].label))));
+      const own = this.own[i];
+      mine?.setAttribute('aria-checked', String(!!own));
+      mine?.replaceChildren(h('b', {}, own ? 'Your answer' : 'Other'), h('span', {}, own || 'Write it in the box below'));
+    };
+    this.paints[i] = paint;
     paint();
-    return h('div', { class: 'pm-q', role: q.multi ? 'group' : 'radiogroup', 'aria-label': q.question }, h('div', { class: 'pm-qt' }, q.header ? h('span', { class: 'pm-qh' }, q.header) : null, q.question), ...opts, other);
+    return h('div', { class: 'pm-q', role: q.multi ? 'group' : 'radiogroup', 'aria-label': q.question }, h('div', { class: 'pm-qt' }, q.header ? h('span', { class: 'pm-qh' }, q.header) : null, q.question), ...opts, other || mine!);
   }
   private answers() {
-    return Object.fromEntries(this.p.questions!.map((q, i) => [q.question, [...q.options.map(o => o.label).filter(l => this.picks[i].has(l)), this.others[i].value.trim()].filter(Boolean).join(', ')]));
+    return Object.fromEntries(this.p.questions!.map((q, i) => [q.question, [...q.options.map(o => o.label).filter(l => this.picks[i].has(l)), this.others[i]?.value.trim() || this.own[i] || ''].filter(Boolean).join(', ')]));
   }
   private check() { if (this.p.questions) this.buttons[0].disabled = Object.values(this.answers()).some(a => !a); }
   private answer() { if (!this.buttons[0].disabled) this.go({ choice: 'yes', answers: this.answers() }); }
@@ -127,12 +170,12 @@ export class PermCard {
     if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;
     const opts = [...this.el.querySelectorAll<HTMLElement>('.pm-opt')], n = Number(e.key);
     if (n >= 1 && n <= 9) {
-      const list: HTMLElement[] = opts.length ? opts : [...this.buttons, this.instead], b = list[n - 1];
+      const list: HTMLElement[] = opts.length ? opts : [...this.buttons, ...(this.instead ? [this.instead] : [])], b = list[n - 1];
       if (b) { e.preventDefault(); if (b === this.instead) b.focus(); else b.click(); }
     } else if (e.key === 'Enter' && e.target === this.el) { e.preventDefault(); this.buttons[0].click(); }
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      const all: HTMLElement[] = [...opts, ...this.buttons, this.instead], i = all.indexOf(e.target as HTMLElement);
+      const all: HTMLElement[] = [...opts, ...this.buttons, ...(this.instead ? [this.instead] : [])], i = all.indexOf(e.target as HTMLElement);
       all[(i + (e.key === 'ArrowDown' ? 1 : i < 0 ? 0 : -1) + all.length) % all.length].focus();
     }
   }

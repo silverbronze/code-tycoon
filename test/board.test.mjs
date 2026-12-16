@@ -464,6 +464,17 @@ test('blocked commands become Allow/Deny asks, and an answer carries into the ne
   assert.equal(runs[1].perm, 'ask');
 });
 
+test('a no with words reaches the session with its words, and allows nothing', async () => {
+  agent.task('[t-permno]', { status: 'done', summary: 'Could not publish.', denials: [{ tool_name: 'Bash', tool_input: { command: 'npm publish' } }] }, { summary: 'Packed.' });
+  const t = create({ text: '[t-permno] publish it', pid: P.plainproj.pid, mode: 'ask', autoRun: true }).task;
+  const w = await settle(t.id);
+  answer(t.id, w.asks[0].id, 'Deny: only run npm pack');
+  await until('done', () => task(t.id)?.state === 'done');
+  const run = agent.runs('[t-permno]')[1];
+  assert.match(run.prompt, /denied\.[^\n]*The user said: only run npm pack/);
+  assert.ok(!run.allow.includes('Bash(npm publish)'));
+});
+
 // An Agent SDK run (claudesdk.mjs) hands the board a handle that takes messages and mode
 // switches, and streams what it does; a -p run's child process has neither
 test('a running SDK task shows its activity, takes messages and switches mode at once', async () => {
