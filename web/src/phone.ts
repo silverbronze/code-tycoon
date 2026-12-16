@@ -1,7 +1,7 @@
 // Code Tycoon on a phone: give a task, see that it runs, answer what waits on you. Nothing else:
 // no city, no maps, no stats, no costs. Lists show titles only; a tap opens the rest.
 // main.ts picks these instead of Overview/CityView when isPhone().
-// - PhoneHome: one page. The task box (pinned under the header), "Needs you" (every session and
+// - PhoneHome: one page. The task box (at the top, scrolls away with the page), "Needs you" (every session and
 //   task that waits on the user, as cards), "Working" (what runs right now: tasks, then
 //   sessions), "Finished tasks" (folded until tapped). Plan limits show only when one nears the end.
 // - PhoneProject: the same for one project (reached from a notification or voice).

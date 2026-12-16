@@ -81,10 +81,7 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .ph-work-h:not(:empty) { margin-top: 20px; }
 .ph-work-h .ph-h, .phone.home .phone-board > .bd-list:not(:empty) { margin-bottom: 10px; }
 .bd-todo > .ph-card { margin-bottom: 8px; }
-/* the task box: always open, pinned under the header, one row of controls */
-.phone.home .phone-board > .bd-compose { position: sticky; top: var(--ph-head, 100px); z-index: 1; box-shadow: 0 -14px 0 var(--bg), 0 6px 14px -10px rgba(0, 0, 0, 0.25); }
-/* a task or a Needs you card is open: the pinned box would leave it half a screen, so it scrolls away with the page */
-.phone.home:not(.desk) .phone-board:has(.bd-task-row.open, .bd-item:not(.folded)) > .bd-compose { position: static; box-shadow: none; }
+/* the task box: always open, one row of controls; it scrolls away with the page (the user asked, don't pin it) */
 /* closes an open task from anywhere in it (the desktop has room: a click on its row does) */
 .phone.desk .bd-shut { display: none; }
 .bd-shut { position: sticky; top: var(--ph-head, 100px); z-index: 2; display: block; width: 100%; height: 44px; padding: 0 12px; border: 0; border-bottom: 1px solid var(--line); background: var(--panel-solid); font: 600 14px var(--ui); color: var(--text); text-align: left; cursor: pointer; }
