@@ -27,7 +27,7 @@ import { ConvBox } from './conv';
 import { glide, showEl, swap } from './motion';
 import { answered } from './busy';
 import { guess, pendingTask, startStage, withPending, idFor, sendTask, onSent, outbox, takeLost, tellSent, twinNote, type Unsent } from './sending';
-import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
+import { attachable, attachButton, clearFiles, notReady, promptOf } from './attach';
 
 const FOLLOW_HINT = 'Ask for a change or the next step';
 const KIND: Record<BoardAsk['kind'], string> = { decision: 'Decide', secret: 'Secret', action: 'Do this', info: 'Tell it', approval: 'Approve', permission: 'Allow?' };
@@ -148,7 +148,7 @@ export class BoardPanel {
   private asksHere: ToAnswer[] = [];
   private aim: string | null = null;
   private want: string | null = null;
-  private takeAim() { this.aim = aimOf(this.asksHere.map(x => x.key), this.want, !!promptOf(this.text) || uploading(this.text)); }
+  private takeAim() { this.aim = aimOf(this.asksHere.map(x => x.key), this.want, !!(promptOf(this.text) || notReady(this.text))); }
   private aimAt(key: string | null) { this.want = key || 'task'; this.render(); this.text.focus({ preventScroll: true }); }
   private aimBtn(key: string) {
     return this.asksHere.length > 1 && this.aim !== key ? h('button', { class: 'chip ghost bd-aim', title: 'Write the answer to this one in the box below', onclick: () => this.aimAt(key) }, 'Answer this one') : null;
@@ -198,7 +198,7 @@ export class BoardPanel {
       });
       this.text.addEventListener('input', () => {
         const was = this.aim;
-        this.want = wantAfter(was, this.want, !!promptOf(this.text) || uploading(this.text)); this.takeAim();
+        this.want = wantAfter(was, this.want, !!(promptOf(this.text) || notReady(this.text))); this.takeAim();
         if (this.aim === was) this.drawBar(); else this.render();
       });
     }
@@ -323,7 +323,7 @@ export class BoardPanel {
     this.text.placeholder = b.hint;
     this.addBtn.textContent = b.sendText && promptOf(this.text) ? b.sendText : b.send;
     // a stopped task goes on without a word too; everything else needs one
-    this.addBtn.disabled = busy || b.kind === 'wait' || !(b.bare || b.kind === 'follow' && t.state !== 'done') && !promptOf(this.text) && !uploading(this.text);
+    this.addBtn.disabled = busy || b.kind === 'wait' || !(b.bare || b.kind === 'follow' && t.state !== 'done') && !promptOf(this.text) && !notReady(this.text);
     this.addErr.textContent = this.errors.get(key) || this.errors.get(t.id) || '';
     morph(this.barStop, ...this.actsOf(t, set, true));
     morph(this.barAim, aimLine(to ? to.p && this.permCards.get(to.p.id)?.card.asking || to.q : null, this.asksHere.length, barOf(t).kind === 'say' ? 'Message the task instead' : null, answer => this.aimAt(answer ? this.asksHere[0].key : null)));
@@ -348,7 +348,7 @@ export class BoardPanel {
   private async tell(bare = false) {
     const t = this.task, b = t && this.bar(t);
     if (!t || !b || b.kind === 'wait') return;
-    const key = t.id + ':note', empty = !promptOf(this.text) && !uploading(this.text);
+    const key = t.id + ':note', empty = !promptOf(this.text) && !notReady(this.text);
     if (empty && !(bare && (b.bare || b.kind === 'follow' && t.state !== 'done'))) { this.text.focus(); return; }
     const text = empty ? '' : this.said(this.text, key);
     if (text == null) return;
@@ -392,7 +392,8 @@ export class BoardPanel {
 
   // given: a ready-made text (an example on the Analytics page); what is typed in the box stays
   async add(given?: string) {
-    if (given == null && uploading(this.text)) { this.addErr.textContent = 'Wait a moment: a file is still uploading.'; return; }
+    const hold = given == null ? notReady(this.text) : '';
+    if (hold) { this.addErr.textContent = hold; return; }
     const text = given ?? promptOf(this.text);
     if (!text) { this.text.focus(); return; }
     this.addErr.textContent = '';
@@ -480,10 +481,11 @@ export class BoardPanel {
   }
 
   // what a box sends: its words plus its attached files; null = nothing to send yet, or a file
-  // is still uploading (the card says so)
+  // is still uploading or failed to (the card says so)
   private said(box: HTMLTextAreaElement, errKey: string) {
     if (this.busy.has(errKey)) return null; // the last one is still on its way: keep what is typed
-    if (uploading(box)) { this.errors.set(errKey, 'Wait a moment: a file is still uploading.'); this.render(); return null; }
+    const hold = notReady(box);
+    if (hold) { this.errors.set(errKey, hold); this.render(); return null; }
     const v = promptOf(box);
     if (!v) { box.focus(); return null; }
     return v;
@@ -998,7 +1000,7 @@ export class BoardPanel {
       a.why ? h('div', { class: 'bd-why' }, a.why) : null,
       options.length ? h('div', { class: 'bd-opts' }, ...options) : null,
       this.composer(box, { sug, acts: [
-        manual ? h('button', { class: 'chip go', disabled: busy, title: 'You did it yourself', onclick: () => { if (uploading(box)) { this.said(box, key); return; } const v = promptOf(box); send(v ? 'Done. ' + v : 'Done').then(() => this.sent(box, key)); } }, 'Done') : null,
+        manual ? h('button', { class: 'chip go', disabled: busy, title: 'You did it yourself', onclick: () => { if (notReady(box)) { this.said(box, key); return; } const v = promptOf(box); send(v ? 'Done. ' + v : 'Done').then(() => this.sent(box, key)); } }, 'Done') : null,
         h('button', { class: 'chip' + (manual ? '' : ' bd-send'), disabled: busy, onclick: sendBox }, many ? `Send to all ${all.length}` : 'Send')] }),
       apart ? h('div', { class: 'bd-opts' }, apart) : null,
       this.err(key));
@@ -1328,7 +1330,7 @@ export class BoardPanel {
       oninput: () => this.drafts.set(key, note.value) });
     note.value = this.drafts.get(key) || ''; autoGrow(note);
     // the button also goes on with an empty box; Ctrl+Enter needs words
-    const again = async () => { if (uploading(note)) { this.said(note, t.id); return; } await this.act(t, 'again', { note: promptOf(note) }, t.id); if (!this.errors.has(t.id)) this.drafts.delete(key); this.sent(note, t.id); };
+    const again = async () => { if (notReady(note)) { this.said(note, t.id); return; } await this.act(t, 'again', { note: promptOf(note) }, t.id); if (!this.errors.has(t.id)) this.drafts.delete(key); this.sent(note, t.id); };
     const answered = t.asks.filter(a => a.answer != null && a.answer !== '(closed)');
     const canFollow = t.runs.length && !t.open && (t.state === 'done' || t.state === 'failed' || t.state === 'stopped');
     const sug = canFollow && t.sid ? this.suggestable(note, key, 'task', t.id, `${t.runs.length}:${t.runs.at(-1)?.ended || 0}:${t.state}`, next.hint) : null;

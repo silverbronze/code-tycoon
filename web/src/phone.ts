@@ -24,7 +24,7 @@ import { phoneSessions, chatHash, sessionOf, limitWarning } from './phonelist';
 import { SetupBanner } from './setupbanner';
 import { answered } from './busy';
 import { pendingTask, startStage, withPending, idFor, sendTask, tellSent, twinNote, type Unsent } from './sending';
-import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
+import { attachable, attachButton, clearFiles, notReady, promptOf } from './attach';
 import { enterSends, sendTip, SEND_KEY } from './enter';
 import { keepDraft, stash, unstash } from './drafts';
 import { arrived, notSent, openTask } from './opentask';
@@ -247,7 +247,8 @@ export class PhoneProject {
   }
 
   private async add() {
-    if (uploading(this.text)) { this.addMsg.textContent = 'Wait a moment: a file is still uploading.'; return; }
+    const hold = notReady(this.text);
+    if (hold) { this.addMsg.textContent = hold; return; }
     const text = promptOf(this.text); if (!text) { this.text.focus(); return; }
     // in the list at once, the box free for the next one; live messages keep it current from here
     const id = idFor(text, this.unsent);

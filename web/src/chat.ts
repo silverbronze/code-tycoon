@@ -19,7 +19,7 @@ import { Place } from './place';
 import { goBack } from './nav';
 import { isPhone } from './phonemq';
 import { thinking } from './thinking';
-import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
+import { attachable, attachButton, clearFiles, notReady, promptOf } from './attach';
 
 // a fresh session just started from a Composer: its page shows the wait until the new transcript is indexed
 let freshSent: { sid: string; at: number } | null = null;
@@ -295,7 +295,7 @@ class Composer {
   // an answer that did not get through comes back into the box
   giveBack(text: string) { this.putText([text, this.ta.value.trim()].filter(Boolean).join('\n\n')); this.want = this.card?.p.id || null; this.draw(); }
   private putText(v: string) { this.ta.value = v; this.ta.dispatchEvent(new Event('input')); }
-  private get words() { return !!promptOf(this.ta) || uploading(this.ta); }
+  private get words() { return !!(promptOf(this.ta) || notReady(this.ta)); }
 
   constructor(private view: ChatView) {
     this.ta = h('textarea', { class: 'ch-input', rows: 1, 'data-k': this.key, placeholder: 'Next prompt…' }) as HTMLTextAreaElement;
@@ -393,14 +393,16 @@ class Composer {
     if (this.sending) morph(this.hint, thinking('send:' + this.view.sid, 'Sending your prompt'), this.status ? h('span', { class: 'ch-hint-after' }, ' ' + this.status) : null);
     else this.hint.textContent = hint;
     this.hint.classList.toggle('warn', !!(blockContinue || (noResume && this.mode === 'continue')));
-    this.sendBtn.disabled = this.sending || !promptOf(this.ta) || blockContinue || !!(noResume && this.mode === 'continue');
+    this.sendBtn.disabled = this.sending || !(promptOf(this.ta) || notReady(this.ta)) || blockContinue || !!(noResume && this.mode === 'continue');
     this.sendBtn.textContent = this.sending ? 'Sending…' : r ? (r === 'continue' ? 'Continue' : 'Start fresh') : 'Send';
   }
 
   private async send() {
+    if (this.sending || this.sendBtn.disabled) return;
+    const hold = notReady(this.ta);
+    if (hold) { this.status = hold; this.draw(); return; }
     const prompt = promptOf(this.ta), typed = this.ta.value;
-    if (!prompt || this.sending || this.sendBtn.disabled) return;
-    if (uploading(this.ta)) { this.status = 'Wait a moment: a file is still uploading.'; this.draw(); return; }
+    if (!prompt) return;
     if (this.aim && this.card) {
       const card = this.card;
       this.ta.value = ''; clearFiles(this.ta); this.want = null; this.ta.dispatchEvent(new Event('input'));

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { safeName, saveAttachment, mentionsAttachment, ATTACH_DIR } from '../server/attach.mjs';
-import { refText, withRefs, filesToTake, ringShare } from '../web/src/attach.ts';
+import { refText, withRefs, filesToTake, holdWhy, ringShare } from '../web/src/attach.ts';
 
 test('safeName keeps the extension and strips path and reserved characters', () => {
   assert.equal(safeName('C:\\Users\\x\\My shot.png'), 'My shot.png');
@@ -46,6 +46,16 @@ test('the box keeps only the words; the sent prompt adds one line per saved file
   assert.equal(withRefs('fix this', [img]), 'fix this\n\n[Attached image: /x/a.png]');
   assert.equal(withRefs('', [img, doc]), '[Attached image: /x/a.png]\n[Attached file: /x/b.pdf]');
   assert.equal(withRefs('   ', []), '');
+});
+
+// regression: a screenshot whose upload failed was left out and the prompt went without it
+test('a box with a failed or unfinished upload is held, and says why', () => {
+  const ok = { name: 'a.png', state: 'ok' }, up = { name: 'b.png', state: 'up' }, err = { name: 'c.png', state: 'err' };
+  assert.equal(holdWhy([]), '');
+  assert.equal(holdWhy([ok]), '');
+  assert.match(holdWhy([ok, up]), /still uploading/);
+  assert.match(holdWhy([ok, err]), /^Not sent: c\.png did not upload/);
+  assert.match(holdWhy([up, err, err]), /2 files did not upload/); // waiting would not help
 });
 
 test('the upload ring is never empty and never overflows', () => {
