@@ -1,7 +1,7 @@
 // A suggested next step for a follow-up box: one small-model call reads what the user asked
 // and the session's last reply, and proposes the follow-up the user would most likely send.
-// The UI never writes it into the box by itself: Tab (desktop) or a tap on the chip (phone)
-// takes it. One call per finished turn: cached on the turn's stamp, shared by concurrent asks.
+// The UI shows it in the empty box as grey words (a placeholder, never its text): Tab or the
+// button under them takes it. One call per finished turn: cached on the turn's stamp, shared by concurrent asks.
 import { SUMMARIZER_CWD } from './paths.mjs';
 import { runAgent } from './llm.mjs';
 

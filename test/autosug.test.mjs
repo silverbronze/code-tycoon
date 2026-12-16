@@ -1,7 +1,8 @@
 // To-do cards that need no answer fetch their suggested follow-up by themselves (web/src/autosug.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-const { pickAuto } = await import('../web/src/autosug.ts');
+import { readFileSync } from 'node:fs';
+const { pickAuto, sugBox } = await import('../web/src/autosug.ts');
 
 const c = (key, quiet = true, stamp = '1') => ({ key, stamp, quiet });
 
@@ -20,4 +21,18 @@ test('a card is tried once per finished turn, and again after a new turn', () =>
   const tried = new Set(['c@1']);
   assert.deepEqual(pickAuto([c('a'), c('b'), c('c')], sugs, tried), []);
   assert.deepEqual(pickAuto([c('a', true, '2'), c('c', true, '2')], sugs, tried).map(x => x.key), ['a', 'c']);
+});
+
+test('a suggestion stands in the empty box, named as one; without it the box keeps its hint', () => {
+  assert.deepEqual(sugBox({ state: 'ok', text: 'Ship it' }, 'Ask'), { ghost: true, placeholder: 'Suggestion: Ship it', note: '' });
+  assert.equal(sugBox({ state: 'loading', text: '' }, 'Ask').placeholder, 'Ask');
+  for (const s of [null, { state: 'err', text: 'timed out' }]) assert.deepEqual(sugBox(s, 'Ask'), { ghost: false, placeholder: 'Ask', note: '' });
+});
+
+// regression: a task's page and an open row only had a "Suggest a message for me" button to press first
+test('no box asks to be told to suggest: the suggestion comes by itself', () => {
+  const ts = readFileSync(new URL('../web/src/board.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(ts, /for me`|Put in the box/);
+  assert.match(ts, /next\.hint, true\) : null/);
+  assert.match(ts, /this\.showSug\(this\.text, .*, true\)/);
 });
