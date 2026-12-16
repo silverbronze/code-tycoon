@@ -12,6 +12,7 @@ export default {
       ['deepgram', 'secret', { note: 'Deepgram key for voice control' }],
       ['token', 'state', { note: 'hook token, made again by hooks install' }],
       ['hook.mjs', 'state'], ['watchdog.vbs', 'state'], ['codetycoon.db*', 'history'], ['visualizer.db*', 'history'],
+      ['search.db*', 'junk'], // the chat search's index, built again from the transcripts
       ['summarizer/', 'state'], ['app/', 'state'], ['restore-backup-*/', 'junk'], ['settings.backup-*', 'junk'],
       ['setup-last.json', 'state'], ['protect.json', 'config'],
       ['github.json', 'login', { note: 'GitHub sign-in for protect' }], ['snapshots/', 'state'], ['restore-src/', 'state'],

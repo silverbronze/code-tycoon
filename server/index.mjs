@@ -45,6 +45,7 @@ import { onSync, syncStatus, setSync, syncSoon, syncProject, rebaseNow } from '.
 import { startAccountWatch } from './accounts.mjs';
 import { askRestart } from './restart.mjs';
 import { history, exportHistory } from './history.mjs';
+import { search, startSearch } from './search.mjs';
 import { conversation, conversationVersion } from './conversation.mjs';
 import { preview as previewHandoff, warm as warmHandoff, send as sendNext, pendingConversation } from './handoff.mjs';
 
@@ -521,6 +522,12 @@ const server = http.createServer(async (req, res) => {
         }
       }
       // the Analytics page's charts over the last ?days= (trends.mjs)
+      // search in all chats and tasks (search.mjs): ?q=words, pid = one project only, limit
+      if (parts[1] === 'search' && req.method === 'GET') {
+        const q = (u.searchParams.get('q') || '').slice(0, 500);
+        try { return send(res, 200, await search(q, { pid: u.searchParams.get('pid') || null, limit: u.searchParams.get('limit') }), req); }
+        catch (e) { return send(res, 503, { error: e.message }, req); }
+      }
       if (parts[1] === 'trends') return send(res, 200, trends({ days: Number(u.searchParams.get('days')) || 30 }), req);
       // how sessions use context and cache, machine-wide or for one project (?pid=)
       if (parts[1] === 'coach') {
@@ -810,6 +817,7 @@ server.listen(PORT, process.env.CODETYCOON_HOST || '127.0.0.1', () => {
   console.log(`Code Tycoon on http://127.0.0.1:${PORT}`);
   setPermBase(`http://127.0.0.1:${PORT}`);
   startTunnel(); // reachable through a relay, when ~/.codetycoon/tunnel.json says where
+  startSearch(); // the index of all chats, built on a thread of its own
   startUpdates(); // installs made by install.sh/install.ps1 keep themselves current
   // catch up tracked projects that changed while we were down
   setImmediate(() => {

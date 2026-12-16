@@ -325,6 +325,13 @@ export interface Board { tasks: BoardTask[]; projects: { id: string; name: strin
 
 const enc = encodeURIComponent;
 const post = (url: string, body?: unknown) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+// A chat the search found (server/search.mjs): a board task with all its sessions (task), or a session
+// of its own (s). hits: from where to where a typed word stands in the text.
+export type FoundChat = { task: string | null; s: string | null; pid: string | null; project: string | null; state: BoardTask['state'] | null; ts: number | null;
+  title: string | null; titleHits: [number, number][]; hits: number;
+  previews: { role: 'user' | 'text'; ts: number | null; s: string | null; text: string; hits: [number, number][] }[] };
+// fixed: a word found nowhere -> the one it was taken for. index: how much of the chats is read
+export type SearchResult = { q: string; rows: FoundChat[]; total: number; fixed: Record<string, string>; index: { done: number; total: number; ready: boolean } };
 async function get<T>(url: string): Promise<T> {
   const r = await fetch(url);
   if (!r.ok) throw Object.assign(new Error(`${r.status} ${url}`), { status: r.status, body: await r.json().catch(() => null) });
@@ -438,6 +445,8 @@ export const api = {
     return d as { text: string };
   },
   repliesOkAll: async () => { const r = await post('/api/replies/ok-all', {}); if (!r.ok) throw new Error(String(r.status)); },
+  // every message of every chat
+  search: (q: string, limit = 30) => get<SearchResult>(`/api/search?q=${enc(q)}&limit=${limit}`),
   // one project's tasks as one-liners (phone): no runs, steps, questions or picker lists
   // no pid: every project's tasks (the sidebar)
   boardLite: (pid?: string) => get<Board>(`/api/board?${pid ? `pid=${enc(pid)}&` : ''}lite=1`),
