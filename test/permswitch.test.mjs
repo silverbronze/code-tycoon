@@ -57,3 +57,16 @@ test('another box\'s button moves the menu there', () => {
   click(a); click(b); assert.equal(menus(), 1);
   click(b); assert.equal(menus(), 0);
 });
+
+// regression: the new-task boxes' menu ended in a "For the tasks you add here." line
+test('a menu without a scope has no line under the modes', () => {
+  const lines = o => {
+    const b = card('s').appendChild(permSwitch('full', () => {}, o));
+    click(b);
+    const n = document.body.kids.find(k => k.className === 'perm-menu').kids.filter(k => k.tag === 'p').length;
+    click(b);
+    return n;
+  };
+  assert.equal(lines({ local: true }), 0);
+  assert.equal(lines({ scope: 'for this task' }), 1);
+});

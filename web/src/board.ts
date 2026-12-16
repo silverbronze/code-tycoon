@@ -21,7 +21,7 @@ import { cityHash } from './routes';
 import { ConvBox } from './conv';
 import { glide, swap } from './motion';
 import { answered } from './busy';
-import { guess, pendingTask, startStage, withPending, idFor, sendTask, type Unsent } from './sending';
+import { guess, pendingTask, startStage, withPending, idFor, sendTask, twinNote, type Unsent } from './sending';
 import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
 
 const STATE: Record<BoardTask['state'], string> = { routing: 'Finding project', unrouted: 'Pick project', targets: 'Pick projects', ready: 'Ready', queued: 'Queued', running: 'Running',
@@ -122,7 +122,7 @@ export class BoardPanel {
     this.listEl = h('div', { class: 'bd-list' });
     const compose = h('div', { class: 'bd-compose' }, this.text,
       h('div', { class: 'bd-row' }, opts.analytics ? null : this.pick, this.model.el,
-        permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, scope: 'for the tasks you add here', box: this.text }),
+        permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, box: this.text }),
         attachButton(() => this.text), opts.phone ? null : h('span', { class: 'bd-hint', title: `${SEND_KEY} sends, Enter adds a line` }, SEND_KEY), this.addBtn),
       this.addErr);
     this.el = opts.phone
@@ -229,6 +229,8 @@ export class BoardPanel {
     try {
       const task = await sendTask(() => api.addTask(b), () => !!this.data?.tasks.some(t => t.id === id));
       if (task && this.data && !this.data.tasks.some(t => t.id === task.id)) this.data.tasks.unshift(task);
+      const note = twinNote(id, task);
+      if (note) this.addErr.textContent = note;
     } catch (e) {
       // not sent: the words go back in the box, in front of whatever was typed since
       if (!this.data?.tasks.some(t => t.id === id)) {

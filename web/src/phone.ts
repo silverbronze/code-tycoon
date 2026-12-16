@@ -22,7 +22,7 @@ import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswit
 import { phoneSessions, chatHash, sessionOf, limitWarning } from './phonelist';
 import { SetupBanner } from './setupbanner';
 import { answered } from './busy';
-import { pendingTask, startStage, withPending, idFor, sendTask, type Unsent } from './sending';
+import { pendingTask, startStage, withPending, idFor, sendTask, twinNote, type Unsent } from './sending';
 import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
 import { enterSends, sendHint, SEND_KEY } from './enter';
 import { openHistory } from './history';
@@ -208,7 +208,7 @@ export class PhoneProject {
       ...enterSends(() => this.add()) }) as HTMLTextAreaElement;
     this.addBtn = h('button', { class: 'chip go', title: SEND_KEY, onclick: () => this.add() }, 'Add task') as HTMLButtonElement;
     this.addMsg = h('div', { class: 'ph-msg' }) as HTMLDivElement;
-    const sw = permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, scope: 'for the tasks you add here', box: this.text });
+    const sw = permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, box: this.text });
     this.model = modelPick(() => this.models);
     api.taskModels(this.pid).then(d => { this.models = d; this.model.paint(); }, () => {});
     const box = h('section', { class: 'ph-add' }, this.text, h('div', { class: 'ph-addrow' }, this.model.el, sw, attachButton(() => this.text), this.addBtn), this.addMsg);
@@ -231,6 +231,8 @@ export class PhoneProject {
       const task = await sendTask(() => api.addTask(b), () => !!this.tasks?.some(t => t.id === id));
       this.tasks ||= [];
       if (task && !this.tasks.some(t => t.id === task.id)) this.tasks.unshift(task);
+      const note = twinNote(id, task);
+      if (note) this.addMsg.textContent = note;
     } catch (e) {
       if (!this.tasks?.some(t => t.id === id)) {
         this.text.value = [text, this.text.value.trim()].filter(Boolean).join('\n\n');

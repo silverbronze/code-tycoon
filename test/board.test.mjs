@@ -102,9 +102,32 @@ test('create: takes the id the page already shows the task under, never one in u
   const n = listBoard().tasks.length;
   assert.equal(create({ id: 'abcdef0123', text: ' [t-id] tidy ', pid: P.alpha.pid }).task.id, a.id);
   assert.equal(listBoard().tasks.length, n);
-  const c = create({ id: '../x', text: '[t-id] tidy', pid: P.alpha.pid }).task;
+  const c = create({ id: '../x', text: '[t-id] a third', pid: P.alpha.pid }).task;
   assert.match(c.id, /^[0-9a-f]{10}$/);
   for (const t of [a, b, c]) boardAction(t.id, 'delete');
+});
+
+// regression: the same prompt sent again a minute later under a new id (page reloaded, other device) ran twice
+test('create: the same prompt sent twice is one task until it is finished', async () => {
+  const text = '[t-twice] does it still pull the messages?';
+  let free; const gate = new Promise(r => { free = r; });
+  agent.route('[t-twice]', o => ({ tasks: [{ text, project: pn(o, 'alpha'), confidence: 0.97 }] }));
+  agent.task('[t-twice]', { run: () => gate });
+  const send = o => create({ text, autoRun: true, ...o }).task;
+  const a = send({ id: 'aaaaaaaa01' });
+  assert.equal(send({ id: 'aaaaaaaa02' }).id, a.id); // while its project is being found
+  await until('the run', () => agent.runs('[t-twice]').length === 1);
+  assert.equal(send({ id: 'aaaaaaaa03' }).id, a.id); // while it runs
+  assert.equal(send({ pid: P.alpha.pid }).id, a.id);
+  assert.equal(listBoard().tasks.filter(t => t.text === text).length, 1);
+  const other = create({ text, pid: P.beta.pid, autoRun: true }).task; // another project on purpose
+  assert.notEqual(other.id, a.id);
+  free();
+  await settle(a.id); await settle(other.id);
+  const again = send({ pid: P.alpha.pid }); // finished: asked again on purpose
+  assert.notEqual(again.id, a.id);
+  await settle(again.id);
+  for (const t of [a, other, again]) boardAction(t.id, 'delete');
 });
 
 test('a project is also known by its package name, so naming it needs no model call', async () => {

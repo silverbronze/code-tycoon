@@ -1137,6 +1137,18 @@ const taskEffort = t => { const prov = taskProv(t); return effortFor(t.effort, m
 
 // id: picked by the page, which already shows the task under it (web/src/sending.ts)
 // scope 'analytics': written on the Analytics page; unit: how that page shows amounts
+// The same prompt sent twice: from a page reloaded while the first one was on its way, another
+// device or an old page, so under another id. Same words for the same place, sent minutes ago and
+// not finished yet, is the task already here; a finished one can be given again on purpose.
+const TWICE_MS = 10 * 60e3, OVER = new Set(['done', 'failed', 'stopped']);
+function sentAlready({ text, pid, autoRun, scope }) {
+  return [...tasks.values()].find(t => (t.group?.source ?? t.text) === text && !t.group?.i
+    && !OVER.has(t.state) && Date.now() - t.created < TWICE_MS && !!t.autoRun === !!autoRun
+    && !!t.analytics === (scope === 'analytics')
+    // a project picked by hand is the same place only when the first one went there; no pick = wherever it went
+    && (scope === 'analytics' || !pid || (pid === '*' ? t.across : t.pid === pid)));
+}
+
 export function create({ id, text, pid, mode, autoRun, model, effort, scope, unit }) {
   text = String(text || '').trim();
   if (!text) return { error: 'write a task first' };
@@ -1144,6 +1156,8 @@ export function create({ id, text, pid, mode, autoRun, model, effort, scope, uni
   // the page sends again when the answer got lost on the way (sending.ts): still the one task
   const sent = tasks.get(id);
   if (sent && sent.text === text) return { task: view(sent) };
+  const twin = sentAlready({ text, pid, autoRun, scope });
+  if (twin) return { task: view(twin) };
   // tasks bypass permissions unless the user picks "ask me"
   const t = { ...blank(), text, mode: toMode(mode), autoRun: !!autoRun, model: isPickable(model) ? model : null, effort: isEffort(effort) ? effort : null };
   if (/^[0-9a-f]{10}$/.test(id || '') && !tasks.has(id)) t.id = id;
