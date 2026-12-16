@@ -18,6 +18,11 @@
 .pm-n { opacity: 0.6; }
 .pm-dest { text-decoration: underline dotted; text-underline-offset: 3px; }
 .pm-in { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg); color: var(--text); font: 13px var(--ui); resize: vertical; }
+/* over the message box: what it answers (permcard.ts aimLine) */
+.pm-aim { display: flex; align-items: baseline; gap: 6px; margin-bottom: 8px; font-size: 12.5px; color: var(--muted); }
+.pm-aim b { color: var(--text); font-weight: 600; }
+.pm-aim span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-aim .pm-link { flex: none; color: var(--text); }
 .pm-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; color: var(--muted); font-size: 12px; }
 .pm-link { margin-left: auto; padding: 4px 0; border: 0; background: none; color: var(--muted); font: inherit; text-decoration: underline; cursor: pointer; }
 .pm-err { color: var(--red); font-size: 12.5px; margin-top: 6px; }
@@ -41,6 +46,7 @@
 @media (pointer: coarse) {
   .pm-b, .pm-opt, .perm-menu button { min-height: 44px; font-size: 15px; }
   .pm-b { align-items: center; }
+  .pm-aim .pm-link { min-height: 36px; }
   .pm-in, textarea.pm-code { font-size: 16px; }
 }
 /* on a question the number keys pick an option, not a button */

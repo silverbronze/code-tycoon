@@ -5,7 +5,8 @@
 // fresh one with a handoff brief (server/handoff.mjs); Auto picks, and says why before you send.
 import './chat.css';
 import { replyBar } from './phonelist';
-import { PermCard } from './permcard';
+import { PermCard, aimLine } from './permcard';
+import { aimOf, permBar, wantAfter } from './answer';
 import { permSwitch, nextPerm, type PermMode } from './permswitch';
 import { api, live, type Reply, type Conversation, type NextMode, type NextPreview } from './api';
 import { h, morph, every, ago, autoGrow, keepPlace, heldBy } from './util';
@@ -157,7 +158,7 @@ export class ChatView {
   }
 
   // what Claude asks in this session right now, above the prompt box as in VS Code; one at a time,
-  // the oldest first
+  // the oldest first. It is answered in the prompt box (Composer.asks), which the card has none of
   private permEl = h('div', { class: 'ch-perm', 'aria-live': 'polite' });
   private perm: PermCard | null = null;
   private async loadPerms() {
@@ -165,14 +166,14 @@ export class ChatView {
     let p;
     try { p = (await api.perms()).perms.find(x => x.sid === sid); } catch { return; }
     if (this.disposed || sid !== this.sid) return;
-    if (!p) { this.perm = null; this.permEl.replaceChildren(); return; }
+    if (!p) { this.perm = null; this.permEl.replaceChildren(); this.composer.asks(null); return; }
     if (this.perm?.p.id === p.id) { this.perm.update(p); return; }
     const id = p.id;
     const card: PermCard = new PermCard(p, b => {
-      this.permEl.replaceChildren();
-      api.answerPerm(id, b).then(() => this.loadPerms(), e => { if (this.perm === card) { this.permEl.replaceChildren(card.el); card.fail(e.message); } });
-    });
-    this.perm = card;
+      this.permEl.replaceChildren(); this.composer.asks(null);
+      api.answerPerm(id, b).then(() => this.loadPerms(), e => { if (this.perm === card) { this.permEl.replaceChildren(card.el); this.composer.asks(card); card.fail(e.message); if (b.text) this.composer.giveBack(b.text); } });
+    }, { changed: () => this.composer.sync(), aim: text => this.composer.take(text) });
+    this.perm = card; this.composer.asks(card);
     this.permEl.replaceChildren(card.el);
     // the number keys answer it, unless the user is typing something
     const a = document.activeElement as HTMLTextAreaElement | null;
@@ -284,6 +285,17 @@ class Composer {
   private tWarm = 0;
   private warmed = '';
   private seq = 0;
+  // what Claude asks above: answered here, unless the words in the box were meant for something else (answer.ts)
+  private card: PermCard | null = null;
+  private want: string | null = null;
+  private aim: string | null = null;
+  private aimEl = h('div', {});
+  asks(card: PermCard | null) { if (this.card === card) return; this.card = card; this.draw(); }
+  take(text = '') { if (text && !this.ta.value.trim()) this.putText(text); this.want = this.card?.p.id || null; this.draw(); this.ta.focus({ preventScroll: true }); }
+  // an answer that did not get through comes back into the box
+  giveBack(text: string) { this.putText([text, this.ta.value.trim()].filter(Boolean).join('\n\n')); this.want = this.card?.p.id || null; this.draw(); }
+  private putText(v: string) { this.ta.value = v; this.ta.dispatchEvent(new Event('input')); }
+  private get words() { return !!promptOf(this.ta) || uploading(this.ta); }
 
   constructor(private view: ChatView) {
     this.ta = h('textarea', { class: 'ch-input', rows: 1, 'data-k': this.key, placeholder: 'Next prompt…' }) as HTMLTextAreaElement;
@@ -294,7 +306,7 @@ class Composer {
     this.meta = h('div', { class: 'ch-cmeta' }, this.permBox, this.modeBtn, this.modes, this.hint, this.cityBox, sendTip());
     this.ta.addEventListener('keydown', e => { if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); this.setPerm(nextPerm(this.perm || 'full')); } });
     this.setPerm(null);
-    this.el = h('div', { class: 'ch-compose' }, h('div', { class: 'ch-ccol' },
+    this.el = h('div', { class: 'ch-compose' }, h('div', { class: 'ch-ccol' }, this.aimEl,
       h('div', { class: 'ch-cbox' }, this.ta, view.phone ? null : h('span', { class: 'vc-slot' }), attachButton(() => this.ta, 'ch-attach'), this.sendBtn), this.meta));
     attachable(this.el);
     autoGrow(this.ta);
@@ -303,7 +315,8 @@ class Composer {
     });
     this.ta.addEventListener('input', () => this.typed());
     this.ta.value = unstash(this.key);
-    this.offDraft = keepDraft(() => stash(this.key, this.sending ? '' : this.ta.value));
+    this.want = unstash('aim:' + this.key) || null;
+    this.offDraft = keepDraft(() => { stash(this.key, this.sending ? '' : this.ta.value); stash('aim:' + this.key, !this.sending && this.ta.value.trim() && this.want || ''); });
     this.draw();
     this.preview();
   }
@@ -312,7 +325,7 @@ class Composer {
   private gone = false;
 
   private setPerm(m: PermMode | null) { this.perm = m; this.permBox.replaceChildren(permSwitch(m || 'full', x => this.setPerm(x), { scope: 'for the prompts you send from here' })); }
-  reset() { this.ta.dataset.k = this.key; this.setPerm(null); this.ta.value = ''; clearFiles(this.ta); this.pv = null; this.status = ''; this.warmed = ''; this.draw(); this.preview(); }
+  reset() { this.card = null; this.want = null; this.ta.dataset.k = this.key; this.setPerm(null); this.ta.value = ''; clearFiles(this.ta); this.pv = null; this.status = ''; this.warmed = ''; this.draw(); this.preview(); }
   dispose() { this.gone = true; this.offDraft(); clearTimeout(this.tPreview); clearTimeout(this.tWarm); }
   // the conversation reloaded: the session may have started or stopped working
   sync() { this.draw(); }
@@ -320,6 +333,9 @@ class Composer {
   private typed() {
     this.status = '';
     clearTimeout(this.tPreview); clearTimeout(this.tWarm);
+    this.want = wantAfter(this.aim, this.want, this.words);
+    this.draw();
+    if (this.aim) return; // an answer, not a prompt: no brief to prepare
     this.tPreview = window.setTimeout(() => this.preview(), 500);
     // fresh looks likely: have the brief written while the user is still typing
     const v = this.ta.value.trim();
@@ -347,15 +363,26 @@ class Composer {
     const pv = this.pv, r = this.resolved(), working = this.view.state === 'working' || this.view.state === 'needs-you';
     const running = pv?.run?.state === 'running' && pv.run.mode === 'continue';
     const noResume = pv && !pv.canResume;
+    this.aim = aimOf(this.card ? [this.card.p.id] : [], this.want, this.words);
+    const ans = this.aim ? permBar(this.card!.p, this.card!.asking) : null;
+    morph(this.aimEl, aimLine(ans ? this.card!.asking || this.card!.p.questions?.[0]?.question || this.card!.p.cmd || this.card!.p.head.join('') : null, this.card ? 1 : 0, 'Write a prompt instead',
+      answer => { if (answer) this.take(); else { this.want = 'task'; this.draw(); this.ta.focus({ preventScroll: true }); } }));
+    this.ta.placeholder = ans ? ans.hint : 'Next prompt…';
+    this.modeBtn.disabled = !!ans;
     morph(this.modes, ...MODES.map(([m, l, t]) => h('button', {
       class: 'ch-mode' + (this.mode === m ? ' on' : ''), role: 'radio', 'aria-checked': String(this.mode === m), title: t,
-      disabled: m === 'continue' && !!noResume, onclick: () => this.setMode(m),
+      disabled: !!ans || m === 'continue' && !!noResume, onclick: () => this.setMode(m),
     }, l)));
     this.modeBtn.textContent = (MODES.find(([m]) => m === this.mode)?.[1] || 'Auto') + (this.modesOpen ? ' ▴' : ' ▾');
     this.modeBtn.setAttribute('aria-expanded', String(this.modesOpen));
     this.meta.classList.toggle('open', this.modesOpen);
     const blockContinue = r === 'continue' && (working || running);
     let hint: string;
+    if (ans) {
+      this.hint.textContent = this.status || 'Goes to what Claude asks above.'; this.hint.classList.remove('warn');
+      this.sendBtn.disabled = !this.words; this.sendBtn.textContent = ans.send;
+      return;
+    }
     if (this.status) hint = this.status;
     else if (noResume && this.mode === 'continue') hint = 'This session can’t be resumed from here: send it as a fresh session.';
     else if (blockContinue) hint = 'The session is busy right now: wait for it, or send this as Fresh + brief.';
@@ -374,6 +401,12 @@ class Composer {
     const prompt = promptOf(this.ta), typed = this.ta.value;
     if (!prompt || this.sending || this.sendBtn.disabled) return;
     if (uploading(this.ta)) { this.status = 'Wait a moment: a file is still uploading.'; this.draw(); return; }
+    if (this.aim && this.card) {
+      const card = this.card;
+      this.ta.value = ''; clearFiles(this.ta); this.want = null; this.ta.dispatchEvent(new Event('input'));
+      card.tell(prompt); this.draw();
+      return;
+    }
     this.sending = true; this.status = this.mode === 'continue' ? '' : 'Writing the handoff brief and starting the new session…'; this.draw();
     try {
       const r = await api.sendNext(this.view.sid, prompt, this.mode, this.perm || 'full');

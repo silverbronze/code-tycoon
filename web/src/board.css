@@ -28,6 +28,9 @@
 .bd-todo-h em { font-style: normal; color: var(--muted); font-size: 12.5px; }
 .bd-todo-h .chip { margin-left: auto; align-self: center; }
 /* a session's last reply (replies.mjs): your turn, not an alarm */
+/* a task's page with several questions: the one the box at the foot answers */
+.bd-item.aimed { border-color: var(--text); border-left-color: var(--red); }
+.bd-item .bd-aim { margin-left: auto; }
 .bd-item.reply { border-left-color: var(--text); }
 .bd-item.reply.running { border-left-color: var(--line-2); }
 .bd-item.reply .bd-reply { max-height: 260px; }

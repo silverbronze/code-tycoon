@@ -2,6 +2,7 @@
 // rows and the desktop sidebar (sidebar.ts) read the same rules, so they never disagree.
 import type { BoardTask } from './api';
 import { waitsOnYou } from './phonelist';
+import type { AnswerBar } from './answer';
 
 export const STATE: Record<BoardTask['state'], string> = { routing: 'Finding project', unrouted: 'Pick project', targets: 'Pick projects', ready: 'Ready', queued: 'Queued', running: 'Running',
   'needs-you': 'Needs you', done: 'Done', failed: 'Failed', stopped: 'Stopped' };
@@ -38,9 +39,9 @@ export const dotOf = (t: BoardTask): 'ok' | 'bad' | 'warn' | 'live' | 'none' => 
 };
 
 // The message box at the foot of a task's page: what a send does now. say: into the running session;
-// follow: its next turn; wait: nothing can be sent yet (what is typed stays in the box).
+// follow: its next turn; answer: the question above the box (answer.ts); wait: nothing can be sent yet (what is typed stays in the box).
 // sendText: the button once something is typed
-export type Bar = { kind: 'say' | 'follow' | 'wait'; send: string; sendText?: string; hint: string };
+export type Bar = { kind: 'say' | 'follow' | 'wait' | 'answer'; send: string; sendText?: string; hint: string; bare?: boolean };
 // A task that is not running, in words: what its box is for, and what its button does
 export function nextOf(t: Pick<BoardTask, 'state'>) {
   return t.state === 'done'
@@ -56,7 +57,8 @@ export function termOf(t: Pick<BoardTask, 'state' | 'runs' | 'steps'> | null): T
   const run = t.state === 'running' ? t.runs.at(-1) : null, step = run?.step != null ? t.steps?.find(s => s.n === run.step) : null;
   return { since: run?.started ?? null, note: step ? `step ${step.n} of ${t.steps.length}: ${step.title}` : '' };
 }
-export function barOf(t: BoardTask): Bar {
+export function barOf(t: BoardTask, to: AnswerBar | null = null): Bar {
+  if (to) return { kind: 'answer', ...to };
   if (t.state === 'running') return t.live ? { kind: 'say', send: 'Send', hint: 'Message it while it works: a correction, a detail it missed' }
     : { kind: 'wait', send: 'Send', hint: 'Your next message: it can be sent when this run is done' };
   if (t.open) return { kind: 'wait', send: 'Send', hint: 'First answer what it needs, right above' };
