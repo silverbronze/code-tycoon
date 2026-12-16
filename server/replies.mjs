@@ -148,6 +148,9 @@ function mergePlan(sid, cwd, key) {
 const follows = new Map(); // sid -> { prompt, at, state: 'running'|'done'|'failed', error, reply }
 const busy = new Set(); // sids being merged
 
+// follow-ups and merges a restart would cut off (restart.mjs)
+export const repliesRunning = () => [...follows.values()].filter(f => f.state === 'running').length + busy.size;
+
 export function listReplies() {
   const cut = Math.max(since, Date.now() - WINDOW);
   const skip = boardSids();

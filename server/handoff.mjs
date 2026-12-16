@@ -234,6 +234,8 @@ async function startFresh(s, prompt, why, perm) {
 }
 
 // A page opened on a fresh session that has not reached the index yet: a stand-in to show
+export const handoffsRunning = () => [...runs.values()].filter(r => r.mode === 'fresh' && r.state === 'running').length; // a Continue counts in replies.mjs
+
 export function pendingConversation(newSid) {
   const old = byNew.get(newSid), run = old && runs.get(old);
   if (!run || run.newSid !== newSid) return null;

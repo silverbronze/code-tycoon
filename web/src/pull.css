@@ -1,0 +1,23 @@
+/* the long pull that reloads the server (pull.ts), drawn as iOS pull to refresh */
+.pl { height: 0; overflow: hidden; display: flex; align-items: flex-end; justify-content: center; transition: height 0.42s cubic-bezier(0.32, 0.72, 0, 1); }
+.pl.drag { transition: none; }
+.pl-in { flex: none; box-sizing: border-box; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 0 12px; }
+.pl-text { font: 400 13px/1.35 -apple-system, BlinkMacSystemFont, var(--ui); color: #6e6e73; text-align: center; text-wrap: balance; }
+.pl-wheel { position: relative; width: 28px; height: 28px; transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.pl-wheel i { position: absolute; left: 12.5px; top: 1px; width: 3px; height: 8px; border-radius: 2px; background: #6e6e73; transform-origin: 1.5px 13px; transform: rotate(calc(var(--i) * 45deg)); }
+.pl.armed .pl-wheel { transform: scale(1.15); }
+.pl.work .pl-wheel i { animation: pl-fade 0.8s linear infinite; animation-delay: calc(var(--i) * 0.1s - 0.8s); }
+@keyframes pl-fade { from { opacity: 1; } to { opacity: 0.2; } }
+.pl-tick { display: none; width: 28px; height: 28px; }
+.pl-tick svg { display: block; fill: none; stroke: var(--text); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pl.done .pl-tick { display: block; animation: pl-pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.pl.done .pl-tick path { stroke-dasharray: 18; animation: pl-draw 0.35s 0.12s ease-out backwards; }
+@keyframes pl-pop { from { transform: scale(0.5); opacity: 0; } }
+@keyframes pl-draw { from { stroke-dashoffset: 18; } to { stroke-dashoffset: 0; } }
+.pl.done .pl-wheel, .pl.ask .pl-wheel, .pl.bad .pl-wheel { display: none; }
+.pl.done .pl-text, .pl.ask .pl-text, .pl.bad .pl-text { color: var(--text); }
+.pl-acts { display: flex; gap: 8px; }
+.pl-acts:empty { display: none; }
+.pl-btn { min-height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: rgba(0, 0, 0, 0.06); color: var(--text); font: 500 15px -apple-system, BlinkMacSystemFont, var(--ui); cursor: pointer; }
+.pl-btn:active { background: rgba(0, 0, 0, 0.12); }
+@media (prefers-reduced-motion: reduce) { .pl, .pl-wheel { transition: none; } .pl.done .pl-tick, .pl.done .pl-tick path { animation: none; } }

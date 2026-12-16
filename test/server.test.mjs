@@ -57,6 +57,13 @@ test('/hook refuses posts without the token', async () => {
   assert.equal(r.status, 403);
 });
 
+// a plain form on another page must not be able to restart the server
+test('/api/restart takes only a JSON POST', async () => {
+  assert.equal((await fetch(base + '/api/restart')).status, 405);
+  assert.equal((await fetch(base + '/api/restart', { method: 'POST', body: 'force=1', headers: { 'content-type': 'application/x-www-form-urlencoded' } })).status, 415);
+  assert.equal(proc.exitCode, null);
+});
+
 test('ship recipe API refuses non-JSON bodies', async () => {
   const r = await fetch(base + '/api/board/ship/x', { method: 'POST', body: 'a=b', headers: { 'content-type': 'application/x-www-form-urlencoded' } });
   assert.equal(r.status, 415);

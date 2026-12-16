@@ -390,6 +390,9 @@ export const api = {
   projects: (all = false, lite = false) => get<{ projects: Project[]; sessions: OpenSession[]; summarizer: { enabled: boolean; running: boolean; total: number; done: number }; plan?: PlanUsage | null }>(`/api/projects${all ? '?all=1' : lite ? '?lite=1' : ''}`),
   // one project's card (phone project page)
   project: (id: string) => get<{ project: Project }>(`/api/projects/${enc(id)}`),
+  // reload the server (pull.ts): what it answers, and who answers after
+  restart: async (force = false) => await (await post('/api/restart', { force })).json() as { ok?: boolean; error?: string; running?: number; started?: number },
+  version: async () => { const r = await fetch('/api/version', { cache: 'no-store', signal: AbortSignal.timeout(15e3) }); if (!r.ok) throw new Error(String(r.status)); return await r.json() as { sha: string | null; started: number }; },
   pulse: () => get<PulseT>('/api/pulse'),
   plan: () => get<PlanUsage>('/api/plan'),
   prefs: () => get<Record<string, unknown>>('/api/prefs'),
