@@ -1,0 +1,38 @@
+// The desktop's tabs, as a plain list (pure: tested in test/tabs.test.mjs; drawn by tabs.ts).
+// A tab is an address: a task's page, a session's conversation or a project's page. The home is
+// always there and is not in the list.
+import { projectRoute, taskRoute } from './routes';
+
+export type Tab = { hash: string; title: string };
+
+// what an address shows: two spellings of one page are one tab. null: no page of a tab
+export function tabKey(hash: string): string | null {
+  const t = taskRoute(hash);
+  if (t) return 'task:' + t;
+  const r = projectRoute(hash);
+  return !r || r.page === 'city' ? null : r.page === 'chat' ? 'chat:' + r.sid : 'project:' + r.pid;
+}
+export const tabAt = (tabs: Tab[], hash: string) => { const k = tabKey(hash); return k ? tabs.findIndex(t => tabKey(t.hash) === k) : -1; };
+
+// a new one stands last; one that is open already stays where it is
+export const openTab = (tabs: Tab[], hash: string, title = ''): Tab[] => !tabKey(hash) || tabAt(tabs, hash) >= 0 ? tabs : [...tabs, { hash, title }];
+
+// go: where the page goes when the closed tab was the one on screen: the next tab, else the one before, else the home
+export function closeTab(tabs: Tab[], hash: string, current: string): { tabs: Tab[]; go: string | null } {
+  const i = tabAt(tabs, hash);
+  if (i < 0) return { tabs, go: null };
+  const left = tabs.filter((_, j) => j !== i);
+  return { tabs: left, go: tabKey(hash) === tabKey(current) ? (left[i] || left[i - 1])?.hash ?? '#/' : null };
+}
+// the server made another task of the prompt than the page had opened: its tab takes the place
+export const swapTab = (tabs: Tab[], from: string, to: string): Tab[] => {
+  const i = tabAt(tabs, from);
+  return i < 0 ? tabs : tabAt(tabs, to) >= 0 ? tabs.filter((_, j) => j !== i) : tabs.map((t, j) => j === i ? { ...t, hash: to } : t);
+};
+
+export function readTabs(json: string | null): Tab[] {
+  try {
+    const l = JSON.parse(json || '[]');
+    return Array.isArray(l) ? l.filter(t => typeof t?.hash === 'string' && tabKey(t.hash)).map(t => ({ hash: t.hash, title: String(t.title || '') })) : [];
+  } catch { return []; }
+}

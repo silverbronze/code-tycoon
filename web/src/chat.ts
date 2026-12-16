@@ -10,7 +10,8 @@ import { permSwitch, nextPerm, type PermMode } from './permswitch';
 import { api, live, type Reply, type Conversation, type NextMode, type NextPreview } from './api';
 import { h, morph, every, ago, autoGrow, keepPlace, heldBy } from './util';
 import { keepRead } from './convfold';
-import { isSend, sendHint, SEND_KEY } from './enter';
+import { isSend, sendTip, SEND_KEY } from './enter';
+import { keepDraft, stash, unstash } from './drafts';
 import { showEl } from './motion';
 import { ConvList } from './conv';
 import { Place } from './place';
@@ -71,7 +72,10 @@ export class ChatView {
     this.offViewport = fitKeyboard(this.root);
     this.loadReply();
     const tick = every(3000, () => { this.load(false); if (this.perm || this.sentAt || this.state === 'working' || this.state === 'needs-you') this.loadPerms(); });
-    const off = live.on(m => { if (m.type === 'perms') this.loadPerms(); });
+    const off = live.on(m => {
+      if (m.type === 'perms') this.loadPerms();
+      if (m.type === 'replies') { this.replyAt = 0; this.loadReply(); }
+    });
     this.stop = () => { tick(); off(); };
     this.loadPerms();
   }
@@ -186,20 +190,28 @@ export class ChatView {
     const r = this.reply;
     if (!r) { morph(this.replyEl, this.replyMsg ? h('div', { class: 'ch-rline' }, this.replyMsg) : null); return; }
     const bar = replyBar(r.merge);
-    const act = async (action: 'ok' | 'merge') => {
+    const asks = r.follow?.state === 'running' ? [] : r.follow?.asks || [];
+    const act = async (action: 'ok' | 'merge' | 'allow', b: Record<string, unknown> = {}) => {
       if (this.replyBusy) return;
       this.replyBusy = true; this.replyMsg = action === 'merge' ? 'Merging…' : '';
       // OK answers at once; the bar comes back with the error if the server says no
       if (action === 'ok') { this.reply = null; this.replyMsg = 'Marked as seen.'; }
       this.drawReply();
       try {
-        const res = await api.replyAction(r.sid, action);
-        if (action !== 'ok') this.replyMsg = res.done || 'Done.';
+        const res = await api.replyAction(r.sid, action, b);
+        if (action === 'allow') r.follow = { ...r.follow!, asks: asks.filter(a => a.id !== b.ask) };
+        else if (action !== 'ok') this.replyMsg = res.done || 'Done.';
       } catch (e) { if (action === 'ok') this.reply = r; this.replyMsg = 'Not done: ' + (e as Error).message; }
       this.replyBusy = false; this.replyAt = 0;
       this.drawReply(); this.loadReply();
     };
-    morph(this.replyEl, h('div', { class: 'ch-rcol' },
+    // commands a follow-up was not allowed to run: the session goes on once each is answered
+    morph(this.replyEl, ...asks.map(a => {
+      const btn = (label: string, answer: string, cls = 'chip') => h('button', { class: cls, disabled: this.replyBusy, onclick: () => act('allow', { ask: a.id, answer }) }, label);
+      return h('div', { class: 'ch-ask', 'data-key': 'ask:' + a.id }, h('div', {}, a.cmd ? 'Blocked: allow this command?' : `Blocked: allow ${a.tool}?`, a.why ? h('span', { class: 'ch-why' }, ' ' + a.why) : null),
+        a.cmd || a.detail ? h('pre', {}, a.cmd || a.detail) : null,
+        h('div', { class: 'ch-abtns' }, btn('Allow', 'Allow', 'chip go'), btn('Allow all for this session', 'Allow all commands for this session'), btn('Deny', 'Deny')));
+    }), r.follow?.error ? h('div', { class: 'ch-ask ch-why', 'data-key': 'err' }, 'The last follow-up failed: ' + r.follow.error) : null, h('div', { class: 'ch-rcol', 'data-key': 'bar' },
       h('span', { class: 'ch-rline', title: bar.line }, this.replyMsg || 'Finished · ' + bar.line),
       bar.merge ? h('button', { class: 'chip', disabled: this.replyBusy || r.merging, onclick: () => act('merge') }, r.merging ? 'Merging…' : bar.merge) : null,
       h('button', { class: 'chip go', disabled: this.replyBusy, title: 'Seen: take it off your list', onclick: () => act('ok') }, 'OK')));
@@ -261,12 +273,12 @@ class Composer {
   private seq = 0;
 
   constructor(private view: ChatView) {
-    this.ta = h('textarea', { class: 'ch-input', rows: 1, placeholder: 'Next prompt…' + sendHint() }) as HTMLTextAreaElement;
+    this.ta = h('textarea', { class: 'ch-input', rows: 1, 'data-k': this.key, placeholder: 'Next prompt…' }) as HTMLTextAreaElement;
     this.sendBtn = h('button', { class: 'ch-send', onclick: () => this.send(), title: `Send (${SEND_KEY})` }, 'Send') as HTMLButtonElement;
     this.modes = h('div', { class: 'ch-modes', role: 'radiogroup', 'aria-label': 'How to send it' });
     this.hint = h('div', { class: 'ch-hint' });
     this.modeBtn = h('button', { class: 'ch-modebtn', 'aria-haspopup': 'true', 'aria-expanded': 'false', title: 'How to send it', onclick: () => { this.modesOpen = !this.modesOpen; this.draw(); } }) as HTMLButtonElement;
-    this.meta = h('div', { class: 'ch-cmeta' }, this.permBox, this.modeBtn, this.modes, this.hint);
+    this.meta = h('div', { class: 'ch-cmeta' }, this.permBox, this.modeBtn, this.modes, this.hint, sendTip());
     this.ta.addEventListener('keydown', e => { if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); this.setPerm(nextPerm(this.perm || 'full')); } });
     this.setPerm(null);
     this.el = h('div', { class: 'ch-compose' }, h('div', { class: 'ch-ccol' },
@@ -277,13 +289,18 @@ class Composer {
       if (isSend(e)) { e.preventDefault(); if (!e.repeat) this.send(); }
     });
     this.ta.addEventListener('input', () => this.typed());
+    this.ta.value = unstash(this.key);
+    this.offDraft = keepDraft(() => stash(this.key, this.sending ? '' : this.ta.value));
     this.draw();
     this.preview();
   }
+  private get key() { return 'chat:' + this.view.sid; }
+  private offDraft = () => {};
+  private gone = false;
 
   private setPerm(m: PermMode | null) { this.perm = m; this.permBox.replaceChildren(permSwitch(m || 'full', x => this.setPerm(x), { scope: 'for the prompts you send from here' })); }
-  reset() { this.setPerm(null); this.ta.value = ''; clearFiles(this.ta); this.pv = null; this.status = ''; this.warmed = ''; this.draw(); this.preview(); }
-  dispose() { clearTimeout(this.tPreview); clearTimeout(this.tWarm); }
+  reset() { this.ta.dataset.k = this.key; this.setPerm(null); this.ta.value = ''; clearFiles(this.ta); this.pv = null; this.status = ''; this.warmed = ''; this.draw(); this.preview(); }
+  dispose() { this.gone = true; this.offDraft(); clearTimeout(this.tPreview); clearTimeout(this.tWarm); }
   // the conversation reloaded: the session may have started or stopped working
   sync() { this.draw(); }
 
@@ -341,20 +358,24 @@ class Composer {
   }
 
   private async send() {
-    const prompt = promptOf(this.ta);
+    const prompt = promptOf(this.ta), typed = this.ta.value;
     if (!prompt || this.sending || this.sendBtn.disabled) return;
     if (uploading(this.ta)) { this.status = 'Wait a moment: a file is still uploading.'; this.draw(); return; }
     this.sending = true; this.status = this.mode === 'continue' ? '' : 'Writing the handoff brief and starting the new session…'; this.draw();
     try {
       const r = await api.sendNext(this.view.sid, prompt, this.mode, this.perm || 'full');
       this.ta.value = ''; clearFiles(this.ta); this.ta.dispatchEvent(new Event('input'));
+      if (this.gone) return; // another tab is on screen: the sidebar shows what started
       if (r.mode === 'fresh' && r.sid) { freshSent = { sid: r.sid, at: Date.now() }; location.hash = '#/p/' + encodeURIComponent(this.view.pid) + '/chat/' + encodeURIComponent(r.sid); return; }
       if (r.mode === 'continue') this.view.sent();
       this.status = r.mode === 'continue' ? `Sent to this session (${r.why}).` : 'Started a fresh session with a brief: it shows in the project when it has run.';
     } catch (e: any) {
       this.status = 'Not sent: ' + e.message;
+      if (this.gone) stash(this.key, typed);
     } finally {
-      this.sending = false; this.draw();
+      this.sending = false;
+      if (this.gone) return;
+      this.draw();
       this.preview();
     }
   }

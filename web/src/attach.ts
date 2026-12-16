@@ -85,7 +85,8 @@ const extOf = (f: File) => /\.\w+$/.exec(f.name)?.[0] || ({ 'image/png': '.png',
 function liveBox(k: string) {
   const b = boxes.get(k); if (!b) return null;
   if (b.ta.isConnected) return b.ta;
-  const found = (b.root || document).querySelector<HTMLTextAreaElement>(`textarea[data-k="${CSS.escape(k)}"]`);
+  // its page was built anew (another tab was shown meanwhile): look outside the old one
+  const found = ((b.root as Node | null)?.isConnected ? b.root! : document).querySelector<HTMLTextAreaElement>(`textarea[data-k="${CSS.escape(k)}"]`);
   if (found) b.ta = found;
   return found;
 }

@@ -13,8 +13,13 @@ export const isSend = (e: Key) => e.key === 'Enter' && (e.ctrlKey || e.metaKey) 
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '');
 export const SEND_KEY = mac ? '⌘ Enter' : 'Ctrl+Enter';
 
-// for placeholders and tooltips: "  (Ctrl+Enter sends)", nothing on a touch screen
-export const sendHint = () => matchMedia('(pointer: coarse)').matches ? '' : `  (${SEND_KEY} sends)`;
+// how to send, as a small light grey note at the corner of the box, out of the way of the words and
+// the controls (styles.css .send-tip; not on a touch screen)
+export function sendTip() {
+  const el = document.createElement('span');
+  el.className = 'send-tip'; el.textContent = `${SEND_KEY} to send`;
+  return el;
+}
 
 // attributes for h('textarea', …). A held-down key sends once.
 export const enterSends = (send: () => unknown) => ({

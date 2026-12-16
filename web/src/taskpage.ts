@@ -1,5 +1,5 @@
 // #/task/<id>: one board task on a page of its own, what happens in it as it happens. "Add task"
-// lands here on the desktop, and the sidebar's rows open it in a new tab. The page is a frame:
+// lands here on the desktop, and the sidebar's rows open it (each task is a tab, tabs.ts). The page is a frame:
 // the board's panel (board.ts, `task`) draws the task with all it needs (its questions, its
 // conversation, the plan, follow-ups, merge and ship), the same code the lists use.
 // While the task works the page is a terminal (term.css): no header, no facts, only the session and

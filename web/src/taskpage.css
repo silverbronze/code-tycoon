@@ -33,7 +33,7 @@
 .tp-jump { position: absolute; right: max(16px, calc(var(--px) - 52px)); bottom: 14px; z-index: 3; width: 40px; height: 40px; border: 1px solid var(--line-2); border-radius: 50%; background: var(--panel-solid); color: var(--text); font: 18px/1 var(--ui); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
 .tp-jump[hidden], .one-task .bd-conv[hidden], .tp-bar[hidden] { display: none; }
 .tp-low { flex: 0 1 auto; max-height: 55vh; overflow-y: auto; }
-.one-task .bd-todo { flex: none; max-height: 45vh; overflow-y: auto; margin: 0; padding: 12px 0 2px; border-top: 1px solid var(--line); }
+.one-task .bd-todo { flex: 0 1 auto; min-height: 120px; max-height: 45vh; overflow-y: auto; margin: 0; padding: 12px 0 2px; border-top: 1px solid var(--line); }
 .tp-bar { flex: none; padding: 10px 0 calc(14px + env(safe-area-inset-bottom)); }
 .tp-sug:not(:empty) { margin-bottom: 8px; display: flex; }
 .tp-box { border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel-solid); padding: 8px 10px 10px 12px; }

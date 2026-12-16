@@ -995,3 +995,13 @@ textarea.drop-on { outline: 2px dashed var(--text); outline-offset: -2px; }
 .att-chip:hover .att-x, .att-x:focus-visible, .att-chip.err .att-x { opacity: 1; }
 @media (pointer: coarse) { .att-x { opacity: 1; width: 24px; height: 24px; line-height: 24px; top: -9px; right: -9px; } }
 @media (prefers-reduced-motion: reduce) { .att-chip.up .att-ring { animation: none; } }
+
+/* how to send (enter.ts sendTip): a small light grey note hanging at the corner of a prompt box,
+   over the page rather than in the row of controls. A touch keyboard has no such key. */
+.send-tip { font: 11.5px/1 var(--ui); color: #9b9b9b; background: #f6f6f6; border-radius: 6px; padding: 5px 8px; white-space: nowrap; pointer-events: none; user-select: none; }
+.phone-board .bd-compose, .ph-add, .tp-bar { position: relative; }
+:is(.phone-board .bd-compose, .ph-add) > .send-tip { position: absolute; top: calc(100% + 7px); right: 0; }
+.tp-bar > .send-tip { position: absolute; right: 0; bottom: 5px; }
+.ch-cmeta > .send-tip { flex: none; }
+@media (pointer: fine) { .one-task .tp-bar { padding-bottom: 32px; } .ph-add { margin-bottom: 32px; } }
+@media (pointer: coarse) { .send-tip { display: none; } }
