@@ -108,10 +108,17 @@ test('/api/search finds a task by its words, with the places to highlight', asyn
   assert.deepEqual(none.rows, [], 'a session of an untracked project is not listed');
   db.prepare('INSERT INTO sessions(id, project_id, title, last_ts) VALUES(?,?,?,?)').run(SID, '/home/x/findme', 'Airship', Date.now());
   db.prepare('INSERT INTO transcripts(file, slug, session_id) VALUES(?,?,?)').run(path.join(HOME, '.claude', 'projects', '-home-x-findme', SID + '.jsonl'), '-home-x-findme', SID);
+  // regression: subagents of a workflow, indexed as sessions by an older version, were found as sessions
+  const wf = path.join(HOME, '.claude', 'projects', '-home-x-findme', SID, 'subagents', 'workflows', 'wf_1');
+  fs.mkdirSync(wf, { recursive: true });
+  fs.writeFileSync(path.join(wf, 'agent-a1.jsonl'), JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), message: { role: 'user', content: 'zeppelin colours' } }) + '\n');
+  db.prepare('INSERT INTO sessions(id, project_id, title, last_ts) VALUES(?,?,?,?)').run('agent-a1', '/home/x/findme', null, Date.now());
+  db.prepare('INSERT INTO transcripts(file, slug, session_id) VALUES(?,?,?)').run(path.join(wf, 'agent-a1.jsonl'), '-home-x-findme', 'agent-a1');
   db.close();
   await new Promise(r => setTimeout(r, 2100)); // what exists is looked up every 2 s at most
   const r = await (await fetch(base + '/api/search?q=zepp')).json();
   assert.equal(r.total, 1);
+  assert.equal(r.all, 1);
   assert.equal(r.rows[0].s, SID);
   assert.equal(r.rows[0].task, null);
   assert.deepEqual(r.rows[0].previews.map(p => [p.s, p.role, p.text, p.hits]), [[SID, 'user', 'paint the zeppelin', [[10, 14]]]]);

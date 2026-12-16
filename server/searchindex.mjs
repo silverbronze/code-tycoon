@@ -238,15 +238,17 @@ export class SearchIndex {
 
   // The chats that hold every word of q, the best first. A chat is a board task with all its
   // sessions, or a session of its own.
-  //   { rows: [{ group, pid, ts, title, titleHits, hits, previews: [{ key, role, ts, text, hits }] }], total, fixed }
+  //   { rows: [{ group, pid, ts, title, titleHits, hits, previews: [{ key, role, ts, text, hits }] }], total, all, fixed }
+  // all: how many there are to search
   search(q, { pid = null, limit = 30, previews = 3 } = {}) {
     const terms = parseQuery(q), fixed = {};
-    if (!terms.length) return { rows: [], total: 0, fixed };
+    if (!terms.length) return { rows: [], total: 0, all: 0, fixed };
     const groups = new Map(), convs = new Map();
     for (const { id, key } of this.st.keyOf.all()) {
       const s = this.sources.get(key);
       if (s && (!pid || s.pid === pid)) convs.set(id, s);
     }
+    const all = new Set([...convs.values()].map(s => s.group || s.key)).size;
     for (let i = 0; i < terms.length; i++) {
       const t = terms[i];
       let rows = this.st.match.all(this.exprOf(t));
@@ -254,7 +256,7 @@ export class SearchIndex {
         const alts = this.correct(t.toks[0]);
         if (alts.length) { t.alts = new Set(alts); fixed[t.raw] = alts[0]; rows = this.st.match.all(alts.map(q1).join(' OR ')); }
       }
-      if (!rows.length) return { rows: [], total: 0, fixed };
+      if (!rows.length) return { rows: [], total: 0, all, fixed };
       for (const r of rows) {
         const s = convs.get(r.conv);
         if (!s) continue;
@@ -303,7 +305,7 @@ export class SearchIndex {
       g.previews = picks.sort((a, b) => b.p.cover - a.p.cover || b.p.near - a.p.near || b.p.whole - a.p.whole).slice(0, previews).map(({ p, ...x }) => x);
     }
     top.sort((a, b) => b.score - a.score);
-    return { total: found.length, fixed, rows: top.slice(0, limit).map(g => ({ group: g.name, pid: g.own.pid ?? null, ts: g.ts || null, title: g.own.title || null,
+    return { total: found.length, all, fixed, rows: top.slice(0, limit).map(g => ({ group: g.name, pid: g.own.pid ?? null, ts: g.ts || null, title: g.own.title || null,
       titleHits: g.own.title ? ranges(findHits(g.own.title, terms)) : [], hits: g.hits, previews: g.previews })) };
   }
 }

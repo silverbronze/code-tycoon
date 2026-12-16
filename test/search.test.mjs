@@ -120,6 +120,7 @@ test('a task and its sessions are one result, the same words are shown once', ()
   const { ix } = index({ s1: { lines: [you('add dark mode'), claude('The dark theme is in place', 'a')], group: 'task:t1' } }, [task]);
   const r = ix.search('dark');
   assert.equal(r.total, 1);
+  assert.equal(r.all, 1, 'and one of those there are');
   assert.equal(r.rows[0].group, 'task:t1');
   assert.deepEqual(r.rows[0].titleHits, [[0, 4]]);
   assert.deepEqual(r.rows[0].previews.map(p => p.text).sort(), ['The dark theme is in place', 'add dark mode']);
@@ -154,6 +155,8 @@ test('pid keeps the search to one project; limit and total', () => {
   const r = ix.search('same', { limit: 1 });
   assert.equal(r.rows.length, 1);
   assert.equal(r.total, 2);
+  assert.equal(r.all, 2);
+  assert.equal(ix.search('same', { pid: 'q' }).all, 1);
 });
 
 test('a broken index file is made again', () => {

@@ -1,7 +1,7 @@
 // Back buttons return to the page the user came from (web/src/nav.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-const { markEntry, cameFromApp, goBack } = await import('../web/src/nav.ts');
+const { markEntry, cameFromApp, goBack, keepSearch, takeSearch } = await import('../web/src/nav.ts');
 
 // a history stand-in: a stack of entries, each with its own state
 function fakeHistory() {
@@ -58,4 +58,21 @@ test('back goes to the link when history has nowhere to go', async t => {
   globalThis.location.href = 'http://x/#/';
   await new Promise(r => setTimeout(r, 600));
   assert.equal(globalThis.location.href, 'http://x/#/');
+});
+
+// regression: the phone's home opened on the old search results every time, not on the task box
+test('a search comes back with Back from what it found, once, and with nothing else', () => {
+  const h = fakeHistory();
+  markEntry(h);
+  keepSearch('dark mode', h);
+  h.push(); markEntry(h); // the found session
+  assert.equal(takeSearch(h), '', 'another page has no search');
+  h.back();
+  assert.equal(takeSearch(h), 'dark mode');
+  assert.equal(takeSearch(h), '', 'a reload after that starts with the task box');
+  assert.equal(cameFromApp(h), true, 'the mark of the entry stays');
+  keepSearch('dark mode', h);
+  h.push(); markEntry(h);
+  h.push(); markEntry(h); // the home, opened anew
+  assert.equal(takeSearch(h), '');
 });

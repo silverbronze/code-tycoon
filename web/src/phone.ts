@@ -31,7 +31,7 @@ import { arrived, notSent, openTask } from './opentask';
 import { taskHash } from './routes';
 import { openHistory } from './history';
 import { pullToReload } from './pull';
-import { Place, forgetPlace } from './place';
+import { Place, forgetPlace, readSpot, writeSpot } from './place';
 import { ChatSearch } from './chatsearch';
 import { showEl } from './motion';
 
@@ -117,12 +117,16 @@ export class PhoneHome {
     if (!desk) {
       // under the task box, over the tasks; what it finds takes their place
       const lists = [...this.board.el.children].slice(1) as HTMLElement[];
-      this.search = new ChatSearch({ name: 'home', onDraw: () => this.place?.back(), onToggle: on => lists.forEach(l => showEl(l, !on)) });
+      this.search = new ChatSearch({ name: 'home', onDraw: () => this.place?.back(), onToggle: on => lists.forEach(l => showEl(l, !on)),
+        onCancel: () => { this.root.scrollTop = 0; } });
       this.board.el.append(this.search.bar, this.search.list);
     }
     parent.appendChild(this.root);
     // back here from a task or after a reload: the same rows open, at the same place
-    this.place = new Place('home', this.root, { state: () => this.board.kept() });
+    // (left while its results were on screen: only Back from one of them returns there)
+    const left = desk ? null : readSpot('home');
+    if (left?.s?.search && !this.search?.resumed) writeSpot('home', { ...left, top: 0, key: null });
+    this.place = new Place('home', this.root, { state: () => ({ ...this.board.kept(), search: !!this.search?.on }) });
     this.board.keep(this.place.was?.s);
     // the task box pins right under the header: follow the header's height (notch, wrapping)
     const head = this.root.querySelector('.ph-head') as HTMLElement;

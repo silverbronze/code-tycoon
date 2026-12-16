@@ -333,7 +333,8 @@ export type FoundChat = { task: string | null; s: string | null; pid: string | n
   title: string | null; titleHits: [number, number][]; hits: number;
   previews: { role: 'user' | 'text'; ts: number | null; s: string | null; text: string; hits: [number, number][] }[] };
 // fixed: a word found nowhere -> the one it was taken for. index: how much of the chats is read
-export type SearchResult = { q: string; rows: FoundChat[]; total: number; fixed: Record<string, string>; index: { done: number; total: number; ready: boolean } };
+// all: how many sessions there are to search (a task with its sessions is one)
+export type SearchResult = { q: string; rows: FoundChat[]; total: number; all?: number; fixed: Record<string, string>; index: { done: number; total: number; ready: boolean } };
 async function get<T>(url: string): Promise<T> {
   const r = await fetch(url);
   if (!r.ok) throw Object.assign(new Error(`${r.status} ${url}`), { status: r.status, body: await r.json().catch(() => null) });

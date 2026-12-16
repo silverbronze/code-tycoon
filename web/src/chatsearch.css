@@ -1,5 +1,6 @@
 /* the search bar over the tasks and what it finds (chatsearch.ts) */
-.cs-bar { position: relative; flex: none; }
+.cs-bar { display: flex; align-items: center; flex: none; }
+.cs-box { position: relative; flex: 1; min-width: 0; }
 .cs-in { display: block; width: 100%; height: 36px; padding: 0 34px 0 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel-solid); color: var(--text); outline: none; text-overflow: ellipsis; }
 .cs-in::placeholder { color: var(--dim); }
 .cs-in:focus { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
@@ -27,10 +28,14 @@ a.cs-row:hover { background: rgba(0, 0, 0, 0.05); }
 .side .cs-bar { margin: 10px 12px; }
 .side .cs-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 8px; }
 /* the phone's home: under the task box. 16px, or iOS zooms the page on focus */
-.phone .cs-bar { margin: 16px 0 4px; }
+.phone .cs-bar { margin: 8px calc(-1 * var(--px)) 0; padding: 8px var(--px); background: var(--bg); }
+/* the results can be long: the way back to the task box stays on screen */
+.phone .cs-bar.on { position: sticky; top: var(--ph-head, 57px); z-index: 1; }
+.cs-cancel { flex: none; height: 46px; margin-right: -8px; padding: 0 8px 0 14px; border: 0; background: none; font: 600 16px var(--ui); color: var(--text); cursor: pointer; }
+.cs-cancel:active { opacity: 0.5; }
 .phone .cs-in { height: 46px; padding: 0 46px 0 14px; border-radius: 12px; font-size: 16px; }
 .phone .cs-x { width: 46px; font-size: 22px; }
-.phone .cs-list { gap: 8px; margin-top: 8px; }
+.phone .cs-list { gap: 8px; margin-top: 4px; }
 .phone .cs-note { margin: 4px 2px; font-size: 14px; }
 .phone .cs-row { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-solid); }
 .phone .cs-title { font-size: 16px; }
