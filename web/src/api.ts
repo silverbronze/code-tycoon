@@ -310,6 +310,8 @@ export type ShipState = 'queued' | 'checking' | 'shipping' | 'restarting' | 'ver
 export interface BoardShip {
   state: ShipState; tries: number; shas: string[]; files: string[] | null; at: number;
   stage?: 'check' | 'ship' | 'verify' | null; step?: string | null; log?: string | null; why?: string | null; sha?: string | null; started?: number;
+  // wait: how many running tasks its restart waits for; now: the user said "Ship now"; ahead: the ship a queued one waits for
+  wait?: number; now?: number | null; ahead?: { id: string; text: string; state: ShipState } | null;
   proof?: { why: string; url: string | null; sha: string | null; shot: boolean; checked: boolean; at: number } | null;
   // kept: not reverted on purpose, the cause was outside the change
   back?: { ok: boolean; sha?: string; why?: string; reship?: string; kept?: boolean } | null;

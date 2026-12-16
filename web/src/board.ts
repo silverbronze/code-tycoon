@@ -14,7 +14,7 @@ import { permSwitch, permHint, permDefault, rememberPerm, type PermMode } from '
 import { modelPick, taskModelPick } from './modelpick';
 import { effortLabel, usualModel, type ModelData } from './modelchoice';
 import { chatHash, sessionOf, foldReply, phoneReply, showsAsWorking } from './phonelist';
-import { barOf, nextOf, termOf, isOf, ofTask, STATE, canMerge, chipOf, dotOf, shipBusy, stuck, unmerged, waits } from './taskstate';
+import { barOf, nextOf, termOf, isOf, ofTask, STATE, canMerge, chipOf, dotOf, queuedLine, shipBusy, shipNowTip, stuck, unmerged, waits } from './taskstate';
 import { withoutSessions } from './sessiontasks';
 import { pickAuto, type SugCand } from './autosug';
 import { enterSends, sendTip, SEND_KEY } from './enter';
@@ -1230,6 +1230,7 @@ export class BoardPanel {
     return [
       t.state === 'ready' ? btn('Run', 'run', 'chip go') : null,
       (t.state === 'failed' || t.state === 'stopped') && !(page && t.runs.length) ? btn(t.runs.length ? 'Continue' : 'Run', t.runs.length ? 'again' : 'run', 'chip go', 'Resume the session where it stopped') : null,
+      shipNowTip(t) && t.state === 'done' ? btn('Ship now', 'ship', 'chip go', shipNowTip(t)!) : null,
       t.state === 'running' || shipBusy(t) ? btn('Stop', 'stop', 'chip', shipBusy(t) ? 'Stop shipping' : undefined) : null,
       canShip(t) ? btn('Ship again', 'ship', 'chip go', 'Run the ship recipe again (after fixing something outside the code)') : null,
       t.state === 'queued' && t.wait ? h('button', { class: 'chip', disabled: busy, title: 'Start now without waiting for the task it depends on',
@@ -1452,7 +1453,7 @@ function shipLine(t: BoardTask) {
   if (!s) return null;
   const at = s.step ? `: ${s.step}` : '';
   switch (s.state) {
-    case 'queued': return 'Waits to ship: another task ships in this project first';
+    case 'queued': return queuedLine(t);
     case 'checking': return 'Checking before shipping' + at;
     case 'shipping': return 'Shipping' + at;
     case 'restarting': return s.why || 'Restarting Code Tycoon on the new code';

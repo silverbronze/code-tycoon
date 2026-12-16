@@ -69,7 +69,7 @@ const planning = new Set(); // task ids whose plan is being made
 const newId = () => crypto.randomBytes(5).toString('hex');
 
 const openAsks = t => t.asks.filter(a => a.answer == null);
-const view = t => { const w = blockedBy(t); return { ...t, open: openAsks(t).length, wait: w ? { id: w.id, text: w.text.slice(0, 100), project: w.project } : null, live: activity.get(t.id) || null }; };
+const view = t => { const w = blockedBy(t); return { ...t, open: openAsks(t).length, wait: w ? { id: w.id, text: w.text.slice(0, 100), project: w.project } : null, ...(t.ship?.state === 'queued' ? { ship: { ...t.ship, ahead: shipAhead(t) } } : null), live: activity.get(t.id) || null }; };
 // What a running task is doing right now (Agent SDK runs only, claudesdk.mjs): the last few
 // tool calls and lines it wrote, plus what the user sent it. Memory only, never saved; pushed
 // to the UI at most once a second.
@@ -99,7 +99,7 @@ function save(t, pub = true) {
 // steps or questions, of the worktree and the ship only their state, and without the picker lists; the whole board was ~330 KB a refresh
 const liteView = t => ({ id: t.id, pid: t.pid, project: t.project, state: t.state, text: t.text.slice(0, 300), tldr: t.tldr || null,
   summary: t.summary ? t.summary.slice(0, 300) : null, error: t.error ? String(t.error).slice(0, 300) : null,
-  created: t.created, updated: t.updated, open: openAsks(t).length, asks: [], runs: [], steps: [], wt: t.wt?.merge ? { merge: { state: t.wt.merge.state } } : null, ship: t.ship ? { state: t.ship.state } : null,
+  created: t.created, updated: t.updated, open: openAsks(t).length, asks: [], runs: [], steps: [], wt: t.wt?.merge ? { merge: { state: t.wt.merge.state } } : null, ship: t.ship ? { state: t.ship.state, ...(t.ship.wait ? { wait: t.ship.wait } : null) } : null,
   group: t.group ? { id: t.group.id, i: t.group.i, n: t.group.n, fan: t.group.fan } : null, ran: t.runs.length > 0, ended: t.runs.at(-1)?.ended || null });
 // the sessions the board ran: their finished turns are on the board already, not in replies.mjs
 export function boardSids() {
@@ -878,6 +878,13 @@ setInterval(() => retryMerges(null), 3 * 60e3).unref();
 const FIX_TRIES = 2;
 const SHIP_BUSY = new Set(['queued', 'checking', 'shipping', 'restarting', 'verifying']);
 const shipChain = new Map(); // pid -> the ship running there (one at a time per project)
+// checking, going out or being verified right now (not in line, and not just waiting for a restart)
+const shipAtWork = t => SHIP_BUSY.has(t.ship?.state) && !['queued', 'restarting'].includes(t.ship.state);
+// what a queued ship waits for
+function shipAhead(t) {
+  const a = [...tasks.values()].find(x => x !== t && x.pid === t.pid && (shipAtWork(x) || waitsRestart(x) && x.ship.now));
+  return a ? { id: a.id, text: a.text.slice(0, 100), state: a.ship.state } : null;
+}
 const shipProcs = new Map(); // task id -> the command it runs
 const ships = t => { const s = t.pid && shipInfo(t.pid); return !!(s && s.recipe && s.confirmed && !s.off); };
 function shipNote(t) {
@@ -911,16 +918,26 @@ function queueShip(t, { sha = null, files = null } = {}) {
     shipGaveUp(t, { held: true }).catch(e => { console.error('[board] ship:', e); setShipState(t, { state: 'failed', why: e.message }); });
     return;
   }
-  setShipState(t, { state: 'queued', shas, files: all, why: null, log: null, proof: null, back: null, stopped: false });
-  const before = shipChain.get(t.pid) || Promise.resolve();
-  const p = before.then(() => shipTask(t)).catch(e => { console.error('[board] ship:', e); setShipState(t, { state: 'failed', why: e.message }); })
-    .finally(() => { if (shipChain.get(t.pid) === p) shipChain.delete(t.pid); });
-  shipChain.set(t.pid, p);
+  setShipState(t, { state: 'queued', shas, files: all, why: null, log: null, proof: null, back: null, stopped: false, wait: 0, queued: Date.now() });
+  lineUp(t.pid);
 }
+// One more turn in the project's line. Whoever is first when the turn comes takes it: a task the
+// user said "Ship now" to, else the one that has waited longest.
+function lineUp(pid) {
+  const p = (shipChain.get(pid) || Promise.resolve()).then(async () => {
+    if (shipNowWaits() || goingDown()) return; // about to restart: the line goes on after it (startup, below)
+    const t = [...tasks.values()].filter(x => x.pid === pid && x.ship?.state === 'queued')
+      .sort((a, b) => (a.ship.now || Infinity) - (b.ship.now || Infinity) || (a.ship.queued || 0) - (b.ship.queued || 0))[0];
+    if (!t) return; // stopped or deleted meanwhile
+    try { await shipTask(t); } catch (e) { console.error('[board] ship:', e); setShipState(t, { state: 'failed', why: e.message }); }
+  }).finally(() => { if (shipChain.get(pid) === p) shipChain.delete(pid); });
+  shipChain.set(pid, p);
+}
+// a restart that was called off: the turns skipped for it
+const lineUpAll = () => { if (!shipNowWaits() && !goingDown()) for (const x of tasks.values()) if (x.ship?.state === 'queued') lineUp(x.pid); };
 
 const shipTop = t => t.wt?.top || repoOf(t.root)?.top || t.root;
 async function shipTask(t) {
-  if (!tasks.has(t.id) || t.ship?.state !== 'queued') return; // deleted or stopped meanwhile
   const r = shipInfo(t.pid).recipe, top = shipTop(t), changed = t.ship.files;
   const already = t.ship.next === 'live';
   Object.assign(t.ship, { next: null, already });
@@ -934,9 +951,7 @@ async function shipTask(t) {
       if (s.run === '@restart') {
         if (devWatch()) continue; // npm run dev restarts the server itself when its files change
         setShipState(t, { state: 'restarting', step: s.run, restarted: true, why: null });
-        await quietForRestart(t);
-        if (t.ship.stopped) return 'stopped';
-        restartSelf(); // the server comes back and goes on with verify (startup, below)
+        askForRestart(t); // the server comes back and goes on with verify (startup, below)
         return 'restart';
       }
       setShipState(t, { step: s.run });
@@ -959,22 +974,67 @@ async function shipTask(t) {
 }
 
 // work a restart of this server would cut off (restart.mjs asks before it does)
-export const cutByRestart = () => [...tasks.values()].filter(x => x.state === 'running' || merging.has(x.id) || SHIP_BUSY.has(x.ship?.state) && x.ship.state !== 'queued').length;
+export const cutByRestart = () => [...tasks.values()].filter(x => x.state === 'running' || merging.has(x.id) || shipAtWork(x)).length;
 
-// before restarting this server, let the other tasks finish (a restart cuts their sessions off).
-// Ships of the same project are in line behind this one: waiting for them would wait forever.
-async function quietForRestart(t) {
-  for (;;) {
-    const busy = [...tasks.values()].filter(x => x !== t && (x.state === 'running' || merging.has(x.id) || x.pid !== t.pid && SHIP_BUSY.has(x.ship?.state) && x.ship.state !== 'queued')).length;
-    if (!busy || t.ship.stopped) return;
-    if (!/^Waits/.test(t.ship.why || '')) setShipState(t, { why: `Waits for ${busy} running task${busy > 1 ? 's' : ''} before restarting Code Tycoon` });
-    await new Promise(r => setTimeout(r, 15e3));
+// Restarting this server for a ship cuts the running sessions off, so it waits for them. The line
+// goes on meanwhile: the ships behind it run their own checks and steps, and one restart takes them
+// all live. "Ship now" (ship.now) stops waiting for sessions: they are paused, and go on by
+// themselves after the restart. A merge or a ship's command is never cut: those take minutes.
+const restartWait = new Set(); // ids of the tasks whose ship waits for the restart
+// (a follow-up sent meanwhile starts a new ship of its own; the restart is still owed for the old one)
+const waitsRestart = t => restartWait.has(t.id) && t.ship?.state === 'restarting';
+const shipNowWaits = () => [...restartWait].some(id => { const t = tasks.get(id); return t && waitsRestart(t) && t.ship.now; });
+let restartLoop = null, wakeRestart = () => {}, downAt = 0;
+const goingDown = () => Date.now() - downAt < 5e3;
+function askForRestart(t) {
+  restartWait.add(t.id);
+  if (restartLoop) return wakeRestart();
+  restartLoop = quietThenRestart().catch(e => {
+    console.error('[board] restart:', e);
+    for (const id of restartWait) if (tasks.has(id) && waitsRestart(tasks.get(id))) setShipState(tasks.get(id), { state: 'failed', stage: 'ship', wait: 0, why: e.message });
+  }).finally(() => { restartLoop = null; restartWait.clear(); lineUpAll(); });
+}
+async function quietThenRestart() {
+  while (restartWait.size) {
+    const all = [...tasks.values()], now = shipNowWaits();
+    const sessions = now ? 0 : all.filter(x => x.state === 'running').length;
+    const short = all.filter(x => merging.has(x.id) || shipAtWork(x) || !now && x.ship?.state === 'queued').length;
+    if (!sessions && !short) {
+      downAt = Date.now();
+      pauseRunning();
+      restartSelf();
+      return;
+    }
+    const why = sessions ? `Waits for ${sessions} running task${sessions > 1 ? 's' : ''} before restarting Code Tycoon` : 'Waits for another merge or ship to finish before restarting Code Tycoon';
+    for (const id of restartWait) { const t = tasks.get(id); if (t && waitsRestart(t) && (t.ship.why !== why || t.ship.wait !== sessions)) setShipState(t, { why, wait: sessions }); }
+    await new Promise(r => { const timer = setTimeout(r, 3e3); wakeRestart = () => { clearTimeout(timer); r(); }; });
+  }
+}
+// the sessions a "Ship now" cuts off: stopped here, resumed at startup
+function pauseRunning() {
+  for (const t of tasks.values()) {
+    if (t.state !== 'running') continue;
+    t.resumeAfterRestart = true;
+    save(t, false);
+    const p = procs.get(t.id);
+    if (p) { p.stopped = true; p.kill(); }
+  }
+}
+function resumePaused() {
+  for (const t of tasks.values()) {
+    if (!t.resumeAfterRestart) continue;
+    delete t.resumeAfterRestart;
+    save(t, false);
+    if (t.state !== 'stopped') continue; // it finished after all, or the user was faster
+    if (t.runs.length) t.asks.push({ id: newId(), run: t.runs.length - 1, step: pickStep(t, true)?.n ?? null, kind: 'info', board: true, question: 'Paused for a restart', why: '', options: [], answeredAt: Date.now(),
+      answer: 'Code Tycoon restarted to ship another task and cut your turn off. Go on where you stopped; a command that was running then did not finish.' });
+    start(t.id);
   }
 }
 
 async function verifyTask(t) {
   const r = shipInfo(t.pid).recipe;
-  setShipState(t, { state: 'verifying', step: r.verify?.url || null, why: null });
+  setShipState(t, { state: 'verifying', step: r.verify?.url || null, why: null, wait: 0, now: null });
   // already live with another release: the page may show that one's commit, not this task's
   const how = t.ship.already && r.verify?.expect === 'sha' ? { ...r.verify, expect: 'ok' } : r.verify;
   const v = await verifyLive(how, { sha: t.ship.sha, since: t.ship.started, restarted: t.ship.restarted });
@@ -1082,13 +1142,19 @@ export function shipNow(id) {
   const t = get(id);
   if (!t) return { error: 'unknown task' };
   if (t.state === 'running') return { error: 'busy' };
+  // it waits (in line, or for the running tasks before a restart): "Ship now" ends the wait
+  if (t.ship?.state === 'queued' || waitsRestart(t)) {
+    setShipState(t, { now: t.ship.now || Date.now() });
+    wakeRestart();
+    return { task: view(t) };
+  }
   if (SHIP_BUSY.has(t.ship?.state)) return { error: 'shipping already' };
   if (t.wt && !MERGED.has(t.wt.merge?.state)) return { error: 'merge it first' };
   for (const a of openAsks(t)) if (a.shipAsk) Object.assign(a, { answer: '(closed)', answeredAt: Date.now(), sent: true });
   if (t.state === 'needs-you' && !openAsks(t).length) t.state = 'done';
   if (t.state !== 'done') return { error: 'the task is not done yet' };
   if (t.ship?.back?.ok) { const r = retryShip(t, 'Try again'); return r.error ? r : { task: view(t) }; } // its change is out of main: shipping main would not ship it
-  if (t.ship) Object.assign(t.ship, { state: 'unconfirmed', tries: 0, next: null, cause: null, finding: null }); // keeps its merges and files
+  if (t.ship) Object.assign(t.ship, { state: 'unconfirmed', tries: 0, next: null, cause: null, finding: null, now: null }); // keeps its merges and files
   queueShip(t);
   return { task: view(t) };
 }
@@ -1132,6 +1198,7 @@ function treeFor(t) {
 // (a task without a project runs in a scratch folder: any number side by side)
 const rootBusy = pid => !!pid && [...tasks.values()].some(x => x.pid === pid && x.state === 'running' && !x.tree);
 function next(pid) {
+  if (goingDown()) return; // they start after the restart
   let free = !rootBusy(pid);
   const qs = [...tasks.values()].filter(x => x.pid === pid && x.state === 'queued' && !blockedBy(x)).sort((a, b) => a.created - b.created);
   for (const q of qs) {
@@ -1362,6 +1429,7 @@ export function stop(id) {
   // shipping: stop the command it runs (or the wait before it)
   if (t && SHIP_BUSY.has(t.ship?.state) && !procs.get(id)) {
     if (t.ship.state === 'queued') return setShipState(t, { state: 'stopped', why: 'Stopped by you' }), { task: view(t) };
+    if (waitsRestart(t)) { restartWait.delete(id); setShipState(t, { state: 'stopped', step: null, wait: 0, now: null, why: 'Stopped by you' }); wakeRestart(); lineUpAll(); return { task: view(t) }; }
     t.ship.stopped = true;
     const sp = shipProcs.get(id);
     if (sp) killTree(sp);
@@ -1595,6 +1663,7 @@ setTimeout(() => {
     } else if (t.state === 'done') { t.ship.state = 'unconfirmed'; queueShip(t); }
     else setShipState(t, { state: 'stopped', why: 'interrupted by a restart' });
   }
+  resumePaused();
 }, 5000).unref();
 setImmediate(() => {
   for (const t of tasks.values()) if (t.state === 'routing') route(t);
