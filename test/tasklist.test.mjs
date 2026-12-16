@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const { titleOf, chipOf, ofTask, isOf, termOf, dotOf, shipNowTip, queuedLine, canDelete } = await import('../web/src/taskstate.ts');
 const { pendingTask, withPending, onSent, tellSent, outbox, takeLost } = await import('../web/src/sending.ts');
+const { isFinished } = await import('../web/src/taskstate.ts');
+const { finishedCount } = await import('../web/src/phonelist.ts');
 const { sideList, homeless } = await import('../web/src/sidelist.ts');
 const { taskHash, taskRoute, projectRoute } = await import('../web/src/routes.ts');
 
@@ -40,6 +42,15 @@ test('a request of Claude\'s puts its task or session under Needs you, once, unt
   const lone = p(null, { kind: 'session', sid: null });
   assert.ok(homeless(lone));
   assert.deepEqual(at([lone]).needs, []);
+});
+
+// regression: the phone said 122 finished and the desktop 136: a change in 13 projects counted as one
+test('the phone and the desktop count the same finished tasks', () => {
+  const fan = i => ({ group: { id: 'g', i, n: 3, fan: true } });
+  const tasks = [t('a', 1), t('f0', 2, fan(0)), t('f1', 2, fan(1)), t('f2', 2, fan(2)), t('bad', 3, { state: 'failed' }), t('off', 4, { state: 'stopped' }), t('run', 5, { state: 'running' }), t('ship', 6, { ship: { state: 'checking' } }), t('ask', 7, { ship: { state: 'unconfirmed' } }), t('open', 8, { open: 1 })];
+  const done = tasks.filter(isFinished), cards = [done.filter(x => x.group), ...done.filter(x => !x.group).map(x => [x])];
+  assert.equal(cards.length, 4);
+  assert.equal(finishedCount(cards, 1), sideList(tasks, [], [r('fin', 20)], []).finished.length);
 });
 
 test('a session Code Tycoon cannot open is listed without a link', () => {

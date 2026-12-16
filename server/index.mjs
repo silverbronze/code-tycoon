@@ -29,11 +29,11 @@ import { allHooksInstalled, setAllHooks } from './hooks-install.mjs';
 import { modelFor } from './llm.mjs';
 import { onDomain, domainView, domainModel, build as buildDomain, stop as stopDomain, brief, dropBrief, settleInterrupted, watchCommits, checkCommits, setAuto } from './domain.mjs';
 import { autostartSupported, autostartInstalled, setAutostart } from './autostart.mjs';
-import { onReplies, listReplies, okAll as okAllReplies, repliesAction, replyContext } from './replies.mjs';
+import { onReplies, listReplies, okAll as okAllReplies, repliesAction, replyContext, sessionFolders } from './replies.mjs';
 import { onPerms, listPerms, onPermissionRequest, onPermTool, answerPerm, dropFor, dropRequest } from './perms.mjs';
 import { setPermBase } from './permrun.mjs';
 import { toMode } from './permmodes.mjs';
-import { onBoard, listBoard, taskModels, taskOfSession, pendingTask, taskSession, sessionRuns, refreshProjectNames, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
+import { onBoard, listBoard, taskModels, taskOfSession, pendingTask, taskSession, taskFolders, foldersOfSession, sessionRuns, refreshProjectNames, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
 import { suggestNext } from './suggest.mjs';
 import { shotFile, headSha, SELF_ROOT } from './ship.mjs';
 import { voiceStatus, voiceCommand } from './voice.mjs';
@@ -48,6 +48,7 @@ import { askRestart } from './restart.mjs';
 import { history, exportHistory } from './history.mjs';
 import { search, startSearch } from './search.mjs';
 import { conversation, conversationVersion } from './conversation.mjs';
+import { gitStatusOf } from './gitstatus.mjs';
 import { preview as previewHandoff, warm as warmHandoff, send as sendNext, pendingConversation } from './handoff.mjs';
 
 // Shared secret the hook sends, so no web page can post fake activity to /hook.
@@ -507,6 +508,12 @@ const server = http.createServer(async (req, res) => {
         if (!c) { const p = pendingConversation(sid) || pendingTask(sid); return p ? send(res, 200, p, req) : send(res, 404, { error: 'not found' }, req); }
         c.state = openSessions(c.session.pid).find(x => x.id === sid)?.state || (sessionRuns(sid) ? 'working' : null);
         return send(res, 200, c, req);
+      }
+      // where the folder of a session (?sid=) or a board task (?task=) stands in git (gitstatus.mjs)
+      if (parts[1] === 'git' && req.method === 'GET') {
+        const sid = u.searchParams.get('sid'), task = u.searchParams.get('task');
+        const dirs = task ? taskFolders(task) : sid ? foldersOfSession(sid) || sessionFolders(sid) : null;
+        return dirs ? send(res, 200, await gitStatusOf(dirs), req) : send(res, 404, { error: 'not found' }, req);
       }
       // the next prompt from a session's page (handoff.mjs): GET = what Auto would do (?warm=1 starts
       // the brief), POST { prompt, mode: auto | continue | fresh } = send it

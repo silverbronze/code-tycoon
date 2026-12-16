@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const { plan } = await import('../web/src/motionplan.ts');
+const { opening } = await import('../web/src/motion.ts');
 
 const V = { top: 0, bottom: 800, left: 0, right: 1000 };
 const box = (y, h = 50, up = null) => ({ up, x: 0, y, w: 500, h });
@@ -62,4 +63,18 @@ test('nothing is shown or hidden by hand', () => {
       if (/\.style\.display\s*=[^=]/.test(l) || /\.hidden\s*=[^=]/.test(l) && !/input\.hidden = true/.test(l)) bad.push(`${f}:${i + 1} ${l.trim().slice(0, 90)}`);
     });
   assert.deepEqual(bad, [], 'use showEl() (web/src/motion.ts)');
+});
+
+// regression: a session's page slid in with a placeholder, then all its messages slid in again, as
+// if it had loaded twice
+test('a page that opens stands still until its content is drawn', () => {
+  const attrs = new Set(), root = { setAttribute: a => attrs.add(a), removeAttribute: a => attrs.delete(a) };
+  const ready = opening(root);
+  assert.ok(attrs.has('data-still'));
+  ready(); assert.ok(!attrs.has('data-still'));
+  attrs.add('data-still'); ready(); // only once: a later redraw changes nothing
+  assert.ok(attrs.has('data-still'));
+  for (const f of ['chat', 'taskpage']) assert.match(fs.readFileSync(new URL('../web/src/' + f + '.ts', import.meta.url), 'utf8'), /= opening\(this\.root\)/, f);
+  // and what is not there yet is not drawn as if it were all there is
+  assert.match(fs.readFileSync(new URL('../web/src/conv.ts', import.meta.url), 'utf8'), /if \(this\.loading\) \{ morph\(this\.list, h\('div', \{ class: 'cv-wait'/);
 });

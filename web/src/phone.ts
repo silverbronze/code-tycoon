@@ -3,7 +3,7 @@
 // main.ts picks these instead of Overview/CityView when isPhone().
 // - PhoneHome: one page. The task box (at the top, scrolls away with the page), "Needs you" (every session and
 //   task that waits on the user, as cards), "Working" (what runs right now: tasks, then
-//   sessions), "Finished tasks" (folded until tapped). Plan limits show only when one nears the end.
+//   sessions), "Finished" (folded until tapped). Plan limits show only when one nears the end.
 // - PhoneProject: the same for one project (reached from a notification or voice).
 // Both are built for a slow line (often through the relay): they subscribe `quiet` (no map
 // events), refresh on live messages with a slow fallback timer that rests while the page is

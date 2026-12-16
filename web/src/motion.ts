@@ -186,12 +186,28 @@ function rescroll(from: Element, to: Element) {
   a.forEach((e, i) => { const t = tops.get(e); if (t && b[i]) b[i].scrollTop = t; });
 }
 
+// A page that opens before its content is here: until it is, what is drawn in it stands still, and
+// it comes in once, as one: with the page if that still slides in (turnPage), else with a short
+// fade. Without this the page slid in with a placeholder, and then every message slid in again: it
+// looked as if the page had loaded twice. Returns what to call once the content is drawn.
+export function opening(root: HTMLElement) {
+  root.setAttribute('data-still', '');
+  let on = true;
+  return (content?: HTMLElement) => {
+    if (!on) return;
+    on = false;
+    root.removeAttribute('data-still');
+    if (content?.isConnected && !turning && !still()) content.animate([{ opacity: 0 }, { opacity: 1 }], { duration: IN_MS, easing: EASE });
+  };
+}
+
 // ------------------------------------------------------------------ one element
 // Show or hide an element that stays on the page. `as` is its display while shown ('' = what the
 // stylesheet says; a rule with display: none needs a value).
 export function showEl(el: HTMLElement, on: boolean, as = '') {
   if ((el.style.display !== 'none' && !el.hidden) === on) { if (on) el.style.display = as; return; }
-  if (!on && el.isConnected && !still()) {
+  const quiet = still() || !!el.closest('[data-still]');
+  if (!on && el.isConnected && !quiet) {
     const r = el.getBoundingClientRect();
     if (r.width && r.height) {
       const sc = scrollerOf(el), root = sc === document.documentElement || sc === document.body || sc === el ? el.parentElement! : sc;
@@ -200,7 +216,7 @@ export function showEl(el: HTMLElement, on: boolean, as = '') {
   }
   el.hidden = false;
   el.style.display = on ? as : 'none';
-  if (on && el.isConnected && !still()) { if (placed(el)) uncover(el); else slideIn(el); }
+  if (on && el.isConnected && !quiet) { if (placed(el)) uncover(el); else slideIn(el); }
 }
 
 // New content in a box that stays (a popup whose data arrived): it unfolds to its new height.
@@ -249,13 +265,15 @@ export function installMotion() {
 // The old page slides away and the new one slides in, from the right going in, from the left going
 // back (styles.css ::view-transition-*). `swap` runs a moment later, so anything the router
 // compares must be set before the call.
+let turning = 0; // page turns under way
 export function turnPage(swap: () => void, back: boolean) {
   const go = (document as any).startViewTransition?.bind(document) as ((f: () => void) => { ready: Promise<void>; finished: Promise<void> }) | undefined;
   if (!go || still()) return swap();
   document.documentElement.dataset.turn = back ? 'back' : 'on';
-  const t = go(swap);
+  turning++;
+  const t = go(swap), over = () => { turning--; };
   t.ready.catch(() => {}); // skipped: the swap still runs
-  t.finished.catch(() => {});
+  t.finished.then(over, over);
 }
 // for scrollIntoView / scrollTo: the page travels there, so the eye can follow
 export const glide = (): ScrollBehavior => still() ? 'auto' : 'smooth';

@@ -22,6 +22,10 @@ export const canDelete = (t: Pick<BoardTask, 'state' | 'runs' | 'sid' | 'pending
 
 export const SHIP_BUSY = ['queued', 'checking', 'shipping', 'restarting', 'verifying'];
 export const shipBusy = (t: BoardTask) => !!t.ship && SHIP_BUSY.includes(t.ship.state);
+// Finished, on every screen: nothing of it runs any more and nothing of it waits for the user. The
+// desktop's sidebar and the phone's home count by this one rule, each task on its own.
+export const taskNeeds = (t: BoardTask) => !t.pending && (waits(t) || t.open > 0 || t.state === 'done' && t.ship?.state === 'unconfirmed');
+export const isFinished = (t: BoardTask) => !taskNeeds(t) && (t.state === 'failed' || t.state === 'stopped' || t.state === 'done' && !shipBusy(t));
 // nothing of it runs: it stands in line, or waits for the running tasks before a restart
 export const shipWaits = (t: BoardTask) => t.ship?.state === 'queued' || t.ship?.state === 'restarting' && !!t.ship.wait;
 // what "Ship now" does to a waiting ship (server: shipNow() in board.mjs); null: it does not wait, or was told already

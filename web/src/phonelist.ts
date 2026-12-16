@@ -1,5 +1,5 @@
 // What a phone shows (pure: tested in test/). A phone is for two things: giving a task, and
-// seeing what runs or waits on you. Finished work sits folded under "Finished tasks"; idle sessions, costs and stats stay on the desktop.
+// seeing what runs or waits on you. Finished work sits folded under "Finished"; idle sessions, costs and stats stay on the desktop.
 
 // Sessions on a phone: only those that wait on you or are working, each once.
 // - ended, idle and "your turn" (finished a turn) sessions never show: a finished turn that asks
@@ -18,7 +18,7 @@ export function phoneSessions<T extends S>(list: T[], shownElsewhere: Set<string
 // Does a finished turn's last message ask the user something? Its last paragraph has a question
 // or a request for a choice, or the message has a "Questions" heading. "X is done" does not, and
 // neither does "X is done. Want me to also do Y?": an offer to do more is a finished job, not a
-// decision (the phone lists those under Finished tasks).
+// decision (the phone lists those under Finished).
 const ASKING = /\b(let me know which|your call|up to you|which (one|option|of these)|please (confirm|choose|pick|decide|approve)|need(s)? (you|your))\b/i;
 const OFFER = /^(and |also |or |if so,? )?(should I|shall I|want me to|do you want me to|would you like me to|if you('d| would)? like|if you want|let me know if|i can also|happy to|ready to)\b/i;
 export function needsAnswer(md: string | null | undefined) {
@@ -74,7 +74,7 @@ export function replyBar(m: RM) {
   return { line: m.why, merge: null };
 }
 
-// The home page is one list: the task box, "Needs you", then "Working", then "Finished tasks". A
+// The home page is one list: the task box, "Needs you", then "Working", then "Finished". A
 // task that waits on the user is a card under Needs you (its question, its project picker, its
 // merge) and never a second time as a row under Working.
 // stuck: finished, but its branch did not merge.
@@ -83,3 +83,6 @@ export const waitsOnYou = (state: string, stuck = false) => stuck || WAITS.has(s
 // One entry of the task list (a task, or all the tasks of one fan-out) shows under Working while
 // any of its tasks still has something to do without the user.
 export const showsAsWorking = (tasks: { waits: boolean; finished: boolean }[]) => tasks.some(t => !t.waits && !t.finished);
+// The number beside "Finished". A change made in several projects is one card on a phone, but the
+// desktop's sidebar has a row for each of its tasks: they are counted one by one on both.
+export const finishedCount = (entries: unknown[][], replies: number) => entries.reduce((n, e) => n + e.length, replies);

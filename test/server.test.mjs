@@ -74,6 +74,10 @@ test('ship recipe API refuses non-JSON bodies', async () => {
   assert.equal(r.status, 415);
 });
 
+test('/api/git answers 404 for a session or task it does not know', async () => {
+  for (const q of ['sid=nope', 'task=nope', '']) assert.equal((await fetch(base + '/api/git?' + q)).status, 404, q);
+});
+
 test('/api/session/<sid>/conversation answers 404 for an unknown session', async () => {
   const r = await fetch(base + '/api/session/nope/conversation');
   assert.equal(r.status, 404);

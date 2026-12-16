@@ -13,7 +13,8 @@ import { h, morph, every, ago, autoGrow, keepPlace, heldBy } from './util';
 import { keepRead } from './convfold';
 import { isSend, sendTip, SEND_KEY } from './enter';
 import { keepDraft, stash, unstash } from './drafts';
-import { showEl } from './motion';
+import { opening, showEl } from './motion';
+import { GitChip } from './gitchip';
 import { ConvList } from './conv';
 import { Place } from './place';
 import { goBack } from './nav';
@@ -59,6 +60,10 @@ export class ChatView {
   private busy = false;
   private disposed = false;
   private composer: Composer;
+  // its folder's git status: at the foot on the desktop, under the header on a phone
+  git: GitChip;
+  private ready: (content?: HTMLElement) => void;
+  private replyCame: Promise<void> = Promise.resolve();
   // a prompt sent from here, until the session shows as working (the transcript lags a little)
   private sentAt = 0;
 
@@ -69,13 +74,15 @@ export class ChatView {
     this.fit = new ResizeObserver(() => { if (this.atEnd) this.toEnd(); else this.scrolled(); });
     this.fit.observe(this.scroller);
     this.place = this.kept();
+    this.git = new GitChip(() => api.git({ sid: this.sid }));
     this.composer = new Composer(this);
-    this.root = h('div', { class: 'chat', role: 'main' }, this.phone ? h('div', { class: 'ch-head' }, this.head, h('span', { class: 'vc-slot' })) : null, this.scroller, h('div', { class: 'ch-jump' }, h('div', {}, this.upBtn, this.downBtn)), this.replyEl, this.permEl, this.composer.el);
+    this.root = h('div', { class: 'chat', role: 'main' }, this.phone ? h('div', { class: 'ch-head' }, this.head, h('span', { class: 'vc-slot' }), h('div', { class: 'ch-git' }, this.git.el)) : null, this.scroller, h('div', { class: 'ch-jump' }, h('div', {}, this.upBtn, this.downBtn)), this.replyEl, this.permEl, this.composer.el);
+    this.ready = opening(this.root);
     parent.appendChild(this.root);
     this.waiting();
+    this.replyCame = this.loadReply();
     this.load(true);
     this.offViewport = fitKeyboard(this.root);
-    this.loadReply();
     const tick = every(3000, () => { this.load(false); if (this.perm || this.sentAt || this.state === 'working' || this.state === 'needs-you') this.loadPerms(); });
     const off = live.on(m => {
       if (m.type === 'perms') this.loadPerms();
@@ -98,13 +105,14 @@ export class ChatView {
     this.place.dispose();
     this.sid = sid; this.sentAt = takeFresh(sid); this.data = null; this.limit = this.first; this.conv.reset(); this.composer.reset(); this.atEnd = true;
     this.place = this.kept();
+    this.ready(); this.ready = opening(this.root);
     this.waiting();
-    this.load(true);
-    this.reply = null; this.replyMsg = ''; this.drawReply(); this.loadReply();
+    this.reply = null; this.replyMsg = ''; this.replyAt = 0; this.drawReply(); this.replyCame = this.loadReply();
+    this.busy = false; this.load(true); this.git.reset();
     this.perm = null; this.permEl.replaceChildren(); this.loadPerms();
   }
 
-  dispose() { this.disposed = true; this.place.dispose(); this.stop(); clearTimeout(this.slowTimer); this.fit.disconnect(); this.offViewport(); this.conv.dispose(); this.composer.dispose(); this.root.remove(); }
+  dispose() { this.disposed = true; this.place.dispose(); this.stop(); clearTimeout(this.slowTimer); this.fit.disconnect(); this.offViewport(); this.conv.dispose(); this.composer.dispose(); this.git.dispose(); this.root.remove(); }
 
   private toEnd() { this.scroller.scrollTop = this.scroller.scrollHeight; this.atEnd = true; this.scrolled(); }
   private scrolled() {
@@ -142,19 +150,24 @@ export class ChatView {
       if (this.disposed || sid !== this.sid) return;
       clearTimeout(this.slowTimer);
       if ('same' in r) { if (this.sentAt && Date.now() - this.sentAt > 90e3) { this.sentAt = 0; this.render(); } return; }
+      // what stands under the conversation comes with it, or its arrival pushes the last lines up
+      if (!this.data) { await Promise.race([this.replyCame, new Promise(res => setTimeout(res, 300))]); if (this.disposed || sid !== this.sid) return; }
       if (!first && heldBy(this.root, () => this.load(false))) return; // being scrolled: asked again once it rests
       const atEnd = !this.place.coming && (first || this.atEnd);
       // reading further up: what is on screen stays, though the server now sends a later stretch
+      const was = this.data?.state;
       this.data = atEnd || !this.data ? r : keepRead(this.data, r);
+      if (was && was !== r.state) this.git.load();
       if (r.state === 'working' || Date.now() - this.sentAt > 90e3) this.sentAt = 0;
       if (atEnd) this.render(); else keepPlace(this.list, () => this.render());
       this.composer.sync();
       if (r.state !== 'working' && r.state !== 'needs-you') this.loadReply();
       if (atEnd) this.toEnd(); else { this.place.back(); this.scrolled(); }
+      this.ready(this.list);
     } catch (e: any) {
       if (!this.data && this.sentAt && e.status === 404 && Date.now() - this.sentAt < 120e3) morph(this.list, h('div', { class: 'ch-working', 'data-key': 'working' }, thinking(sid, 'Starting the new session')));
-      else if (!this.data) { clearTimeout(this.slowTimer); morph(this.list, h('div', { class: 'ch-empty' }, e.status === 404 ? 'This session is not in Code Tycoon’s index.' : 'Could not load the conversation: ' + e.message, e.status === 404 ? null : h('br', {}), e.status === 404 ? null : this.retry())); }
-    } finally { this.busy = false; }
+      else if (!this.data) { clearTimeout(this.slowTimer); morph(this.list, h('div', { class: 'ch-empty' }, e.status === 404 ? 'This session is not in Code Tycoon’s index.' : 'Could not load the conversation: ' + e.message, e.status === 404 ? null : h('br', {}), e.status === 404 ? null : this.retry())); this.ready(this.list); }
+    } finally { if (sid === this.sid) this.busy = false; }
   }
 
   // what Claude asks in this session right now, above the prompt box as in VS Code; one at a time,
@@ -225,7 +238,7 @@ export class ChatView {
 
   private render() {
     const d = this.data!, s = d.session;
-    const facts = [s.project, s.branch, s.model?.replace(/^claude-/, ''), s.last ? 'last active ' + ago(s.last) : null].filter(Boolean).join(' · ');
+    const facts = [s.project, s.model?.replace(/^claude-/, ''), s.last ? 'last active ' + ago(s.last) : null].filter(Boolean).join(' · ');
     const state = d.state === 'needs-you' ? 'Needs you' : d.state === 'working' ? 'Working' : d.state === 'waiting' ? 'Your turn' : d.state === 'idle' ? 'Idle' : null;
     morph(this.head,
       this.back(),
@@ -303,7 +316,7 @@ class Composer {
     this.modes = h('div', { class: 'ch-modes', role: 'radiogroup', 'aria-label': 'How to send it' });
     this.hint = h('div', { class: 'ch-hint' });
     this.modeBtn = h('button', { class: 'ch-modebtn', 'aria-haspopup': 'true', 'aria-expanded': 'false', title: 'How to send it', onclick: () => { this.modesOpen = !this.modesOpen; this.draw(); } }) as HTMLButtonElement;
-    this.meta = h('div', { class: 'ch-cmeta' }, this.permBox, this.modeBtn, this.modes, this.hint, this.cityBox, sendTip());
+    this.meta = h('div', { class: 'ch-cmeta' }, this.permBox, this.modeBtn, this.modes, this.hint, view.phone ? null : view.git.el, this.cityBox, sendTip());
     this.ta.addEventListener('keydown', e => { if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); this.setPerm(nextPerm(this.perm || 'full')); } });
     this.setPerm(null);
     this.el = h('div', { class: 'ch-compose' }, h('div', { class: 'ch-ccol' }, this.aimEl,

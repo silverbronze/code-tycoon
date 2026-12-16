@@ -24,6 +24,9 @@ import './board.css';
 import { cityHash, taskHash } from './routes';
 import { arrived, notSent } from './opentask';
 import { ConvBox } from './conv';
+import { GitChip } from './gitchip';
+import { finishedCount } from './phonelist';
+import { isFinished } from './taskstate';
 import { glide, showEl, swap } from './motion';
 import { answered } from './busy';
 import { guess, pendingTask, startStage, withPending, idFor, sendTask, onSent, outbox, takeLost, tellSent, twinNote, type Unsent } from './sending';
@@ -80,7 +83,7 @@ export class BoardPanel {
   private addErr: HTMLElement;
   private todoEl: HTMLElement;
   private listEl: HTMLElement;
-  private finEl = h('div', { class: 'bd-fin' }); // phone: "Finished tasks", at the foot of the page
+  private finEl = h('div', { class: 'bd-fin' }); // phone: "Finished", at the foot of the page
   // phone: the open sessions listed beside the board; a task running in one is not listed again
   private openSids: string[] | null = null;
   private off: () => void;
@@ -140,6 +143,8 @@ export class BoardPanel {
   // all the board knows about the task (plan, branch, shipping, runs), opened above the box
   private showFacts = false;
   private barInfo = h('button', { class: 'chip', 'aria-expanded': 'false', title: 'Plan, branch, shipping, runs and cost', onclick: () => { this.showFacts = !this.showFacts; this.render(); } }, 'Details');
+  private git: GitChip | null = null; // where its folder stands in git
+  private gitAt = '';
   mic = h('span', {}); // where the page puts the mic: it has no header on the desktop (taskpage.ts)
   private barSug: (() => void) | null = null;
   // what Claude asks here is answered in that box too: what waits, which of it the box answers now,
@@ -163,8 +168,9 @@ export class BoardPanel {
   // task: only this one, always open (its own page, taskpage.ts).
   // side: the desktop's home, where the tasks, the sessions and what needs the user stand in the
   // sidebar (sidebar.ts) and open in tabs: here only the task box. onAdded: a prompt went out
+  // onReady: the task's page has its content (motion.ts opening())
   // analytics: the Analytics page's box (askbox.ts): the same board, only the tasks written there
-  constructor(private opts: { phone?: boolean; analytics?: boolean; task?: string; side?: boolean; onAdded?: (id: string) => void; onChange?: () => void } = {}) {
+  constructor(private opts: { phone?: boolean; analytics?: boolean; task?: string; side?: boolean; onAdded?: (id: string) => void; onReady?: (content?: HTMLElement) => void; onChange?: () => void } = {}) {
     this.touch = !!opts.phone || matchMedia('(pointer: coarse)').matches;
     // Ctrl+Enter sends (enter.ts)
     this.text = h('textarea', { class: 'bd-text', rows: 2, 'data-k': opts.task ? opts.task + ':note' : 'new', 'aria-label': opts.task ? 'Message to the task' : opts.analytics ? 'Ask about the analytics' : 'New task', placeholder: opts.analytics ? 'Ask about your usage, sessions, models, tokens or tools, or give a task about them' : opts.phone ? 'A task for any project, or a list of them' : 'Describe a task, or paste a list. Each runs in its project.',
@@ -213,7 +219,11 @@ export class BoardPanel {
       if (this.touch && (e.target as Element).closest?.('button') && this.typing()) (document.activeElement as HTMLElement).blur();
     }, true);
     this.text.value = unstash(this.draftKey);
-    if (opts.task) this.want = unstash('aim:' + opts.task) || null;
+    if (opts.task) {
+      this.want = unstash('aim:' + opts.task) || null;
+      this.git = new GitChip(() => api.git({ task: opts.task! }));
+      this.barInfo.before(this.git.el);
+    }
     this.offDraft = keepDraft(() => this.keepWords());
     this.load();
     if (opts.task) {
@@ -309,7 +319,8 @@ export class BoardPanel {
     showEl(this.listEl, !!t && !t.pending && this.showFacts); this.barInfo.setAttribute('aria-expanded', String(this.showFacts));
     showEl(this.barInfo, !!t && !t.pending);
     if (!t) { morph(this.lowEl); return; }
-    const conv = this.conv(t);
+    const conv = this.conv(t), at = [t.state, t.runs.length, t.wt?.merge?.state, t.ship?.state].join();
+    if (at !== this.gitAt) { if (this.gitAt) this.git!.load(); this.gitAt = at; } // a run ended, a branch merged
     // a task without a project (Analytics, All projects) has no indexed conversation: its work
     // and its answer show here
     morph(this.lowEl, t.state === 'done' && (!t.pid || conv.missing) ? this.answerBox(t) : null,
@@ -538,6 +549,8 @@ export class BoardPanel {
       this.restoreFocus(focus);
     });
     this.autoSug();
+    // a task's page: all of it is here, unless its conversation is still on its way
+    if (this.opts.task && this.data && !this.convs.get(this.opts.task)?.loading) this.opts.onReady?.();
     this.opts.onChange?.();
   }
   private typingIn(a: Element | null) { return !!a && this.el.contains(a) && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT'); }
@@ -1109,8 +1122,10 @@ export class BoardPanel {
     for (const t of d.tasks) if (t.group) firstOf.set(t.group.id, Math.min(firstOf.get(t.group.id) ?? Infinity, t.created));
     const sorted = [...d.tasks].sort((a, b) => ((b.group ? firstOf.get(b.group.id)! : b.created) - (a.group ? firstOf.get(a.group.id)! : a.created))
       || ((a.group?.i ?? 0) - (b.group?.i ?? 0)));
-    // a done task stays up top until its branch is merged and shipped
-    const finished = (t: BoardTask) => t.state === 'done' && !shipPending(t);
+    // a done task stays up top until its branch is merged and shipped; on the phone's home the
+    // sidebar's rule holds, so both say the same number
+    const home = !!this.opts.phone && !this.opts.analytics;
+    const finished = (t: BoardTask) => home ? isFinished(t) : t.state === 'done' && !shipPending(t);
     // the tasks of one fan-out are one entry, done when all of them are
     const entries: BoardTask[][] = [], fans = new Map<string, BoardTask[]>();
     for (const t of sorted) {
@@ -1120,16 +1135,17 @@ export class BoardPanel {
     }
     const show = (e: BoardTask[]) => e[0].group?.fan ? this.fanCard(e) : this.row(e[0]);
     const active = entries.filter(e => !e.every(finished)), done = entries.filter(e => e.every(finished));
-    // a phone: what runs or waits, then "Finished tasks", folded until tapped: the done tasks and
+    // a phone: what runs or waits, then "Finished", folded until tapped: the done tasks and
     // the finished turns of your own sessions that ask nothing (Needs you leaves those out)
     if (this.opts.phone) {
       const shown = this.sids(), reps = this.opts.analytics ? [] : this.repliesList.filter(r => !shown.has(r.sid)).sort((a, b) => b.at - a.at);
-      const n = done.length + reps.length;
+      // one change in several projects is one card here, but each of its tasks counts, as in the sidebar
+      const n = finishedCount(done, reps.length);
       // the home lists a task that waits on you under Needs you only
       const rows = this.opts.analytics ? active : active.filter(e => showsAsWorking(e.map(t => ({ waits: waits(t), finished: finished(t) }))));
       return { rows: [...going, ...rows.map(show)], fin: n ? h('div', { class: 'ph-fin' + (this.showDone ? ' open' : ''), 'data-key': 'finished' },
         h('button', { class: 'ph-fin-h', 'aria-expanded': String(this.showDone), onclick: () => { this.showDone = !this.showDone; this.render(); } },
-          h('span', { class: 'ph-fin-arrow', 'aria-hidden': 'true' }, this.showDone ? '▾' : '▸'), 'Finished tasks', h('span', { class: 'ph-fin-n' }, n)),
+          h('span', { class: 'ph-fin-arrow', 'aria-hidden': 'true' }, this.showDone ? '▾' : '▸'), 'Finished', h('span', { class: 'ph-fin-n' }, n)),
         ...(this.showDone ? [...reps.map(r => this.replyItem(r)), ...done.map(show)] : [])) : null };
     }
     return { fin: null, rows: [
@@ -1316,7 +1332,7 @@ export class BoardPanel {
       end: this.opts.task === t.id && !working(t) ? { dot: dotOf(t), text: [chipOf(t)[1], this.lineOf(t)].filter(Boolean).join(' · ') } : null };
     const c = this.convs.get(t.id);
     if (c) { c.set(b); return c; }
-    const made = new ConvBox(t.id, b, t.id === this.opts.task ? on => showEl(this.jumpBtn, !on) : undefined);
+    const made = new ConvBox(t.id, b, t.id === this.opts.task ? on => showEl(this.jumpBtn, !on) : undefined, () => { if (t.id === this.opts.task) this.opts.onReady?.(this.convEl); });
     this.convs.set(t.id, made);
     return made;
   }
@@ -1426,7 +1442,7 @@ export class BoardPanel {
   }
 
   private offView: () => void;
-  dispose() { this.offDraft(); this.disposed = true; this.offSent(); this.off(); this.offView(); this.stopTick(); for (const c of this.convs.values()) c.dispose(); this.convs.clear(); this.el.remove(); }
+  dispose() { this.git?.dispose(); this.offDraft(); this.disposed = true; this.offSent(); this.off(); this.offView(); this.stopTick(); for (const c of this.convs.values()) c.dispose(); this.convs.clear(); this.el.remove(); }
 }
 
 function mergeLine(t: BoardTask) {
