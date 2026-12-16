@@ -9,11 +9,11 @@ import { cost as spend, view } from './view';
 import { notify } from './notify';
 import { thinking } from './thinking';
 import { PermCard } from './permcard';
-import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
+import { permSwitch, permHint, permDefault, rememberPerm, type PermMode } from './permswitch';
 import { modelPick, taskModelPick } from './modelpick';
 import { effortLabel, usualModel, type ModelData } from './modelchoice';
 import { chatHash, sessionOf, foldReply, phoneReply, showsAsWorking } from './phonelist';
-import { barOf, isOf, ofTask, STATE, canMerge, chipOf, shipBusy, stuck, unmerged, waits } from './taskstate';
+import { barOf, nextOf, isOf, ofTask, STATE, canMerge, chipOf, shipBusy, stuck, unmerged, waits } from './taskstate';
 import { withoutSessions } from './sessiontasks';
 import { pickAuto, type SugCand } from './autosug';
 import { enterSends, sendHint, SEND_KEY } from './enter';
@@ -26,6 +26,7 @@ import { answered } from './busy';
 import { guess, pendingTask, startStage, withPending, idFor, sendTask, onSent, outbox, takeLost, tellSent, twinNote, type Unsent } from './sending';
 import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
 
+const FOLLOW_HINT = 'Ask for a change or the next step';
 const KIND: Record<BoardAsk['kind'], string> = { decision: 'Decide', secret: 'Secret', action: 'Do this', info: 'Tell it', approval: 'Approve', permission: 'Allow?' };
 const MARK: Record<BoardStep['state'], string> = { todo: '○', running: '●', done: '✓', 'needs-you': '!', failed: '✕', stopped: '■' };
 const short = (s: string, n: number) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
@@ -271,7 +272,7 @@ export class BoardPanel {
     if (!t) return;
     const b = barOf(t), key = t.id + ':note', busy = this.busy.has(key), set = this.busy.has(t.id);
     this.text.placeholder = b.hint + (b.kind === 'wait' ? '' : sendHint());
-    this.addBtn.textContent = b.send;
+    this.addBtn.textContent = b.sendText && promptOf(this.text) ? b.sendText : b.send;
     // a stopped task goes on without a word too; everything else needs one
     this.addBtn.disabled = busy || b.kind === 'wait' || !(b.kind === 'follow' && t.state !== 'done') && !promptOf(this.text) && !uploading(this.text);
     this.addErr.textContent = this.errors.get(key) || '';
@@ -551,11 +552,11 @@ export class BoardPanel {
       : m.why;
     const mergeTip = m.kind === 'worktree' ? `Commit everything in the worktree, then merge ${m.branch} into ${m.base} in the main folder`
       : m.kind === 'main' ? `Commit only the files this session wrote, on ${m.branch}:\n${m.files.join('\n')}` : '';
-    const note = h('textarea', { class: 'bd-ans', rows: 1, 'data-k': key, 'aria-label': 'Follow-up', placeholder: 'A follow-up for the same session',
+    const note = h('textarea', { class: 'bd-ans', rows: 1, 'data-k': key, 'aria-label': 'Follow-up', placeholder: FOLLOW_HINT,
       ...enterSends(() => send()),
       oninput: () => this.drafts.set(key, note.value) });
     note.value = this.drafts.get(key) || ''; autoGrow(note);
-    const sug = r.canFollow && !running && r.text ? this.suggestable(note, key, 'reply', r.sid, `${r.at}:${r.follow?.at || 0}`, 'A follow-up for the same session', !asks.length && !r.follow?.error) : null;
+    const sug = r.canFollow && !running && r.text ? this.suggestable(note, key, 'reply', r.sid, `${r.at}:${r.follow?.at || 0}`, FOLLOW_HINT, !asks.length && !r.follow?.error) : null;
     const send = async () => { const v = this.said(note, 'reply:' + r.sid); if (v == null) return; await this.replyAct(r, 'follow', { note: v }); this.sent(note, 'reply:' + r.sid); };
     const open = () => { location.hash = '#/p/' + encodeURIComponent(r.pid) + '/chat/' + encodeURIComponent(r.sid); };
     // phone: the title only (the project and what you asked); a tap unfolds the reply and its buttons
@@ -585,9 +586,9 @@ export class BoardPanel {
           r.merging || this.busy.has(key + ':merge') ? 'Merging…' : m.kind === 'main' ? 'Commit' : 'Merge') : null,
         h('button', { class: 'chip ghost', title: 'Read the whole session: prompts, replies and tool calls', onclick: open }, 'Open session'),
         phone && this.unfolded.has(key) ? h('button', { class: 'chip ghost bd-less', onclick: () => { this.unfolded.delete(key); this.render(); } }, 'Less') : null),
-      r.canFollow && !running ? h('div', { class: 'bd-answer' }, note,
-        permSwitch(r.perm, m => this.replyAct(r, 'perm', { mode: m }), { disabled: busy, scope: 'for follow-ups of this session' }),
-        h('button', { class: 'chip', disabled: busy, title: 'One more turn of the same session, run in the background in its folder (' + SEND_KEY + ')', onclick: send }, 'Send follow-up'), sug) : null,
+      r.canFollow && !running ? this.composer(note, { sug,
+        runs: [permSwitch(r.perm, m => this.replyAct(r, 'perm', { mode: m }), { disabled: busy, scope: 'for follow-ups of this session' })],
+        acts: [h('button', { class: 'chip bd-send', disabled: busy, title: 'One more turn of the same session, run in the background in its folder (' + SEND_KEY + ')', onclick: send }, 'Send follow-up')] }) : null,
       this.err(key));
   }
   // a live permission request: Claude waits on it right now (server/perms.mjs). Built once, then
@@ -652,7 +653,7 @@ export class BoardPanel {
     const s = this.sugs.get(key), cur = s && s.stamp === stamp ? s : null;
     const touch = !!this.opts.phone || matchMedia('(pointer: coarse)').matches;
     if (!touch) note.placeholder = cur?.state === 'ok' ? 'Tab: ' + cur.text
-      : cur?.state === 'loading' ? 'Suggesting a next step…' : base + ' (Tab: suggest one)';
+      : cur?.state === 'loading' ? 'Writing a suggestion…' : base + ' (Tab: suggest one)';
     // placeholders clear on focus (styles.css); a suggestion must stay readable while typing is possible
     if (!touch && cur && cur.state !== 'err') note.classList.add('has-sug');
     // desktop: fetched on focus, ready for Tab. Touch: only on a tap of the chip (a fetch on
@@ -663,10 +664,23 @@ export class BoardPanel {
       e.preventDefault();
       this.wantSug(key, kind, id, stamp, true);
     });
-    const label = cur?.state === 'ok' ? cur.text : cur?.state === 'loading' ? 'Suggesting a next step…' : cur?.state === 'err' ? 'No suggestion. Try again' : 'Suggest a next step';
+    const what = kind === 'ask' ? 'answer' : 'message';
+    const label = cur?.state === 'loading' ? 'Writing a suggestion…' : cur?.state === 'err' ? 'No suggestion. Try again' : `Suggest ${kind === 'ask' ? 'an' : 'a'} ${what} for me`;
     return h('button', { class: 'chip ghost bd-sug' + (cur?.state === 'ok' ? ' ready' : '') + (auto ? ' auto' : ''), 'data-key': key + ':sug', disabled: cur?.state === 'loading',
-      title: cur?.state === 'err' ? cur.text : 'Put this in the box, to edit or send', onclick: () => this.wantSug(key, kind, id, stamp, true) },
-      h('span', { class: 'bd-sug-i', 'aria-hidden': 'true' }, '↳'), label);
+      title: cur?.state === 'err' ? cur.text : 'Goes into the box, to edit or send. Nothing is sent yet.', onclick: () => this.wantSug(key, kind, id, stamp, true) },
+      cur?.state === 'ok' ? [h('span', { class: 'bd-sug-h' }, 'Suggested ' + what, h('b', {}, 'Put in the box')), h('span', {}, cur.text)] : label);
+  }
+  // Every box that messages a session (a follow-up, an answer, a note before it continues): the
+  // words across the full width, the suggestion under them while the box is empty, then what it
+  // runs with and the send button, always in the same corner. The button turns black once there is
+  // something to send (ready: it goes on without a word too). All of that is CSS on the box's own
+  // state (board.css), so typing needs no redraw.
+  private composer(note: HTMLTextAreaElement, o: { acts: (HTMLElement | null)[]; sug?: HTMLElement | null; runs?: (HTMLElement | null | undefined)[]; title?: string; why?: string; ready?: boolean }) {
+    return h('div', { class: 'bd-next' + (o.ready ? ' ready' : '') },
+      o.title ? h('div', { class: 'bd-next-h' }, h('b', {}, o.title), h('span', { class: 'bd-why' }, o.why)) : null,
+      note,
+      o.sug ? h('div', { class: 'bd-sugs' }, h('div', {}, o.sug)) : null,
+      h('div', { class: 'bd-next-row' }, o.runs ? h('div', { class: 'bd-runs-with' }, ...o.runs) : null, h('div', { class: 'bd-next-go' }, ...o.acts)));
   }
   // after a render: fetch the suggestions of the to-do cards that need no answer, a few at a
   // time (the next ones start as these come back and redraw)
@@ -699,6 +713,8 @@ export class BoardPanel {
     if (!ta || ta.value.trim()) return;
     ta.value = text; this.drafts.set(key, text);
     ta.dispatchEvent(new Event('input'));
+    // touch: no focus, the keyboard would cover the send button; that button comes into view instead
+    if (matchMedia('(pointer: coarse)').matches) { ta.closest('.bd-next')?.querySelector('.bd-send')?.scrollIntoView({ block: 'nearest', behavior: glide() }); return; }
     ta.focus({ preventScroll: true });
     ta.setSelectionRange(text.length, text.length);
   }
@@ -732,13 +748,13 @@ export class BoardPanel {
   private followBox(t: BoardTask) {
     const key = t.id + ':fu', busy = this.busy.has(t.id);
     const send = async () => { const v = this.said(note, t.id); if (v == null) return; this.drafts.delete(key); await this.act(t, 'again', { note: v }, t.id); if (this.errors.has(t.id)) { this.drafts.set(key, v); this.render(); } this.sent(note, t.id); };
-    const note = h('textarea', { class: 'bd-ans', rows: 1, 'data-k': key, 'aria-label': 'Follow-up', placeholder: 'A follow-up for the same session',
+    const note = h('textarea', { class: 'bd-ans', rows: 1, 'data-k': key, 'aria-label': 'Follow-up', placeholder: FOLLOW_HINT,
       ...enterSends(() => send()),
       oninput: () => this.drafts.set(key, note.value) });
     note.value = this.drafts.get(key) || ''; autoGrow(note);
-    const sug = this.suggestable(note, key, 'task', t.id, `${t.runs.length}:${t.runs.at(-1)?.ended || 0}:${t.state}`, 'A follow-up for the same session', true);
-    return h('div', { class: 'bd-answer' }, note,
-      h('button', { class: 'chip', disabled: busy, title: 'One more turn of the same session (' + SEND_KEY + ')', onclick: send }, 'Send follow-up'), sug);
+    const sug = this.suggestable(note, key, 'task', t.id, `${t.runs.length}:${t.runs.at(-1)?.ended || 0}:${t.state}`, FOLLOW_HINT, true);
+    return this.composer(note, { sug,
+      acts: [h('button', { class: 'chip bd-send', disabled: busy, title: 'One more turn of the same session (' + SEND_KEY + ')', onclick: send }, 'Send follow-up')] });
   }
 
   // a finished task whose branch did not merge: until it does, its work is only on that branch
@@ -872,9 +888,9 @@ export class BoardPanel {
       h('div', { class: 'bd-q' }, a.question),
       a.why ? h('div', { class: 'bd-why' }, a.why) : null,
       a.options.length ? h('div', { class: 'bd-opts' }, ...a.options.map(o => h('button', { class: 'chip', disabled: busy, onclick: () => send(o) }, o))) : null,
-      h('div', { class: 'bd-answer' }, box,
+      this.composer(box, { sug, acts: [
         manual ? h('button', { class: 'chip go', disabled: busy, title: 'You did it yourself', onclick: () => { if (uploading(box)) { this.said(box, key); return; } const v = promptOf(box); send(v ? 'Done. ' + v : 'Done').then(() => this.sent(box, key)); } }, 'Done') : null,
-        h('button', { class: 'chip' + (manual ? '' : ' go'), disabled: busy, onclick: sendBox }, many ? `Send to all ${all.length}` : 'Send'), sug),
+        h('button', { class: 'chip' + (manual ? '' : ' bd-send'), disabled: busy, onclick: sendBox }, many ? `Send to all ${all.length}` : 'Send')] }),
       apart ? h('div', { class: 'bd-opts' }, apart) : null,
       this.err(key));
   }
@@ -1184,8 +1200,8 @@ export class BoardPanel {
   // an open task: its conversation as VS Code shows it, what you can do with it, and everything
   // the board knows about it (project, branch, shipping, runs) folded under Details
   private detail(t: BoardTask, busy: boolean) {
-    const key = t.id + ':note';
-    const note = h('textarea', { class: 'bd-ans', rows: 1, 'data-k': key, 'aria-label': t.state === 'done' ? 'Follow-up' : 'Note before it continues', placeholder: t.state === 'done' ? 'A follow-up for the same session' : 'Anything to add before it continues',
+    const key = t.id + ':note', next = nextOf(t);
+    const note = h('textarea', { class: 'bd-ans', rows: 1, 'data-k': key, 'aria-label': t.state === 'done' ? 'Follow-up' : 'Note before it continues', placeholder: next.hint,
       ...enterSends(() => { if (canFollow && this.said(note, t.id) != null) again(); }),
       oninput: () => this.drafts.set(key, note.value) });
     note.value = this.drafts.get(key) || ''; autoGrow(note);
@@ -1193,22 +1209,23 @@ export class BoardPanel {
     const again = async () => { if (uploading(note)) { this.said(note, t.id); return; } await this.act(t, 'again', { note: promptOf(note) }, t.id); if (!this.errors.has(t.id)) this.drafts.delete(key); this.sent(note, t.id); };
     const answered = t.asks.filter(a => a.answer != null && a.answer !== '(closed)');
     const canFollow = t.runs.length && !t.open && (t.state === 'done' || t.state === 'failed' || t.state === 'stopped');
-    const sug = canFollow && t.sid ? this.suggestable(note, key, 'task', t.id, `${t.runs.length}:${t.runs.at(-1)?.ended || 0}:${t.state}`,
-      t.state === 'done' ? 'A follow-up for the same session' : 'Anything to add before it continues') : null;
+    const sug = canFollow && t.sid ? this.suggestable(note, key, 'task', t.id, `${t.runs.length}:${t.runs.at(-1)?.ended || 0}:${t.state}`, next.hint) : null;
     if (this.opts.task === t.id) return this.about(t, busy, answered);
     const conv = this.conv(t);
+    const runs = () => [permSwitch(t.mode, m => this.act(t, 'mode', { mode: m }), { disabled: busy, scope: t.state === 'running' ? (t.live ? 'for this task, from now on' : 'for this task, from its next run') : 'for this task and its follow-ups' }),
+      this.taskModel(t, busy), h('span', { class: 'bd-why bd-mode' }, permHint(t.mode) + '.')];
     return h('div', { class: 'bd-detail' },
       h('div', { class: 'bd-conv', 'data-conv': t.id }),
       // a task without a project (Analytics, All projects) has no indexed conversation: its answer shows here
       t.state === 'done' && (!t.pid || conv.missing) ? this.answerBox(t) : null,
       t.state === 'running' && t.live ? this.work(t, busy, conv.missing) : null,
       t.steps.length ? h('div', { class: 'bd-steps' }, h('span', { class: 'bd-why' }, 'The plan:'), ...this.stepRows(t)) : null,
-      t.pending ? null : h('div', { class: 'bd-opts' },
-        permSwitch(t.mode, m => this.act(t, 'mode', { mode: m }), { disabled: busy, scope: t.state === 'running' ? (t.live ? 'for this task, from now on' : 'for this task, from its next run') : 'for this task and its follow-ups' }),
-        this.taskModel(t, busy),
-        canFollow ? [note, h('button', { class: 'chip', disabled: busy, onclick: again }, t.state === 'done' ? 'Send follow-up' : 'Continue'), sug] : null,
-        t.state !== 'done' && t.state !== 'running' ? h('button', { class: 'chip', disabled: busy, title: 'Mark as done and drop its open questions', onclick: () => this.act(t, 'close') }, 'Mark done') : null,
-        t.state !== 'running' ? h('button', { class: 'chip ghost', disabled: busy, onclick: () => this.act(t, 'delete') }, 'Delete') : null),
+      t.pending ? null : canFollow ? this.composer(note, { sug, title: next.title, why: next.why, runs: runs(), ready: t.state !== 'done',
+        acts: [h('button', { class: 'chip bd-send', disabled: busy, onclick: again }, h('span', { class: 'bd-if0' }, next.send), h('span', { class: 'bd-if1' }, next.sendText))] })
+        : h('div', { class: 'bd-opts bd-runs-with' }, ...runs()),
+      t.pending || t.state === 'running' ? null : h('div', { class: 'bd-opts' },
+        t.state !== 'done' ? h('button', { class: 'chip', disabled: busy, title: 'Mark as done and drop its open questions', onclick: () => this.act(t, 'close') }, 'Mark done') : null,
+        h('button', { class: 'chip ghost', disabled: busy, onclick: () => this.act(t, 'delete') }, 'Delete')),
       this.fold(t.id, 'Details', ...this.facts(t, busy, answered)));
   }
   private stepRows(t: BoardTask) {
@@ -1273,7 +1290,7 @@ export class BoardPanel {
       await this.act(t, 'say', { text }, key);
       if (!this.errors.has(key)) { this.drafts.delete(key); clearFiles(box); this.render(); }
     };
-    const tell = this.opts.task ? null : h('div', { class: 'bd-tell' }, box, h('button', { class: 'chip', disabled: busy, onclick: send }, 'Send'));
+    const tell = this.opts.task ? null : this.composer(box, { acts: [h('button', { class: 'chip bd-send', disabled: busy, onclick: send }, 'Send')] });
     return h('div', { class: log ? 'bd-work' : 'bd-work bare', 'data-key': 'work:' + t.id },
       log && h('div', { class: 'bd-work-head' }, h('span', { class: 'bd-pulse' }), 'Working', live.log.length ? h('span', { class: 'bd-why' }, ` · last step ${ago(live.at)}`) : null),
       log && (live.log.length ? h('div', { class: 'bd-wk-list' }, ...live.log.map(workRow)) : h('div', { class: 'bd-why' }, 'Starting the session…')),

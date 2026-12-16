@@ -43,3 +43,10 @@
 .tp-row { margin-top: 4px; }
 .tp-opts { flex: 1; min-width: 0; }
 .tp-row .chip { height: 34px; padding: 0 14px; }
+/* phone: the pickers on their own lines, then Attach and the send button across the width */
+@media (max-width: 600px) {
+  .tp-opts { flex: 1 1 100%; }
+  .tp-opts .perm-sw { height: 44px; border-radius: 22px; }
+  .tp-row .chip { height: 44px; }
+  .tp-row > .chip.go { flex: 1; justify-content: center; font-size: 15px; }
+}

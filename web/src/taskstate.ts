@@ -36,13 +36,22 @@ export const chipOf = (t: BoardTask): [string, string] => stuck(t) ? ['needs-you
 export const newestFirst = (tasks: BoardTask[]) => [...tasks].sort((a, b) => b.created - a.created || (a.group?.i ?? 0) - (b.group?.i ?? 0));
 // The message box at the foot of a task's page: what a send does now. say: into the running session;
 // follow: its next turn; wait: nothing can be sent yet (what is typed stays in the box).
-export type Bar = { kind: 'say' | 'follow' | 'wait'; send: string; hint: string };
+// sendText: the button once something is typed
+export type Bar = { kind: 'say' | 'follow' | 'wait'; send: string; sendText?: string; hint: string };
+// A task that is not running, in words: what its box is for, and what its button does
+export function nextOf(t: Pick<BoardTask, 'state'>) {
+  return t.state === 'done'
+    ? { title: 'Ask for more', why: 'Claude goes on in the same session and remembers what it did.', hint: 'Ask for a change or the next step', send: 'Send follow-up', sendText: 'Send follow-up' }
+    : { title: 'Continue this task', why: (t.state === 'stopped' ? 'It was stopped before it finished.' : t.state === 'failed' ? 'Its last run ended before it finished.' : 'It is not finished yet.') + ' Claude picks up where it left off.',
+      hint: 'Add a note first, or just press Continue', send: 'Continue', sendText: 'Send and continue' };
+}
 export function barOf(t: BoardTask): Bar {
   if (t.state === 'running') return t.live ? { kind: 'say', send: 'Send', hint: 'Message it while it works: a correction, a detail it missed' }
     : { kind: 'wait', send: 'Send', hint: 'Your next message: it can be sent when this run is done' };
   if (t.open) return { kind: 'wait', send: 'Send', hint: 'First answer what it needs, right above' };
   if (!t.runs.length || t.pending || !['done', 'failed', 'stopped', 'needs-you'].includes(t.state)) return { kind: 'wait', send: 'Send', hint: 'Your next message: it can be sent once the task has started' };
-  return t.state === 'done' ? { kind: 'follow', send: 'Send follow-up', hint: 'A follow-up for the same session' } : { kind: 'follow', send: 'Continue', hint: 'Anything to add before it continues' };
+  const { send, sendText, hint } = nextOf(t);
+  return { kind: 'follow', send, sendText, hint };
 }
 // What a task's own page is about: the task, and the same change in its other projects (a fan-out).
 // group.id is the id of the task the others were made from, so the page of that one keeps its address.

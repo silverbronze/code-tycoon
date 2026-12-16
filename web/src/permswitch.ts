@@ -16,6 +16,8 @@ const MODES: [PermMode, string, string][] = [
 ];
 const at = (m: PermMode) => Math.max(0, MODES.findIndex(x => x[0] === m));
 export const nextPerm = (m: PermMode) => MODES[(at(m) + 1) % MODES.length][0];
+// what a mode does, in words
+export const permHint = (m: PermMode) => MODES[at(m)][2];
 export function permDefault(): PermMode {
   try { const m = localStorage.getItem(KEY); return MODES.find(x => x[0] === m)?.[0] || 'full'; } catch { return 'full'; }
 }

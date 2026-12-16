@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const { Follow } = await import('../web/src/follow.ts');
-const { barOf } = await import('../web/src/taskstate.ts');
+const { barOf, nextOf } = await import('../web/src/taskstate.ts');
 
 test('it follows from the start, and growth alone never stops it', () => {
   const f = new Follow();
@@ -54,4 +54,33 @@ test('what the message box sends, in every state', () => {
 test('the task page itself does not scroll, so the box stays at its foot', () => {
   const css = readFileSync(new URL('../web/src/taskpage.css', import.meta.url), 'utf8');
   assert.match(css, /\.phone\.taskpage \{[^}]*flex-direction: column; overflow: hidden/);
+});
+
+// regression: "Anything to add before it continues" next to a grey Continue said neither why the task
+// had stopped nor what the button does
+test('a task that is not running says what its box is for and what its button does', () => {
+  assert.match(nextOf(t('stopped')).why, /stopped before it finished.*picks up/);
+  assert.match(nextOf(t('failed')).why, /ended before it finished.*picks up/);
+  assert.deepEqual([nextOf(t('stopped')).send, nextOf(t('stopped')).sendText], ['Continue', 'Send and continue']);
+  for (const s of ['done', 'stopped', 'failed']) { // a task's page and an open row say the same
+    const { send, sendText, hint } = nextOf(t(s)), b = barOf(t(s));
+    assert.deepEqual([b.send, b.sendText, b.hint], [send, sendText, hint]);
+  }
+});
+
+// regression: the send button floated beside or under the box depending on its width and text, and
+// stayed grey after a suggestion was put in
+test('every box that messages a session has its send button in the same place, black when it can send', () => {
+  const ts = readFileSync(new URL('../web/src/board.ts', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../web/src/board.css', import.meta.url), 'utf8');
+  assert.equal((ts.match(/this\.composer\(/g) || []).length, 5); // reply, finished task, question, open row, running task
+  assert.doesNotMatch(ts, /bd-answer|bd-tell/);
+  assert.match(css, /\.bd-next \{ display: grid;/);
+  assert.match(css, /\.bd-next:is\(\.ready, :has\([^{]*\.bd-send \{[^}]*background: var\(--text\)/);
+});
+
+// regression: on a phone Attach lay over the permissions picker and the model's name was cut off
+test('on a phone the pickers of a task page have their own line', () => {
+  const css = readFileSync(new URL('../web/src/taskpage.css', import.meta.url), 'utf8');
+  assert.match(css, /max-width: 600px\) \{\s*\.tp-opts \{ flex: 1 1 100%; \}/);
 });
