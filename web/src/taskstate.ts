@@ -17,13 +17,26 @@ export const waits = (t: BoardTask) => waitsOnYou(t.state, stuck(t));
 
 export const SHIP_BUSY = ['queued', 'checking', 'shipping', 'restarting', 'verifying'];
 export const shipBusy = (t: BoardTask) => !!t.ship && SHIP_BUSY.includes(t.ship.state);
+// nothing of it runs: it stands in line, or waits for the running tasks before a restart
+export const shipWaits = (t: BoardTask) => t.ship?.state === 'queued' || t.ship?.state === 'restarting' && !!t.ship.wait;
+// what "Ship now" does to a waiting ship (server: shipNow() in board.mjs); null: it does not wait, or was told already
+export function shipNowTip(t: BoardTask): string | null {
+  if (!shipWaits(t) || t.ship!.now) return null;
+  return t.ship!.state === 'queued' ? 'Ship it next, without waiting for running tasks'
+    : 'Restart Code Tycoon now: running tasks are paused and go on by themselves after it';
+}
+// what a ship in line waits for, in words
+export function queuedLine(t: BoardTask) {
+  const a = t.ship?.ahead, what = a ? `“${titleOf(a, 70)}”` : 'another task';
+  return t.ship?.now ? `Ships next, when ${what} is done` : `Waits to ship: ${what} ships in this project first`;
+}
 // the state chip: a done task reads as shipping, live or not shipped
 export function stateOf(t: BoardTask): [string, string] {
   const s = t.ship?.state;
   if (t.pending && (t.pid || t.analytics)) return ['routing', 'Starting'];
   if (t.state !== 'done' || !s) return [t.state, STATE[t.state]];
   if (s === 'live') return ['done', 'Live'];
-  if (s === 'queued') return ['queued', 'Waits to ship']; // not working yet: its label stays still
+  if (shipWaits(t)) return ['queued', 'Waits to ship']; // not working yet: its label stays still
   if (SHIP_BUSY.includes(s)) return ['running', 'Shipping'];
   if (s === 'unconfirmed') return ['unconfirmed', 'Not shipped'];
   if (s === 'failed' || s === 'stopped') return ['failed', 'Not shipped'];

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-const { titleOf, chipOf, ofTask, isOf, termOf, dotOf } = await import('../web/src/taskstate.ts');
+const { titleOf, chipOf, ofTask, isOf, termOf, dotOf, shipNowTip, queuedLine } = await import('../web/src/taskstate.ts');
 const { pendingTask, withPending, onSent, tellSent, outbox, takeLost } = await import('../web/src/sending.ts');
 const { sideList, homeless } = await import('../web/src/sidelist.ts');
 const { taskHash, taskRoute, projectRoute } = await import('../web/src/routes.ts');
@@ -71,6 +71,17 @@ test('a row says what the task\'s own row says: shipping, live, not merged', () 
   assert.deepEqual(chipOf(t('a', 1, { ship: { state: 'checking' } })), ['running', 'Shipping']);
   assert.deepEqual(chipOf(t('a', 1, { wt: { merge: { state: 'conflict' } } })), ['needs-you', 'Not merged']);
   assert.deepEqual(chipOf(t('a', Date.now(), { wt: { merge: { state: 'waiting' } } })), ['done', 'Done']);
+});
+
+// regression: a task that waits to ship had no way to be shipped, only Stop
+test('a ship that waits reads so, says what for, and can be shipped now', () => {
+  const inLine = t('a', 1, { ship: { state: 'queued', ahead: { id: 'b', text: 'Fix\nthe login', state: 'checking' } } });
+  const wait = t('a', 1, { ship: { state: 'restarting', wait: 2 } });
+  for (const x of [inLine, wait]) { assert.deepEqual(chipOf(x), ['queued', 'Waits to ship']); assert.ok(shipNowTip(x)); }
+  assert.match(queuedLine(inLine), /“Fix the login” ships in this project first/);
+  assert.match(queuedLine({ ...inLine, ship: { ...inLine.ship, now: 1 } }), /^Ships next/);
+  // told already, or at work: nothing to press
+  for (const ship of [{ ...inLine.ship, now: 1 }, { state: 'restarting', wait: 0 }, { state: 'checking' }, { state: 'live' }]) assert.equal(shipNowTip(t('a', 1, { ship })), null);
 });
 
 test('the title is the text in one line, cut to length', () => {
