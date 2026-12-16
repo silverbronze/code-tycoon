@@ -222,3 +222,23 @@ test('ignored folders are linked in, and dropping the worktree never deletes thr
   assert.equal(read(r, 'node_modules/pkg/index.js'), 'module.exports = 1\n');
   assert.equal(read(r, '.env'), 'KEY=1\n');
 });
+
+// regression: with nothing else in .claude, git lists the folder as a whole, so the worktree got a
+// link to the folder it sits in (on Linux an untracked ".claude" in its git status)
+test('a worktree never links the .claude folder that holds the worktrees', () => {
+  const bare = makeWorktree('t12', repo({ 'a.js': 'a\n' }));
+  assert.deepEqual(bare.links, []);
+  assert.ok(!fs.existsSync(path.join(bare.dir, '.claude')));
+  assert.equal(git(bare.dir, 'status', '--porcelain'), '');
+
+  const r = repo({ '.gitignore': '.claude/\n', 'a.js': 'a\n' });
+  write(r, { '.claude/settings.local.json': '{}\n', '.claude/skills/x/SKILL.md': 'x\n' });
+  const w = makeWorktree('t13', r);
+  assert.deepEqual(w.links, ['.claude/skills']);
+  assert.equal(read(w.dir, '.claude/settings.local.json'), '{}\n');
+  assert.equal(read(w.dir, '.claude/skills/x/SKILL.md'), 'x\n');
+  assert.ok(!fs.existsSync(path.join(w.dir, '.claude/worktrees')));
+  assert.equal(git(w.dir, 'status', '--porcelain'), '');
+  dropWorktree(w);
+  assert.equal(read(r, '.claude/skills/x/SKILL.md'), 'x\n');
+});

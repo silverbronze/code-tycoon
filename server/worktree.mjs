@@ -50,7 +50,9 @@ function bringIgnored(top, dir) {
   const r = tryGit(top, ['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z']);
   if (!r.ok) return [];
   const links = [];
-  for (const e of r.out.split('\0').filter(Boolean).slice(0, 5000)) {
+  // a .claude with nothing tracked in it is listed as a whole, worktrees included: take what is in it
+  const inside = e => { try { return fs.readdirSync(path.join(top, e)).map(n => e + n); } catch { return []; } };
+  for (const e of r.out.split('\0').filter(Boolean).slice(0, 5000).flatMap(e => e === '.claude/' ? inside(e) : [e])) {
     const rel = e.replace(/\/$/, '');
     if (!rel || /^\.claude\/worktrees(\/|$)/.test(rel) || /(^|\/)\.git(\/|$)/.test(rel)) continue;
     const src = path.join(top, rel), dst = path.join(dir, rel);
