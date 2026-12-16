@@ -13,7 +13,7 @@ import { permSwitch, permHint, permDefault, rememberPerm, type PermMode } from '
 import { modelPick, taskModelPick } from './modelpick';
 import { effortLabel, usualModel, type ModelData } from './modelchoice';
 import { chatHash, sessionOf, foldReply, phoneReply, showsAsWorking } from './phonelist';
-import { barOf, nextOf, isOf, ofTask, STATE, canMerge, chipOf, shipBusy, stuck, unmerged, waits } from './taskstate';
+import { barOf, nextOf, termOf, isOf, ofTask, STATE, canMerge, chipOf, shipBusy, stuck, unmerged, waits } from './taskstate';
 import { withoutSessions } from './sessiontasks';
 import { pickAuto, type SugCand } from './autosug';
 import { enterSends, sendHint, SEND_KEY } from './enter';
@@ -131,6 +131,9 @@ export class BoardPanel {
   private barEl = h('div', { class: 'tp-bar', hidden: true });
   private barTop = h('div', { class: 'tp-sug' });
   private barOpts = h('div', { class: 'tp-opts' });
+  private barStop = h('div', { class: 'tp-stop' });
+  mic = h('span', {}); // where the page puts the mic while its header is away (taskpage.ts)
+  get term() { return !!termOf(this.task); }
   private barSug: (() => void) | null = null;
 
   // task: only this one, always open (its own page, taskpage.ts).
@@ -162,7 +165,7 @@ export class BoardPanel {
     if (opts.task) {
       this.convEl.dataset.conv = opts.task;
       this.convEl.append(this.jumpBtn);
-      this.barEl.append(this.barTop, h('div', { class: 'tp-box' }, this.text, h('div', { class: 'tp-row' }, this.barOpts, attachButton(() => this.text), this.addBtn)), this.addErr);
+      this.barEl.append(this.barTop, h('div', { class: 'tp-box' }, this.text, h('div', { class: 'tp-row' }, this.barOpts, this.mic, this.barStop, attachButton(() => this.text), this.addBtn)), this.addErr);
       this.text.rows = 1;
       // Tab in the empty box takes the suggested follow-up
       this.text.addEventListener('keydown', e => {
@@ -269,6 +272,8 @@ export class BoardPanel {
   private drawTask() {
     const t = this.task;
     showEl(this.convEl, !!t); showEl(this.barEl, !!t);
+    // at work: a terminal, so nothing above it. What the facts are for (Stop) is at the foot
+    showEl(this.listEl, !!t && !this.term); this.el.classList.toggle('working', this.term);
     if (!t) { morph(this.lowEl); return; }
     const conv = this.conv(t);
     // a task without a project (Analytics, All projects) has no indexed conversation: its work
@@ -285,7 +290,8 @@ export class BoardPanel {
     this.addBtn.textContent = b.sendText && promptOf(this.text) ? b.sendText : b.send;
     // a stopped task goes on without a word too; everything else needs one
     this.addBtn.disabled = busy || b.kind === 'wait' || !(b.kind === 'follow' && t.state !== 'done') && !promptOf(this.text) && !uploading(this.text);
-    this.addErr.textContent = this.errors.get(key) || '';
+    this.addErr.textContent = this.errors.get(key) || (this.term && this.errors.get(t.id)) || '';
+    morph(this.barStop, t.state === 'running' ? h('button', { class: 'chip', disabled: set, title: 'Stop the session', onclick: () => this.act(t, 'stop') }, 'Stop') : null);
     const stamp = `${t.runs.length}:${t.runs.at(-1)?.ended || 0}:${t.state}`, sug = b.kind === 'follow' && !!t.sid;
     this.barSug = sug ? () => this.wantSug(key, 'task', t.id, stamp, true) : null;
     // the chip only: its box is ours, and takes its one Tab listener in the constructor
@@ -1199,7 +1205,7 @@ export class BoardPanel {
     for (const [id, c] of this.convs) if (!seen.has(id)) { c.dispose(); this.convs.delete(id); }
   }
   private conv(t: BoardTask) {
-    const b = { sid: sessionOf(t, this.taskSid.get(t.id)), pid: t.pid, text: t.text, live: working(t), stage: startStage(t) };
+    const b = { sid: sessionOf(t, this.taskSid.get(t.id)), pid: t.pid, text: t.text, live: working(t), stage: startStage(t), term: this.opts.task === t.id ? termOf(t) : null };
     const c = this.convs.get(t.id);
     if (c) { c.set(b); return c; }
     const made = new ConvBox(t.id, b, t.id === this.opts.task ? on => showEl(this.jumpBtn, !on) : undefined);
