@@ -99,7 +99,7 @@ function save(t, pub = true) {
 const liteView = t => ({ id: t.id, pid: t.pid, project: t.project, state: t.state, text: t.text.slice(0, 300), tldr: t.tldr || null,
   summary: t.summary ? t.summary.slice(0, 300) : null, error: t.error ? String(t.error).slice(0, 300) : null,
   created: t.created, updated: t.updated, open: openAsks(t).length, asks: [], runs: [], steps: [], wt: t.wt?.merge ? { merge: { state: t.wt.merge.state } } : null, ship: t.ship ? { state: t.ship.state } : null,
-  group: t.group ? { id: t.group.id, i: t.group.i, n: t.group.n, fan: t.group.fan } : null, ran: t.runs.length > 0 });
+  group: t.group ? { id: t.group.id, i: t.group.i, n: t.group.n, fan: t.group.fan } : null, ran: t.runs.length > 0, ended: t.runs.at(-1)?.ended || null });
 // the sessions the board ran: their finished turns are on the board already, not in replies.mjs
 export function boardSids() {
   const s = new Set();

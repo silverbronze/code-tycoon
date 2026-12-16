@@ -1,0 +1,45 @@
+// The desktop's tabs (web/src/tablist.ts, tabs.ts) and the words kept in them (drafts.ts).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const store = new Map();
+globalThis.sessionStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
+globalThis.addEventListener ||= () => {};
+const { tabKey, openTab, closeTab, swapTab, readTabs } = await import('../web/src/tablist.ts');
+const { stash, unstash, keepDraft } = await import('../web/src/drafts.ts');
+const tab = id => ({ hash: '#/task/' + id, title: id });
+const abc = [tab('a'), tab('b'), tab('c')];
+
+test('a task, a session and a project each have a tab; the home, a city and Analytics do not', () => {
+  assert.deepEqual(['#/task/a', '#/p/x/chat/s1', '#/p/x', '#/p/x/city', '#/p/x/s/s1', '#/', '', '#/analytics'].map(tabKey), ['task:a', 'chat:s1', 'project:x', null, null, null, null, null]);
+});
+test('a page opens as the last tab, once', () => {
+  assert.deepEqual(openTab(abc, '#/task/d').map(t => t.hash).at(-1), '#/task/d');
+  assert.equal(openTab(abc, '#/task/b'), abc);
+  assert.equal(openTab(abc, '#/'), abc);
+});
+test('closing the tab on screen goes to its neighbour, closing another one goes nowhere', () => {
+  assert.equal(closeTab(abc, '#/task/b', '#/task/b').go, '#/task/c');
+  assert.equal(closeTab(abc, '#/task/c', '#/task/c').go, '#/task/b');
+  assert.equal(closeTab([tab('a')], '#/task/a', '#/task/a').go, '#/');
+  const r = closeTab(abc, '#/task/a', '#/task/b');
+  assert.deepEqual([r.go, r.tabs.length], [null, 2]);
+});
+test('the task the server made instead takes over the tab, or the one it has already', () => {
+  assert.deepEqual(swapTab(abc, '#/task/b', '#/task/z').map(t => t.hash), ['#/task/a', '#/task/z', '#/task/c']);
+  assert.deepEqual(swapTab(abc, '#/task/b', '#/task/a').map(t => t.hash), ['#/task/a', '#/task/c']);
+});
+test('kept tabs that make no sense are dropped', () => {
+  assert.deepEqual(readTabs(JSON.stringify([tab('a'), { hash: '#/' }, null, 4])), [tab('a')]);
+  for (const x of [null, '{', '{}']) assert.deepEqual(readTabs(x), []);
+});
+test('words typed in a tab come back once, also when the page is dropped', () => {
+  stash('k', 'half a thou'); assert.equal(unstash('k'), 'half a thou'); assert.equal(unstash('k'), '');
+  let v = 'x'; const end = keepDraft(() => stash('k', v)); v = 'xy'; end(); end();
+  assert.equal(unstash('k'), 'xy');
+  stash('k', 'a'); stash('k', ' '); assert.equal(unstash('k'), '');
+});
+// regression: a click in the sidebar opened a browser tab instead of one on the right
+test('the sidebar opens in the page', () => {
+  assert.doesNotMatch(readFileSync(new URL('../web/src/sidebar.ts', import.meta.url), 'utf8'), /_blank/);
+});

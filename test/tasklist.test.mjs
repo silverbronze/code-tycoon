@@ -2,27 +2,60 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-const { newestFirst, titleOf, chipOf, ofTask, isOf } = await import('../web/src/taskstate.ts');
+const { titleOf, chipOf, ofTask, isOf } = await import('../web/src/taskstate.ts');
 const { pendingTask, withPending, onSent, tellSent, outbox, takeLost } = await import('../web/src/sending.ts');
+const { sideList, homeless } = await import('../web/src/sidelist.ts');
 const { taskHash, taskRoute, projectRoute } = await import('../web/src/routes.ts');
 
-const t = (id, created, o = {}) => ({ id, text: 'do ' + id, created, updated: created, pid: 'c:/x', state: 'done', runs: [], ...o });
+const t = (id, created, o = {}) => ({ id, text: 'do ' + id, created, updated: created, pid: 'c:/x', state: 'done', runs: [], open: 0, ...o });
+const s = (id, state, since, o = {}) => ({ id, pid: 'c:/x', project: 'x', title: 'session ' + id, state, since, tracked: true, ...o });
+const r = (sid, at, text = 'Done.', follow = null) => ({ sid, pid: 'c:/x', project: 'x', title: 'session ' + sid, prompt: 'p', at, text, follow });
+const p = (sid, owner, o = {}) => ({ id: 'p' + sid, sid, pid: 'c:/x', owner, at: 5, until: Date.now() + 60e3, ...o });
+const ids = l => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, v.map(x => x.key)]));
+const newestFirst = list => sideList(list, [], [], []).working.map(x => ({ id: x.key.slice(2) }));
 
-test('running and finished tasks are one list, the newest given on top', () => {
-  const list = [t('old', 1, { updated: 99 }), t('run', 3, { state: 'running' }), t('mid', 2)];
+test('what needs the user stands apart from what works and what has finished, tasks and sessions alike', () => {
+  const tasks = [t('ask', 1, { state: 'needs-you', open: 1 }), t('pick', 2, { state: 'unrouted' }), t('run', 3, { state: 'running' }), t('ok', 4), t('bad', 5, { state: 'failed' }), t('live', 6, { ship: { state: 'unconfirmed' } }), t('ship', 7, { ship: { state: 'checking' } }), t('both', 8, { state: 'running', open: 1 })];
+  const sessions = [s('w', 'working', 10), s('n', 'needs-you', 11), s('idle', 'idle', 12), s('of-task', 'working', 13, { task: 'run' })];
+  const l = sideList(tasks, sessions, [r('fin', 20), r('q', 21, 'Which one should I use?'), r('go', 22, 'x', { state: 'running', asks: [] }), r('blk', 23, 'x', { state: 'done', asks: [{ id: 'a' }] })], []);
+  assert.deepEqual(ids(l), { needs: ['s:blk', 's:q', 's:n', 't:both', 't:live', 't:pick', 't:ask'], working: ['s:go', 's:w', 't:ship', 't:run'], finished: ['s:fin', 't:bad', 't:ok'] });
+  assert.equal(l.needs.find(x => x.key === 't:both').label, 'Needs you'); // not Running: something is asked
+  assert.equal(l.finished[0].href, '#/p/c%3A%2Fx/chat/fin');
+});
+
+test('a request of Claude\'s puts its task or session under Needs you, once, until it runs out', () => {
+  const at = perms => ids(sideList([t('run', 1, { state: 'running' })], [s('w', 'working', 2)], [], perms));
+  assert.deepEqual(at([p('x', { kind: 'task', id: 'run' }), p('w', { kind: 'session', sid: 'w' })]), { needs: ['s:w', 't:run'], working: [], finished: [] });
+  assert.deepEqual(at([p('w', { kind: 'session', sid: 'w' }, { until: 1 })]).needs, []);
+  // with no session to open, the home keeps its card
+  const lone = p(null, { kind: 'session', sid: null });
+  assert.ok(homeless(lone));
+  assert.deepEqual(at([lone]).needs, []);
+});
+
+test('a session Code Tycoon cannot open is listed without a link', () => {
+  assert.equal(sideList([], [s('n', 'needs-you', 1, { tracked: false })], [], []).needs[0].href, null);
+});
+
+test('the task that ended last stands first under Finished', () => {
+  assert.deepEqual(ids(sideList([t('long', 1, { ended: 90 }), t('short', 5, { runs: [{ ended: 9 }] })], [], [], [])).finished, ['t:long', 't:short']);
+});
+
+test('running tasks keep the order they were given in, the newest on top', () => {
+  const run = { state: 'running' }, list = [t('old', 1, { ...run, updated: 99 }), t('run', 3, run), t('mid', 2, run)];
   assert.deepEqual(newestFirst(list).map(x => x.id), ['run', 'mid', 'old']); // a late change moves nothing
   assert.deepEqual(list.map(x => x.id), ['old', 'run', 'mid']); // the given list is left alone
 });
 
 test('the parts of one split keep their order', () => {
   const g = i => ({ id: 'g', i, n: 2 });
-  assert.deepEqual(newestFirst([t('b', 5, { group: g(1) }), t('a', 5, { group: g(0) })]).map(x => x.id), ['a', 'b']);
+  assert.deepEqual(newestFirst([t('b', 5, { state: 'running', group: g(1) }), t('a', 5, { state: 'running', group: g(0) })]).map(x => x.id), ['a', 'b']);
 });
 
 test('a prompt just sent stands on top, once', () => {
   const sent = pendingTask({ id: 'new', text: 'x', pid: 'c:/x', project: null, mode: 'full', now: 10 });
-  assert.deepEqual(newestFirst(withPending([t('a', 1)], [sent])).map(x => x.id), ['new', 'a']);
-  assert.deepEqual(newestFirst(withPending([t('a', 1), t('new', 10)], [sent])).map(x => x.id), ['new', 'a']);
+  assert.deepEqual(newestFirst(withPending([t('a', 1, { state: 'running' })], [sent])).map(x => x.id), ['new', 'a']);
+  assert.deepEqual(newestFirst(withPending([t('a', 1, { state: 'running' }), t('new', 10, { state: 'running' })], [sent])).map(x => x.id), ['new', 'a']);
   assert.deepEqual(chipOf(sent), ['routing', 'Starting']);
 });
 

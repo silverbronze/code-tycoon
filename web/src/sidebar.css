@@ -4,7 +4,7 @@
 @media (max-width: 1100px) { #app.with-side { --side: 240px; } }
 .side { display: none; position: absolute; inset: 0 auto 0 0; width: var(--side); flex-direction: column; background: var(--bg); border-right: 1px solid var(--line); view-transition-name: side; }
 #app.with-side > .side { display: flex; }
-#app.with-side > .phone { left: var(--side); }
+#app.with-side > :is(.phone, .chat) { left: var(--side); }
 .sd-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 65px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); font-size: 15px; }
 .sd-head .chip { height: 36px; padding: 0 12px; text-decoration: none; }
 .sd-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
@@ -23,3 +23,17 @@
 ::view-transition-group(side) { z-index: 1; }
 ::view-transition-old(side), ::view-transition-new(side) { animation: none; }
 ::view-transition-old(side) { display: none; }
+/* what needs the user: above the list, so it is in sight wherever the list stands */
+.sd-need { flex: none; padding: 8px 8px 10px; border-bottom: 1px solid var(--line); }
+.sd-need:empty { display: none; }
+.sd-needs { display: flex; flex-direction: column; gap: 4px; max-height: 42vh; overflow-y: auto; overscroll-behavior: contain; }
+.sd-h { flex: none; display: flex; gap: 8px; margin: 8px 8px 6px; font: 600 12px/1 var(--ui); color: var(--muted); }
+.sd-list > .sd-h:not(:first-child) { margin-top: 18px; }
+.sd-need .sd-h { color: var(--red); }
+.sd-h span { font-weight: 400; color: var(--dim); }
+/* a slow breath of red, until it is opened; beat.ts keeps it in step through every redraw */
+.sd-row.need { background: rgba(210, 35, 42, 0.05); }
+.sd-row.need:not([aria-current]) { animation: vz-call 2.4s ease-in-out infinite; }
+.sd-row.need[aria-current] { background: rgba(210, 35, 42, 0.12); }
+@keyframes vz-call { 50% { background-color: rgba(210, 35, 42, 0.17); } }
+div.sd-row { cursor: default; }

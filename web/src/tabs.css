@@ -1,0 +1,20 @@
+/* the desktop's tabs (tabs.ts), over the pages and beside the sidebar; --tabs is their height */
+.tabs { display: none; position: absolute; top: 0; right: 0; left: var(--side, 0px); height: var(--tabs); box-sizing: border-box; padding: 6px 12px 0; gap: 2px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; background: #f1f1f1; border-bottom: 1px solid var(--line); view-transition-name: tabs; }
+#app.with-tabs { --tabs: 42px; }
+#app.with-tabs > .tabs { display: flex; }
+#app.with-tabs > :is(.phone, .chat) { top: var(--tabs); }
+.tb { flex: 0 1 220px; min-width: 96px; display: flex; align-items: center; border-radius: 9px 9px 0 0; color: var(--muted); font-size: 13px; }
+.tb:hover { background: rgba(0, 0, 0, 0.05); }
+.tb[aria-current] { background: var(--bg); color: var(--text); box-shadow: 0 0 0 1px var(--line); clip-path: inset(-1px -1px 0); }
+.tb > a { flex: 1; min-width: 0; padding: 0 4px 0 12px; line-height: 35px; color: inherit; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tb-home { flex: none; min-width: 0; padding: 0 14px; line-height: 35px; text-decoration: none; }
+.tb-x { flex: none; width: 24px; height: 24px; margin-right: 6px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 16px/1 var(--ui); cursor: pointer; }
+.tb-x:hover { background: rgba(0, 0, 0, 0.1); color: var(--text); }
+.tb :is(a, button):focus-visible, .tb-home:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.tb.need::before, .tb.works::before { content: ''; flex: none; width: 7px; height: 7px; margin-left: 12px; border-radius: 50%; background: var(--text); }
+.tb.need::before { background: var(--red); }
+.tb:is(.need, .works) > a { padding-left: 7px; }
+/* they stay put while the pages under them turn (motion.ts turnPage) */
+::view-transition-group(tabs) { z-index: 1; }
+::view-transition-old(tabs), ::view-transition-new(tabs) { animation: none; }
+::view-transition-old(tabs) { display: none; }

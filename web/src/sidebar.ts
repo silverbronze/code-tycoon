@@ -1,34 +1,45 @@
-// The desktop's left sidebar: every task, the ones running now and the ones that are done, each
-// new one on top. It stands beside the pages (main.ts), not in them, so it keeps its place and its
-// scroll while they change. A phone never makes one: its home lists what runs.
+// The desktop's left sidebar: every board task and every session of the user's own, each once
+// (sidelist.ts says where). What needs the user stands on top, in a box of its own that stays there
+// while the list under it scrolls; then what works, then what has finished, the newest on top.
+// It stands beside the pages (main.ts), not in them, so it keeps its place and its scroll while they
+// change. A click opens a tab on the right (tabs.ts). A phone never makes one: its home lists what runs.
 // It loads the light list (no runs, no conversations) once and then follows the live messages.
 import './board.css';
 import './sidebar.css';
-import { api, live, type BoardTask } from './api';
+import { api, live, type BoardTask, type OpenSession, type PermRequest, type Reply } from './api';
 import { h, morph, heldBy, keepBelow, ago, every, skeleton } from './util';
-import { chipOf, newestFirst, titleOf } from './taskstate';
 import { withPending, onSent } from './sending';
-import { taskHash } from './routes';
+import { sideList, type SideRow } from './sidelist';
+import { tabKey } from './tablist';
+import type { TabInfo } from './tabs';
+import { notify } from './notify';
 import { Place } from './place';
 
-const PAGE = 100; // rows at first, and how many "Show older" adds
+const PAGE = 100; // finished rows at first, and how many "Show older" adds
 
 export class TaskSidebar {
+  private needEl = h('section', { class: 'sd-need', 'aria-label': 'Needs you' });
   private list = h('div', { class: 'sd-list' });
-  el = h('nav', { class: 'side', 'aria-label': 'Tasks' },
+  el = h('nav', { class: 'side', 'aria-label': 'Tasks and sessions' },
     h('div', { class: 'sd-head' }, h('b', {}, 'Tasks'),
       h('a', { class: 'chip', href: '#/', title: 'Write a new task', onclick: (e: Event) => this.compose(e) }, 'New task')),
-    this.list);
+    this.needEl, this.list);
   private tasks: BoardTask[] | null = null;
+  private sessions: OpenSession[] = [];
+  private replies: Reply[] = [];
+  private perms: PermRequest[] = [];
   private pending = new Map<string, BoardTask>(); // sent, not confirmed by the server yet
   private shown = PAGE;
-  private current: string | null = null;
-  // a task opens in a new tab, with a sidebar of its own: it starts where this one stands
+  private current: string | null = null; // tabKey of the page on screen
+  private needed: Set<string> | null = null; // what needed the user at the last draw
+  private soon = new Map<string, number>();
+  // a new browser tab has a sidebar of its own: it starts where this one stands
   private place: Place;
 
-  // host: the element the pages are put in
-  constructor(private host: HTMLElement) {
+  // host: the element the pages are put in. onRows: what it knows about each page, for the tabs
+  constructor(private host: HTMLElement, private onRows: (info: TabInfo) => void) {
     host.prepend(this.el);
+    notify.side = true;
     this.list.append(skeleton(6));
     this.place = new Place('side', this.list, { shared: true, state: () => ({ shown: this.shown }) });
     this.shown = Math.max(PAGE, Number(this.place.was?.s?.shown) || 0);
@@ -36,6 +47,10 @@ export class TaskSidebar {
       if (m.type === 'connected') this.load();
       if (m.type === 'board') { this.put(m.task as BoardTask); this.draw(); }
       if (m.type === 'board-removed' && this.tasks) { this.tasks = this.tasks.filter(t => t.id !== m.id); this.draw(); }
+      if (m.type === 'replies') this.later('replies', 300, () => this.loadReplies());
+      if (m.type === 'perms') this.later('perms', 100, () => this.loadPerms());
+      // busy sessions send one every few seconds
+      if (m.type === 'session' || m.type === 'indexed') this.later('sessions', 2000, () => this.loadSessions());
     });
     // a prompt shows here the moment it is sent, as in the page's own list
     onSent(e => {
@@ -43,16 +58,18 @@ export class TaskSidebar {
       else { this.pending.delete(e.settled); if (e.task) this.put(e.task); }
       this.draw();
     });
-    every(60e3, () => this.draw()); // "5m ago"
+    // "5m ago", and what the live messages missed
+    every(60e3, () => { this.loadReplies(); this.loadPerms(); this.loadSessions(); this.draw(); });
     this.load();
   }
 
-  // which pages have it: the home, a project's page and a task's; the city, the maps and Analytics use the whole width
-  // current: the task whose page is open
-  show(on: boolean, current: string | null = null) {
+  // which pages have it: the home, a project's page, a task's and a session's; the city, the maps and Analytics use the whole width
+  // hash: the address of the page on screen
+  show(on: boolean, hash: string) {
     const back = on && !this.host.classList.contains('with-side');
     this.host.classList.toggle('with-side', on);
     if (back && !this.list.scrollTop) this.place.again(); // hidden, a box forgets its scroll
+    const current = tabKey(hash);
     if (this.current !== current) { this.current = current; this.draw(); }
   }
 
@@ -69,26 +86,57 @@ export class TaskSidebar {
     const i = this.tasks.findIndex(x => x.id === t.id);
     if (i >= 0) { if (t.updated >= this.tasks[i].updated) this.tasks[i] = t; } else this.tasks.push(t);
   }
+  private later(what: string, ms: number, run: () => void) {
+    if (!this.soon.has(what)) this.soon.set(what, window.setTimeout(() => { this.soon.delete(what); run(); }, ms));
+  }
   private async load() {
+    this.loadReplies(); this.loadPerms(); this.loadSessions();
     try { this.tasks = (await api.boardLite()).tasks; } catch { return; }
     this.draw();
   }
+  private async loadReplies() { try { this.replies = (await api.replies()).replies; } catch { return; } this.draw(); }
+  private async loadPerms() { try { this.perms = (await api.perms()).perms; } catch { return; } this.draw(); }
+  private async loadSessions() { try { this.sessions = (await api.projects(false, true)).sessions; } catch { return; } this.draw(); }
 
   private draw() {
     if (!this.tasks && !this.pending.size) return;
     if (heldBy(this.el, () => this.draw())) return;
-    const all = newestFirst(withPending(this.tasks || [], this.pending.values()));
-    const more = all.length - this.shown;
-    keepBelow(this.list, () => morph(this.list, ...all.slice(0, this.shown).map(t => this.row(t)),
+    const l = sideList(withPending(this.tasks || [], this.pending.values()), this.sessions, this.replies, this.perms);
+    const more = l.finished.length - this.shown;
+    morph(this.needEl, l.needs.length ? [this.head('Needs you', l.needs.length), h('div', { class: 'sd-needs', 'data-key': 'needs' }, ...l.needs.map(r => this.row(r, true)))] : null);
+    keepBelow(this.list, () => morph(this.list,
+      l.working.length ? [this.head('Working', l.working.length), ...l.working.map(r => this.row(r))] : null,
+      l.finished.length ? [this.head('Finished', l.finished.length), ...l.finished.slice(0, this.shown).map(r => this.row(r))] : null,
       more > 0 ? h('button', { class: 'chip sd-more', 'data-key': 'more', onclick: () => { this.shown += PAGE; this.draw(); } }, `Show older (${more})`) : null,
-      all.length ? null : h('p', { class: 'sd-none', 'data-key': 'none' }, 'No tasks yet.')));
+      l.needs.length + l.working.length + l.finished.length ? null : h('p', { class: 'sd-none', 'data-key': 'none' }, 'No tasks yet.')));
     this.place.back();
+    this.tell(l.needs);
+    const info: TabInfo = new Map();
+    for (const part of ['needs', 'working', 'finished'] as const) for (const r of l[part]) if (r.href) info.set(tabKey(r.href)!, { title: r.title, need: part === 'needs', works: part === 'working' });
+    this.onRows(info);
   }
-  // a plain link: it opens in a tab of its own, and Ctrl+click, copy address and the like work
-  private row(t: BoardTask) {
-    const [cls, label] = chipOf(t);
-    return h('a', { class: 'sd-row ' + cls, 'data-key': 't:' + t.id, href: taskHash(t.id), target: '_blank', rel: 'noopener', 'aria-current': t.id === this.current ? 'page' : null, title: t.text.slice(0, 300) },
-      h('span', { class: 'sd-top' }, h('span', { class: 'bd-state ' + cls }, label), h('span', { class: 'sd-proj' }, t.project || ''), h('span', { class: 'sd-age' }, ago(t.created))),
-      h('span', { class: 'sd-title' }, titleOf(t)));
+  private head(title: string, n: number) { return h('h2', { class: 'sd-h', 'data-key': 'h:' + title }, title, h('span', {}, n)); }
+  // a plain link: Ctrl+click, copy address and the like work
+  private row(r: SideRow, need = false) {
+    return h(r.href ? 'a' : 'div', { class: 'sd-row ' + r.cls + (need ? ' need' : ''), 'data-key': r.key, href: r.href, 'aria-current': r.href && tabKey(r.href) === this.current ? 'page' : null,
+      title: r.href ? r.full : r.full + '\nIts project is not tracked: answer it in its own window' },
+      h('span', { class: 'sd-top' }, h('span', { class: 'bd-state ' + r.cls }, r.label), h('span', { class: 'sd-proj' }, r.project), h('span', { class: 'sd-age' }, ago(r.at))),
+      h('span', { class: 'sd-title' }, r.title));
+  }
+
+  // a desktop notification for what has just come to need the user, whatever page is open (a session
+  // that waits in its own window sends an alert instead: notify.ts)
+  private tell(needs: SideRow[]) {
+    const had = this.needed;
+    if (!this.tasks) return;
+    this.needed = new Set(needs.map(r => r.key));
+    if (!had || !notify.on || (document.visibilityState === 'visible' && document.hasFocus())) return;
+    for (const r of needs) {
+      const task = r.key.startsWith('t:');
+      if (had.has(r.key) || !r.href || !task && !r.asks) continue;
+      const n = new Notification(r.asks ? 'Claude waits for your answer' : 'A task needs you' + (r.label === 'Needs you' ? '' : ': ' + r.label.toLowerCase()),
+        { body: (r.project ? r.project + ': ' : '') + r.title.slice(0, 120), tag: 'vz-need-' + r.key, requireInteraction: !!r.asks });
+      n.onclick = () => { window.focus(); location.hash = r.href!; n.close(); };
+    }
   }
 }

@@ -4,6 +4,7 @@ import { live, type Alert } from './api';
 
 const KEY = 'vis.notify';
 export const notify = {
+  side: false, // the desktop's sidebar is there and tells what comes to need the user (sidebar.ts)
   get supported() { return 'Notification' in window; },
   get on() { try { return localStorage.getItem(KEY) === '1' && Notification.permission === 'granted'; } catch { return false; } },
   async toggle() {

@@ -281,6 +281,8 @@ export interface BoardTask {
   asks: BoardAsk[]; summary: string | null; error: string | null; open: number;
   // tldr: one line on what was done; seen: false while a finished task's TL;DR waits in the to-do
   tldr?: string | null; seen?: boolean;
+  // ended: when its last run did (the light list, which leaves the runs out)
+  ended?: number | null;
   // answer: the full answer when the task asked a question (kept across later runs)
   answer?: string | null;
   // written on the Analytics page (askbox.ts), which lists only these

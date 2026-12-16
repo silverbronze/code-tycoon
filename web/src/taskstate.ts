@@ -31,9 +31,6 @@ export function stateOf(t: BoardTask): [string, string] {
 // the chip with the one state stateOf() leaves to its callers: done, but its branch did not merge
 export const chipOf = (t: BoardTask): [string, string] => stuck(t) ? ['needs-you', 'Not merged'] : stateOf(t);
 
-// The sidebar's list: every task, running or finished, the newest on top. The order is the time a
-// task was given, never its last change, so a row stays where it is while its task works.
-export const newestFirst = (tasks: BoardTask[]) => [...tasks].sort((a, b) => b.created - a.created || (a.group?.i ?? 0) - (b.group?.i ?? 0));
 // The message box at the foot of a task's page: what a send does now. say: into the running session;
 // follow: its next turn; wait: nothing can be sent yet (what is typed stays in the box).
 // sendText: the button once something is typed

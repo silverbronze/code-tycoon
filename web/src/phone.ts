@@ -24,7 +24,8 @@ import { SetupBanner } from './setupbanner';
 import { answered } from './busy';
 import { pendingTask, startStage, withPending, idFor, sendTask, tellSent, twinNote, type Unsent } from './sending';
 import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
-import { enterSends, sendHint, SEND_KEY } from './enter';
+import { enterSends, sendTip, SEND_KEY } from './enter';
+import { keepDraft, stash, unstash } from './drafts';
 import { arrived, notSent, openTask } from './opentask';
 import { taskHash } from './routes';
 import { openHistory } from './history';
@@ -121,10 +122,12 @@ export class PhoneHome {
     if (!desk) this.offPull = pullToReload(this.root, head);
     live.subscribe(null, true);
     // busy sessions send a message every few seconds: the list only needs to follow at this pace
-    this.tick = refresher(() => this.render(), 2000);
+    // the desktop's sidebar lists them
+    this.tick = refresher(() => { if (!desk) this.render(); }, 2000);
     this.off = live.on(m => { if (m.type === 'session' || m.type === 'indexed' || m.type === 'sync' || m.type === 'connected') this.tick.poke(); });
     this.stopLimits = every(60e3, () => this.loadLimits());
-    this.render(); this.loadLimits();
+    if (!desk) this.render();
+    this.loadLimits();
     warmChat();
   }
 
@@ -152,7 +155,7 @@ export class PhoneHome {
     keepBelow(this.root, () => {
     morph(this.workHead, n ? h('h2', { class: 'ph-h', 'data-key': 'working' }, 'Working', h('span', {}, n)) : null);
     morph(this.runEl, cards.length ? h('div', { class: 'ph-list', 'data-key': 'sessions' }, ...cards.map(s => sessionCard(s, null)))
-      : !n && !this.board.needN && !this.desk ? h('p', { class: 'ph-none ph-quiet', 'data-key': 'quiet' }, 'Nothing runs right now. Write a task above to start one.') : null);
+      : !n && !this.board.needN ? h('p', { class: 'ph-none ph-quiet', 'data-key': 'quiet' }, 'Nothing runs right now. Write a task above to start one.') : null);
     });
     this.place.back();
   }
@@ -214,19 +217,22 @@ export class PhoneProject {
 
   focusWhenReady(sid: string) { this.sid = sid; this.scrolled = false; this.draw(); }
 
+  private offDraft = () => {};
   // the model and effort picker in the task box, filled once its lists are here
   private models: ModelData | null = null;
   private model!: ReturnType<typeof modelPick>;
   // the task box is built once, so typing survives every refresh
   private taskBox() {
-    this.text = h('textarea', { class: 'ph-text', rows: 2, placeholder: 'A task for this project' + sendHint(),
+    this.text = h('textarea', { class: 'ph-text', rows: 2, 'data-k': 'project:' + this.pid, placeholder: 'A task for this project',
       ...enterSends(() => this.add()) }) as HTMLTextAreaElement;
     this.addBtn = h('button', { class: 'chip go', title: SEND_KEY, onclick: () => this.add() }, 'Add task') as HTMLButtonElement;
     this.addMsg = h('div', { class: 'ph-msg' }) as HTMLDivElement;
     const sw = permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, box: this.text });
     this.model = modelPick(() => this.models);
     api.taskModels(this.pid).then(d => { this.models = d; this.model.paint(); }, () => {});
-    const box = h('section', { class: 'ph-add' }, this.text, h('div', { class: 'ph-addrow' }, this.model.el, sw, attachButton(() => this.text), this.addBtn), this.addMsg);
+    const box = h('section', { class: 'ph-add' }, this.text, h('div', { class: 'ph-addrow' }, this.model.el, sw, attachButton(() => this.text), this.addBtn), sendTip(), this.addMsg);
+    this.text.value = unstash('project:' + this.pid);
+    this.offDraft = keepDraft(() => stash('project:' + this.pid, this.text.value));
     attachable(box);
     return box;
   }
@@ -313,5 +319,5 @@ export class PhoneProject {
       stage ? h('div', { class: 'bd-line bd-going' }, thinking(t.id, stage), h('span', {}, stage)) : null);
   }
 
-  dispose() { this.place.dispose(); this.offPull?.(); this.tick.stop(); this.off?.(); this.root.remove(); }
+  dispose() { this.offDraft(); this.place.dispose(); this.offPull?.(); this.tick.stop(); this.off?.(); this.root.remove(); }
 }
