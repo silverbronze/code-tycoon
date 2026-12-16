@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-const { titleOf, chipOf, ofTask, isOf, termOf, dotOf, shipNowTip, queuedLine } = await import('../web/src/taskstate.ts');
+const { titleOf, chipOf, ofTask, isOf, termOf, dotOf, shipNowTip, queuedLine, canDelete } = await import('../web/src/taskstate.ts');
 const { pendingTask, withPending, onSent, tellSent, outbox, takeLost } = await import('../web/src/sending.ts');
 const { sideList, homeless } = await import('../web/src/sidelist.ts');
 const { taskHash, taskRoute, projectRoute } = await import('../web/src/routes.ts');
@@ -13,6 +13,15 @@ const r = (sid, at, text = 'Done.', follow = null) => ({ sid, pid: 'c:/x', proje
 const p = (sid, owner, o = {}) => ({ id: 'p' + sid, sid, pid: 'c:/x', owner, at: 5, until: Date.now() + 60e3, ...o });
 const ids = l => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, v.map(x => x.key)]));
 const newestFirst = list => sideList(list, [], [], []).working.map(x => ({ id: x.key.slice(2) }));
+
+// regression: a task that had run (a session, to the user) had a Delete on its page
+test('only a task that never ran can be deleted', () => {
+  for (const state of ['unrouted', 'targets', 'ready', 'queued', 'done']) assert.equal(canDelete(t('a', 1, { state })), true, state);
+  for (const state of ['done', 'failed', 'stopped', 'needs-you', 'queued']) assert.equal(canDelete(t('a', 1, { state, runs: [{}] })), false, state);
+  assert.equal(canDelete(t('a', 1, { ran: true })), false, 'the light list');
+  assert.equal(canDelete(t('a', 1, { sid: 'x' })), false);
+  assert.equal(canDelete(t('a', 1, { state: 'running' })), false);
+});
 
 test('what needs the user stands apart from what works and what has finished, tasks and sessions alike', () => {
   const tasks = [t('ask', 1, { state: 'needs-you', open: 1 }), t('pick', 2, { state: 'unrouted' }), t('run', 3, { state: 'running' }), t('ok', 4), t('bad', 5, { state: 'failed' }), t('live', 6, { ship: { state: 'unconfirmed' } }), t('ship', 7, { ship: { state: 'checking' } }), t('both', 8, { state: 'running', open: 1 })];

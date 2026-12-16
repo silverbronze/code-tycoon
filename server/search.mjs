@@ -5,6 +5,7 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { db } from './db.mjs';
 import { DATA_DIR, findTranscript } from './paths.mjs';
+import { withoutTwins } from './gemini.mjs';
 import { searchTasks } from './board.mjs';
 
 const FILE = process.env.CODETYCOON_DB ? process.env.CODETYCOON_DB.replace(/\.db$/, '') + '.search.db' : path.join(DATA_DIR, 'search.db');
@@ -28,6 +29,7 @@ export function sources() {
     l.push({ file: r.file, agent: agentOf(r.slug) });
     files.set(r.s, l);
   }
+  for (const [s, l] of files) if (l.length > 1) { const keep = new Set(withoutTwins(l.map(f => f.file))); files.set(s, l.filter(f => keep.has(f.file))); }
   for (const s of db.prepare('SELECT id, project_id pid, title, last_prompt p, last_ts ts FROM sessions').all())
     out.set(s.id, { key: s.id, group: null, pid: s.pid, ts: s.ts, title: s.title || String(s.p || '').replace(/\s+/g, ' ').slice(0, 140) || null, files: files.get(s.id) || [] });
   for (const t of searchTasks()) {

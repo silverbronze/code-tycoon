@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db } from './db.mjs';
-import { CLAUDE_DIRS, slugFor, formerSlugs, key } from './paths.mjs';
+import { CLAUDE_DIRS, agentFiles, slugFor, formerSlugs, key } from './paths.mjs';
 import { accountLimits } from './limits.mjs';
 import { costOf } from './prices.mjs';
 
@@ -43,7 +43,7 @@ async function scanUntracked(dir, start, tracked) {
     try {
       for (const e of fs.readdirSync(base, { withFileTypes: true })) {
         if (e.isFile() && e.name.endsWith('.jsonl')) list.push(path.join(base, e.name));
-        else if (e.isDirectory()) try { for (const s of fs.readdirSync(path.join(base, e.name, 'subagents'))) if (s.endsWith('.jsonl')) list.push(path.join(base, e.name, 'subagents', s)); } catch {}
+        else if (e.isDirectory()) list.push(...agentFiles(path.join(base, e.name, 'subagents')));
       }
     } catch { continue; }
     for (const f of list) {

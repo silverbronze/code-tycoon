@@ -8,7 +8,8 @@ import { WebSocketServer } from 'ws';
 import { db, kvGet, kvSet } from './db.mjs';
 import { planUsage, planUsageNow } from './planshare.mjs';
 import { PORT, TRANSCRIPT_DIRS, transcriptSlug, rel } from './paths.mjs';
-import { CODEX_DIR, isCodexFile, codexCwd, codexSlug } from './codex.mjs';
+import { CODEX_DIRS, isCodexFile, codexCwd, codexSlug } from './codex.mjs';
+import { startCopies } from './sessioncopy.mjs';
 import { GEMINI_DIR, isGeminiFile, geminiCwd, geminiSlug } from './gemini.mjs';
 import crypto from 'node:crypto';
 import { discover, indexFile, indexProject, listProjects, setTracked, setProjectName, trackedSet, refreshProjectAgg, backfillUsage, backfillResults, backfillCoach, repriceUsage } from './indexer.mjs';
@@ -228,13 +229,13 @@ for (const dir of TRANSCRIPT_DIRS) {
     fs.watch(dir, { recursive: true }, (_, f) => { if (f && f.endsWith('.jsonl')) onTranscriptChange(path.join(dir, f)); });
   } catch (e) { console.warn('fs.watch unavailable on ' + dir + ', polling only:', e.message); }
 }
-// Codex sessions; if the folder appears later, the periodic rescan below finds its files
+// Codex sessions, archived ones too; if a folder appears later, the periodic rescan below finds its files
 try {
-  if (fs.existsSync(CODEX_DIR)) fs.watch(CODEX_DIR, { recursive: true }, (_, f) => { if (f && f.endsWith('.jsonl')) onTranscriptChange(path.join(CODEX_DIR, f)); });
+  for (const dir of CODEX_DIRS) if (fs.existsSync(dir)) fs.watch(dir, { recursive: true }, (_, f) => { if (f && f.endsWith('.jsonl')) onTranscriptChange(path.join(dir, f)); });
 } catch (e) { console.warn('fs.watch on Codex sessions unavailable, polling only:', e.message); }
 // Gemini CLI sessions (~/.gemini/tmp/<project>/chats); a folder made later is found by the rescan too
 try {
-  if (fs.existsSync(GEMINI_DIR)) fs.watch(GEMINI_DIR, { recursive: true }, (_, f) => { if (f && f.endsWith('.jsonl') && isGeminiFile(path.join(GEMINI_DIR, f))) onTranscriptChange(path.join(GEMINI_DIR, f)); });
+  if (fs.existsSync(GEMINI_DIR)) fs.watch(GEMINI_DIR, { recursive: true }, (_, f) => { if (f && /[\\/]chats[\\/].*\.jsonl?$/.test(f) && isGeminiFile(path.join(GEMINI_DIR, f))) onTranscriptChange(path.join(GEMINI_DIR, f)); });
 } catch (e) { console.warn('fs.watch on Gemini sessions unavailable, polling only:', e.message); }
 // fs.watch on Windows can miss appends to files held open by another process
 let polls = 0;
@@ -818,6 +819,7 @@ server.listen(PORT, process.env.CODETYCOON_HOST || '127.0.0.1', () => {
   setPermBase(`http://127.0.0.1:${PORT}`);
   startTunnel(); // reachable through a relay, when ~/.codetycoon/tunnel.json says where
   startSearch(); // the index of all chats, built on a thread of its own
+  startCopies(() => discovered); // session files their CLI may delete (sessioncopy.mjs)
   startUpdates(); // installs made by install.sh/install.ps1 keep themselves current
   // catch up tracked projects that changed while we were down
   setImmediate(() => {

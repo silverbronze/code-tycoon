@@ -1,17 +1,19 @@
 // One session as a conversation, the way Claude Code shows it: your prompts, Claude's replies,
 // and each tool call with what went in and what came back. Read straight from the session's
-// transcript files (the DB only keeps what the city draws); Codex and Gemini sessions, whose
-// files have other formats, fall back to the prompts and tool calls the indexer stored.
+// transcript files (the DB only keeps what the city draws), whichever CLI wrote them, or from our
+// copy when the CLI deleted its own (sessioncopy.mjs). With neither left, the prompts and tool
+// calls the indexer stored are shown.
 import fs from 'node:fs';
 import path from 'node:path';
 import { db } from './db.mjs';
 import { findTranscript } from './paths.mjs';
-import { isCodexFile } from './codex.mjs';
-import { isGeminiFile } from './gemini.mjs';
+import { withoutTwins } from './gemini.mjs';
+import { readable } from './sessioncopy.mjs';
+import { codexConversation, geminiConversation } from './foreignconv.mjs';
 import { parseConversation, one } from './convparse.mjs';
 export { MARK, parseHandoff, toolView, parseConversation } from './convparse.mjs';
 
-// Codex / Gemini: what the indexer kept (prompts and tool calls), no replies.
+// What the indexer kept (prompts and tool calls), no replies.
 function fromDb(sid) {
   const out = [];
   const tasks = db.prepare('SELECT id, ts, prompt FROM tasks WHERE session_id=? ORDER BY ts').all(sid);
@@ -25,17 +27,25 @@ function fromDb(sid) {
   return out;
 }
 
+const agentOf = slug => /^(codex|gemini):/.exec(slug || '')?.[1] || 'claude';
+// [{ file, agent }]: file is where it can be read now
 function filesOf(sid) {
-  const fs1 = db.prepare('SELECT file FROM transcripts WHERE session_id=? AND agent_id IS NULL').all(sid).map(r => r.file).filter(f => fs.existsSync(f));
-  if (fs1.length) return fs1;
+  const rows = db.prepare('SELECT file, slug FROM transcripts WHERE session_id=? AND agent_id IS NULL').all(sid);
+  const keep = new Set(withoutTwins(rows.map(r => r.file)));
+  const have = rows.filter(r => keep.has(r.file)).map(r => ({ file: readable(r.file), agent: agentOf(r.slug) })).filter(r => r.file);
+  if (have.length) return have;
   const f = findTranscript(sid);
-  return f ? [f] : [];
+  return f ? [{ file: f, agent: 'claude' }] : [];
+}
+function messagesOf({ file, agent }, cwd) {
+  const text = fs.readFileSync(file, 'utf8');
+  return agent === 'gemini' ? geminiConversation(text, cwd) : (agent === 'codex' ? codexConversation : parseConversation)(text.split('\n'), cwd);
 }
 
 // changes whenever a file of the session grows: the page asks with it and gets { same: true } back
 export function conversationVersion(sid) {
   let v = 0;
-  for (const f of filesOf(sid)) { try { const s = fs.statSync(f); v += s.size + Math.floor(s.mtimeMs); } catch {} }
+  for (const f of filesOf(sid)) { try { const s = fs.statSync(f.file); v += s.size + Math.floor(s.mtimeMs); } catch {} }
   return String(v);
 }
 
@@ -48,24 +58,20 @@ export function conversation(sid, { limit = 400, known = null } = {}) {
   if (!s) {
     if (!files.length) return null;
     let msgs = [];
-    try { msgs = parseConversation(fs.readFileSync(files[0], 'utf8').split('\n'), known.cwd); } catch {}
+    try { msgs = messagesOf(files[0], known.cwd); } catch {}
     if (!msgs.length) return null; // just created: no line of it yet
     return { session: { ...known, last: msgs.at(-1).ts || known.last, unindexed: true }, total: msgs.length, messages: msgs.slice(-limit), ver: conversationVersion(sid) };
   }
-  const claude = files.filter(f => !isCodexFile(f) && !isGeminiFile(f));
   let msgs;
-  if (claude.length) {
+  if (files.length) {
     msgs = [];
-    for (const f of claude) {
-      let txt; try { txt = fs.readFileSync(f, 'utf8'); } catch { continue; }
-      msgs.push(...parseConversation(txt.split('\n'), s.cwd));
-    }
-    if (claude.length > 1) msgs.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+    for (const f of files) try { msgs.push(...messagesOf(f, s.cwd)); } catch {}
+    if (files.length > 1) msgs.sort((a, b) => (a.ts || 0) - (b.ts || 0));
   } else msgs = fromDb(sid);
   const total = msgs.length;
   return {
     session: { id: s.id, pid: s.project_id, project: s.project || (s.root ? path.basename(s.root) : null), title: s.title, cwd: s.cwd, branch: s.branch,
-      model: s.model, entrypoint: s.entrypoint, first: s.first_ts, last: s.last_ts, source: claude.length ? 'transcript' : 'index' },
+      model: s.model, entrypoint: s.entrypoint, first: s.first_ts, last: s.last_ts, source: files.length ? 'transcript' : 'index' },
     total, messages: msgs.slice(Math.max(0, total - limit)), ver: conversationVersion(sid),
   };
 }

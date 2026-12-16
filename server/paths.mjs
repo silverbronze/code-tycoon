@@ -62,6 +62,21 @@ export function findTranscript(sid) {
   }
   return null;
 }
+// The agents of one Claude session (<session>/subagents): its subagents, and those of its
+// workflows one level deeper (workflows/wf_<id>/agent-<id>.jsonl).
+export function agentFiles(sub) {
+  const list = d => { try { return fs.readdirSync(d, { withFileTypes: true }); } catch { return []; } };
+  const out = list(sub).filter(e => e.isFile() && e.name.endsWith('.jsonl')).map(e => path.join(sub, e.name));
+  for (const w of list(path.join(sub, 'workflows'))) if (w.isDirectory())
+    for (const e of list(path.join(sub, 'workflows', w.name))) if (/^agent-.+\.jsonl$/.test(e.name)) out.push(path.join(sub, 'workflows', w.name, e.name));
+  return out;
+}
+// whose a Claude transcript is: { sid, agentId } (agentId null: the session itself)
+export function claudeIds(f) {
+  const m = /[\\/]([^\\/]+)[\\/]subagents[\\/](?:workflows[\\/][^\\/]+[\\/])?([^\\/]+)\.jsonl$/.exec(f);
+  return m ? { sid: m[1], agentId: m[2].replace(/^agent-/, '') } : { sid: path.basename(f, '.jsonl'), agentId: null };
+}
+
 // the transcript folder a file sits in, and its slug (the folder under it)
 export function transcriptSlug(file) {
   for (const base of TRANSCRIPT_DIRS) {

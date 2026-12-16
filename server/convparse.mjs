@@ -16,7 +16,7 @@ export function parseHandoff(text) {
   const i = text.indexOf('[New request]\n');
   return { from: head?.[1] || null, title: head?.[2] || '', brief, text: i >= 0 ? text.slice(i + 14).trim() : '' };
 }
-function clip(s, n = CLIP) {
+export function clip(s, n = CLIP) {
   s = String(s ?? '').replace(/\x1b\[[0-9;]*m/g, '').replace(/\r\n/g, '\n').replace(/^\n+|\s+$/g, '');
   return redact(s.length > n ? s.slice(0, n) + `\n… ${s.length - n} more characters` : s);
 }
@@ -117,16 +117,7 @@ export function parseConversation(lines, cwd = null) {
       lastMsg = null;
       if (/^This session is being continued from a previous conversation/.test(text)) { out.push({ k: 'note', ts, text: 'Continued from an earlier conversation (summary sent to Claude)' }); continue; }
       if (/^\[Request interrupted by user/.test(text)) { out.push({ k: 'note', ts, text: 'Interrupted by you' }); continue; }
-      const ho = parseHandoff(text);
-      if (ho) { out.push({ k: 'handoff', ts, ...ho }); continue; }
-      const bt = boardTurn(text);
-      if (bt) {
-        board = true;
-        if (bt.text) out.push({ k: 'user', ts, text: bt.text });
-        for (const n of bt.notes) out.push({ k: 'note', ts, text: n });
-        continue;
-      }
-      out.push({ k: 'user', ts, text });
+      board = userTurn(out, ts, text) || board;
       continue;
     }
     if (o.type === 'attachment' && o.attachment?.type === 'queued_command' && o.attachment.commandMode === 'prompt') {
@@ -158,6 +149,22 @@ export function parseConversation(lines, cwd = null) {
       }
     }
   }
+  return finishTurns(out, board);
+}
+
+// What was typed, onto the messages: a handoff's brief and the board's own words are taken apart.
+// true: it came from the task board. Codex and Gemini sessions use it too (foreignconv.mjs).
+export function userTurn(out, ts, text) {
+  const ho = parseHandoff(text);
+  if (ho) { out.push({ k: 'handoff', ts, ...ho }); return false; }
+  const bt = boardTurn(text);
+  if (!bt) { out.push({ k: 'user', ts, text }); return false; }
+  if (bt.text) out.push({ k: 'user', ts, text: bt.text });
+  for (const n of bt.notes) out.push({ k: 'note', ts, text: n });
+  return true;
+}
+
+export function finishTurns(out, board) {
   // a reply with more tool calls after it in the same turn is a mid-task message, not the answer
   let work = false;
   for (let i = out.length - 1; i >= 0; i--) {

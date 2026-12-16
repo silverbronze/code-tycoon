@@ -14,7 +14,7 @@ import { permSwitch, permHint, permDefault, rememberPerm, type PermMode } from '
 import { modelPick, taskModelPick } from './modelpick';
 import { effortLabel, usualModel, type ModelData } from './modelchoice';
 import { chatHash, sessionOf, foldReply, phoneReply, showsAsWorking } from './phonelist';
-import { barOf, nextOf, termOf, isOf, ofTask, STATE, canMerge, chipOf, dotOf, queuedLine, shipBusy, shipNowTip, stuck, unmerged, waits } from './taskstate';
+import { barOf, nextOf, termOf, isOf, ofTask, STATE, canMerge, chipOf, dotOf, queuedLine, canDelete, shipBusy, shipNowTip, stuck, unmerged, waits } from './taskstate';
 import { withoutSessions } from './sessiontasks';
 import { pickAuto, type SugCand } from './autosug';
 import { enterSends, sendTip, SEND_KEY } from './enter';
@@ -1156,11 +1156,11 @@ export class BoardPanel {
   }
   // a task's page: the same change in its other projects, each a link to its own page
   private fanBar(ts: BoardTask[]) {
-    const key = 'fan:' + ts[0].group!.id, busy = this.busy.has(key), idle = ts.every(t => t.state !== 'running');
+    const key = 'fan:' + ts[0].group!.id, busy = this.busy.has(key);
     return h('div', { class: 'tp-fan', 'data-key': key }, h('span', {}, `The same change in ${ts.length} projects:`),
       h('div', { class: 'bd-fan-strip' }, ...ts.map(t => h('a', { class: 'bd-fan-p ' + t.state, href: taskHash(t.id), 'aria-current': t.id === this.opts.task ? 'page' : null, title: STATE[t.state] }, t.project || '?'))),
       ...this.fanActs(ts, key, busy),
-      idle ? h('button', { class: 'chip ghost', disabled: busy, onclick: () => this.actAll(key, ts, () => 'delete') }, `Delete all ${ts.length}`) : null,
+      ts.every(canDelete) ? h('button', { class: 'chip ghost', disabled: busy, onclick: () => this.actAll(key, ts, () => 'delete') }, `Delete all ${ts.length}`) : null,
       this.err(key));
   }
 
@@ -1187,7 +1187,7 @@ export class BoardPanel {
         h('div', { class: 'bd-acts' }, ...acts)),
       isOpen ? h('div', { class: 'bd-fan-rows' },
         ...ts.map(t => this.row(t)),
-        ts.every(t => t.state !== 'running') ? h('div', { class: 'bd-opts' },
+        ts.every(canDelete) ? h('div', { class: 'bd-opts' },
           h('button', { class: 'chip ghost', disabled: busy, onclick: () => this.actAll(key, ts, () => 'delete') }, `Delete all ${ts.length}`)) : null) : null,
       this.err(key));
   }
@@ -1346,9 +1346,9 @@ export class BoardPanel {
       t.pending ? null : canFollow ? this.composer(note, { sug, title: next.title, why: next.why, runs: runs(), ready: t.state !== 'done',
         acts: [h('button', { class: 'chip bd-send', disabled: busy, onclick: again }, h('span', { class: 'bd-if0' }, next.send), h('span', { class: 'bd-if1' }, next.sendText))] })
         : h('div', { class: 'bd-opts bd-runs-with' }, ...runs()),
-      t.pending || t.state === 'running' ? null : h('div', { class: 'bd-opts' },
+      t.pending || t.state === 'running' || t.state === 'done' && !canDelete(t) ? null : h('div', { class: 'bd-opts' },
         t.state !== 'done' ? h('button', { class: 'chip', disabled: busy, title: 'Mark as done and drop its open questions', onclick: () => this.act(t, 'close') }, 'Mark done') : null,
-        h('button', { class: 'chip ghost', disabled: busy, onclick: () => this.act(t, 'delete') }, 'Delete')),
+        canDelete(t) ? h('button', { class: 'chip ghost', disabled: busy, onclick: () => this.act(t, 'delete') }, 'Delete') : null),
       this.fold(t.id, 'Details', ...this.facts(t, busy, answered)));
   }
   private stepRows(t: BoardTask) {
@@ -1370,7 +1370,7 @@ export class BoardPanel {
         this.openBtn(t), this.watchBtn(t),
         t.state === 'running' || t.pending ? null : [
           t.state !== 'done' ? h('button', { class: 'chip', disabled: busy, title: 'Mark as done and drop its open questions', onclick: () => this.act(t, 'close') }, 'Mark done') : null,
-          h('button', { class: 'chip ghost', disabled: busy, onclick: () => this.act(t, 'delete') }, 'Delete')] as any),
+          canDelete(t) ? h('button', { class: 'chip ghost', disabled: busy, onclick: () => this.act(t, 'delete') }, 'Delete') : null] as any),
       t.steps.length ? h('div', { class: 'bd-steps' }, h('span', { class: 'bd-why' }, `Plan: ${t.steps.filter(s => s.state === 'done').length} of ${t.steps.length} steps done`), ...this.stepRows(t)) : null,
       ...this.facts(t, busy, answered));
   }

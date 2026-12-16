@@ -15,6 +15,11 @@ export const canMerge = (t: BoardTask) => t.state === 'done' && !!t.wt?.merge &&
 export const stuck = (t: BoardTask) => canMerge(t) && (t.wt!.merge!.state !== 'waiting' || Date.now() - (t.runs.at(-1)?.ended || t.updated) > 15 * 60e3);
 export const waits = (t: BoardTask) => waitsOnYou(t.state, stuck(t));
 
+// Only a task that never ran has a Delete: one with a session is history, and the app keeps that
+// (server: remove() in board.mjs). ran: the light list, which leaves the runs out
+export const canDelete = (t: Pick<BoardTask, 'state' | 'runs' | 'sid' | 'pending'> & { ran?: boolean }) =>
+  !t.pending && t.state !== 'running' && !t.sid && !t.ran && !t.runs?.length;
+
 export const SHIP_BUSY = ['queued', 'checking', 'shipping', 'restarting', 'verifying'];
 export const shipBusy = (t: BoardTask) => !!t.ship && SHIP_BUSY.includes(t.ship.state);
 // nothing of it runs: it stands in line, or waits for the running tasks before a restart

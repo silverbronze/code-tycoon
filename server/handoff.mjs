@@ -18,6 +18,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { db, kvGet, kvSet } from './db.mjs';
 import { runAgent, provider, isModelFor } from './llm.mjs';
+import { readable } from './sessioncopy.mjs';
 import { conversation, MARK } from './conversation.mjs';
 import { toMode } from './permmodes.mjs';
 import { taskTurn, tellTask } from './board.mjs';
@@ -63,6 +64,7 @@ const q = {
   writes: db.prepare(`SELECT path, MAX(ts) t FROM events WHERE session_id=? AND agent_id IS NULL AND kind='write' AND path IS NOT NULL
     AND inferred=0 GROUP BY lower(path) ORDER BY t DESC LIMIT 40`),
   files: db.prepare('SELECT file FROM transcripts WHERE session_id=? AND agent_id IS NULL'),
+  foreign: db.prepare("SELECT 1 FROM transcripts WHERE session_id=? AND (slug LIKE 'codex:%' OR slug LIKE 'gemini:%') LIMIT 1"),
 };
 
 export function signals(sid, now = Date.now()) {
@@ -74,7 +76,7 @@ export function signals(sid, now = Date.now()) {
     gapMs: now - (u?.ts || s.last_ts || now),
     ttl: q.long.get(sid) ? 3600e3 : 300e3,
     compactions: q.compacts.get(sid).n,
-    canResume: provider() === 'claude' && !/^(codex|gemini):/.test(sid),
+    canResume: provider() === 'claude' && !q.foreign.get(sid), // Claude Code can't go on with another CLI's session
   };
 }
 
@@ -102,7 +104,7 @@ function facts(s, cwd) {
     title: s.title || clip(s.last_prompt, 80) || s.id.slice(0, 8), project: s.project, cwd, branch: s.branch,
     written: q.writes.all(s.id).map(r => rel(r.path)),
     dirty,
-    transcripts: q.files.all(s.id).map(r => r.file).filter(f => fs.existsSync(f)),
+    transcripts: q.files.all(s.id).map(r => readable(r.file)).filter(Boolean),
   };
 }
 

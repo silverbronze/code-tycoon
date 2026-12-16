@@ -71,6 +71,8 @@ function readTail(file) {
     if (o.type === 'session_meta' || o.type === 'turn_context') { if (o.payload?.cwd) cwd = o.payload.cwd; if (o.payload?.git?.branch) branch = o.payload.git.branch; continue; }
     if (o.type === 'event_msg') {
       const it = o.payload?.type === 'item_completed' ? o.payload.item : null;
+      if (o.payload?.type === 'user_message') parts = []; // rollouts from before item_completed
+      else if (o.payload?.type === 'agent_message' && o.payload.message?.trim()) parts = [o.payload.message.trim()];
       if (it?.type === 'UserMessage') parts = [];
       else if (it?.type === 'AgentMessage') {
         const t = (it.content || []).map(c => c?.text || '').join('').trim();
