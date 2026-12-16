@@ -18,6 +18,7 @@ import { goBack } from './nav';
 import { cost as spend, costLabel, costTip } from './view';
 import { settingsButton } from './settings';
 import { openHistory } from './history';
+import { showEl } from './motion';
 
 const SPEEDS = [1, 10, 60, 300, 1800, 7200];
 // entry points (schematic top band): what each kind is, in the inspector and tooltip
@@ -410,7 +411,7 @@ export class CityView {
     e.compass.style.visibility = schem ? 'hidden' : '';
     // the domain map's own panel takes the left; the open sessions lead the task log instead
     // '' (not 'flex') so the stylesheet decides: .panel is flex, and hidden on phones
-    e.left.style.display = which === 'domain' ? 'none' : '';
+    showEl(e.left, which !== 'domain');
     this.renderLog();
     e.levelChip.style.display = notCity ? 'none' : '';
     e.cityOpts.style.display = notCity ? 'none' : '';
@@ -487,11 +488,9 @@ export class CityView {
     this.els.tabDigest.classList.toggle('on', which === 'digest');
     this.els.tabReview.classList.toggle('on', which === 'review');
     this.els.tabInsights.classList.toggle('on', which === 'insights');
-    (this.els.log.parentElement as HTMLElement).style.display = which === 'log' ? '' : 'none';
-    this.els.inspect.style.display = which === 'inspect' ? '' : 'none';
-    this.els.digest.style.display = which === 'digest' ? '' : 'none';
-    this.els.reviewList.style.display = which === 'review' ? '' : 'none';
-    this.els.insights.style.display = which === 'insights' ? '' : 'none';
+    const { log, inspect, digest, reviewList, insights } = this.els;
+    const tabs: [HTMLElement, Tab][] = [[log.parentElement as HTMLElement, 'log'], [inspect, 'inspect'], [digest, 'digest'], [reviewList, 'review'], [insights, 'insights']];
+    for (const [el, t] of tabs) showEl(el, which === t);
     if (which !== 'digest' && this.tiesShown) { this.tiesShown = null; this.world.showTies(null); }
   }
 
@@ -812,6 +811,7 @@ export class CityView {
   setMode(m: 'live' | 'replay') {
     if (this.mode === m) return;
     this.mode = m;
+    this.root.toggleAttribute('data-still', m === 'replay'); // replayed lists change many times a second: no slides (motion.ts)
     this.els.modeBadge.textContent = m === 'live' ? 'LIVE' : 'REPLAY';
     this.els.modeBadge.className = 'mode ' + m;
     this.els.goLive.classList.toggle('show', m === 'replay');
@@ -1113,7 +1113,7 @@ export class CityView {
   private toggleDrawer(force?: boolean) {
     const d = this.els.drawer;
     const on = force ?? d.style.display === 'none';
-    d.style.display = on ? '' : 'none';
+    showEl(d, on);
     this.els.bell.classList.toggle('on', on);
     this.root.classList.toggle('drawer-open', on); // the drawer lists the same alerts as the toasts
     if (on) this.renderAlerts();

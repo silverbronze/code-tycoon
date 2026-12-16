@@ -10,7 +10,8 @@ import { permSwitch, nextPerm, type PermMode } from './permswitch';
 import { api, live, type Reply, type Conversation, type NextMode, type NextPreview } from './api';
 import { h, morph, every, ago, autoGrow, keepPlace } from './util';
 import { keepRead } from './convfold';
-import { isSend } from './enter';
+import { isSend, sendHint, SEND_KEY } from './enter';
+import { showEl } from './motion';
 import { ConvList } from './conv';
 import { goBack } from './nav';
 import { thinking } from './thinking';
@@ -87,8 +88,8 @@ export class ChatView {
   private scrolled() {
     const s = this.scroller, below = s.scrollHeight - s.scrollTop - s.clientHeight;
     this.atEnd = below < 80;
-    this.upBtn.hidden = s.scrollTop < s.clientHeight;
-    this.downBtn.hidden = below < s.clientHeight / 2;
+    showEl(this.upBtn, s.scrollTop >= s.clientHeight);
+    showEl(this.downBtn, below >= s.clientHeight / 2);
   }
 
   // Until the conversation arrives: the header with its back button and a moving "loading" line,
@@ -243,8 +244,8 @@ class Composer {
   private seq = 0;
 
   constructor(private view: ChatView) {
-    this.ta = h('textarea', { class: 'ch-input', rows: 1, enterkeyhint: 'send', placeholder: matchMedia('(pointer: coarse)').matches ? 'Next prompt…' : 'Next prompt…  (Enter sends, Shift+Enter for a new line)' }) as HTMLTextAreaElement;
-    this.sendBtn = h('button', { class: 'ch-send', onclick: () => this.send(), title: 'Send' }, 'Send') as HTMLButtonElement;
+    this.ta = h('textarea', { class: 'ch-input', rows: 1, placeholder: 'Next prompt…' + sendHint() }) as HTMLTextAreaElement;
+    this.sendBtn = h('button', { class: 'ch-send', onclick: () => this.send(), title: `Send (${SEND_KEY})` }, 'Send') as HTMLButtonElement;
     this.modes = h('div', { class: 'ch-modes', role: 'radiogroup', 'aria-label': 'How to send it' });
     this.hint = h('div', { class: 'ch-hint' });
     this.modeBtn = h('button', { class: 'ch-modebtn', 'aria-haspopup': 'true', 'aria-expanded': 'false', title: 'How to send it', onclick: () => { this.modesOpen = !this.modesOpen; this.draw(); } }) as HTMLButtonElement;
@@ -256,7 +257,6 @@ class Composer {
     attachable(this.el);
     autoGrow(this.ta);
     this.ta.addEventListener('keydown', e => {
-      // touch keyboards too: their Enter key says "send" (enterkeyhint), so it must not add a line
       if (isSend(e)) { e.preventDefault(); if (!e.repeat) this.send(); }
     });
     this.ta.addEventListener('input', () => this.typed());

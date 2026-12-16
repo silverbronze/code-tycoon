@@ -15,10 +15,11 @@ import { effortLabel, usualModel, type ModelData } from './modelchoice';
 import { foldReply, phoneReply, showsAsWorking, waitsOnYou } from './phonelist';
 import { withoutSessions } from './sessiontasks';
 import { pickAuto, type SugCand } from './autosug';
-import { enterSends } from './enter';
+import { enterSends, sendHint, SEND_KEY } from './enter';
 import './board.css';
 import { cityHash } from './routes';
 import { ConvBox } from './conv';
+import { glide, swap } from './motion';
 import { answered } from './busy';
 import { guess, pendingTask, startStage, withPending, idFor, sendTask, type Unsent } from './sending';
 import { attachable, attachButton, clearFiles, promptOf, uploading } from './attach';
@@ -108,21 +109,21 @@ export class BoardPanel {
   // analytics: the Analytics page's box (askbox.ts): the same board, only the tasks written there
   constructor(private opts: { phone?: boolean; analytics?: boolean; onChange?: () => void } = {}) {
     this.touch = !!opts.phone || matchMedia('(pointer: coarse)').matches;
-    // Enter sends (enter.ts); a list goes in by pasting or with Shift+Enter
-    this.text = h('textarea', { class: 'bd-text', rows: 2, 'data-k': 'new', 'aria-label': opts.analytics ? 'Ask about the analytics' : 'New task', placeholder: opts.analytics ? 'Ask about your usage, sessions, models, tokens or tools, or give a task about them' : opts.phone ? 'A task for any project, or a list of them' : 'Describe a task, or paste a list. Each runs in its project.',
+    // Ctrl+Enter sends (enter.ts)
+    this.text = h('textarea', { class: 'bd-text', rows: 2, 'data-k': 'new', 'aria-label': opts.analytics ? 'Ask about the analytics' : 'New task', placeholder: opts.analytics ? 'Ask about your usage, sessions, models, tokens or tools, or give a task about them' + sendHint() : opts.phone ? 'A task for any project, or a list of them' + sendHint() : 'Describe a task, or paste a list. Each runs in its project.',
       ...enterSends(() => this.add()) });
     this.fitText = autoGrow(this.text);
     this.offView = view.on(() => this.render()); // amounts follow the unit (share of the week or dollars)
     this.pick = h('select', { class: 'bd-sel', title: 'Which project the task is for', 'aria-label': 'Project', onchange: () => this.model.paint() }, h('option', { value: '' }, 'Find the project for me'));
     this.model = modelPick(() => this.modelData(this.pick.value || null));
-    this.addBtn = h('button', { class: 'chip go', onclick: () => this.add() }, opts.analytics ? 'Ask' : 'Add task');
+    this.addBtn = h('button', { class: 'chip go', title: SEND_KEY, onclick: () => this.add() }, opts.analytics ? 'Ask' : 'Add task');
     this.addErr = h('div', { class: 'bd-err' });
     this.todoEl = h('div', { class: 'bd-todo' });
     this.listEl = h('div', { class: 'bd-list' });
     const compose = h('div', { class: 'bd-compose' }, this.text,
       h('div', { class: 'bd-row' }, opts.analytics ? null : this.pick, this.model.el,
         permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, scope: 'for the tasks you add here', box: this.text }),
-        attachButton(() => this.text), opts.phone ? null : h('span', { class: 'bd-hint', title: 'Shift+Enter adds a line' }, 'Enter'), this.addBtn),
+        attachButton(() => this.text), opts.phone ? null : h('span', { class: 'bd-hint', title: `${SEND_KEY} sends, Enter adds a line` }, SEND_KEY), this.addBtn),
       this.addErr);
     this.el = opts.phone
       ? h('section', { class: 'board phone-board' + (opts.analytics ? ' an-board' : '') }, compose, this.todoEl, this.listEl, this.finEl)
@@ -223,7 +224,7 @@ export class BoardPanel {
     if (given == null) { this.text.value = ''; clearFiles(this.text); this.fitText(); } this.pick.value = ''; this.model.paint();
     if (matchMedia('(pointer: coarse)').matches) this.text.blur(); // the keyboard would cover the new row
     this.render();
-    this.listEl.querySelector(`[data-key="row:${id}"]`)?.scrollIntoView({ block: 'nearest' });
+    this.listEl.querySelector(`[data-key="row:${id}"]`)?.scrollIntoView({ block: 'nearest', behavior: glide() });
     answered();
     try {
       const task = await sendTask(() => api.addTask(b), () => !!this.data?.tasks.some(t => t.id === id));
@@ -338,7 +339,7 @@ export class BoardPanel {
     this.opts.onChange?.();
   }
   private typingIn(a: Element | null) { return !!a && this.el.contains(a) && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT'); }
-  // the new-task box is never redrawn, so it holds nothing back: it keeps focus after Enter, and
+  // the new-task box is never redrawn, so it holds nothing back: it keeps focus after a send, and
   // the sent task (and everything after it) stayed invisible until the user clicked elsewhere
   private typing() { const a = document.activeElement; return this.touch && a !== this.text && this.typingIn(a); }
 
@@ -461,7 +462,7 @@ export class BoardPanel {
         phone && this.unfolded.has(key) ? h('button', { class: 'chip ghost bd-less', onclick: () => { this.unfolded.delete(key); this.render(); } }, 'Less') : null),
       r.canFollow && !running ? h('div', { class: 'bd-answer' }, note,
         permSwitch(r.perm, m => this.replyAct(r, 'perm', { mode: m }), { disabled: busy, scope: 'for follow-ups of this session' }),
-        h('button', { class: 'chip', disabled: busy, title: 'One more turn of the same session, run in the background in its folder (Enter)', onclick: send }, 'Send follow-up'), sug) : null,
+        h('button', { class: 'chip', disabled: busy, title: 'One more turn of the same session, run in the background in its folder (' + SEND_KEY + ')', onclick: send }, 'Send follow-up'), sug) : null,
       this.err(key));
   }
   // a live permission request: Claude waits on it right now (server/perms.mjs). Built once, then
@@ -611,7 +612,7 @@ export class BoardPanel {
     note.value = this.drafts.get(key) || ''; autoGrow(note);
     const sug = this.suggestable(note, key, 'task', t.id, `${t.runs.length}:${t.runs.at(-1)?.ended || 0}:${t.state}`, 'A follow-up for the same session', true);
     return h('div', { class: 'bd-answer' }, note,
-      h('button', { class: 'chip', disabled: busy, title: 'One more turn of the same session (Enter)', onclick: send }, 'Send follow-up'), sug);
+      h('button', { class: 'chip', disabled: busy, title: 'One more turn of the same session (' + SEND_KEY + ')', onclick: send }, 'Send follow-up'), sug);
   }
 
   // a finished task whose branch did not merge: until it does, its work is only on that branch
@@ -1056,7 +1057,7 @@ export class BoardPanel {
       ...enterSends(() => { if (canFollow && this.said(note, t.id) != null) again(); }),
       oninput: () => this.drafts.set(key, note.value) });
     note.value = this.drafts.get(key) || ''; autoGrow(note);
-    // the button also goes on with an empty box; Enter needs words
+    // the button also goes on with an empty box; Ctrl+Enter needs words
     const again = async () => { if (uploading(note)) { this.said(note, t.id); return; } await this.act(t, 'again', { note: promptOf(note) }, t.id); if (!this.errors.has(t.id)) this.drafts.delete(key); this.sent(note, t.id); };
     const answered = t.asks.filter(a => a.answer != null && a.answer !== '(closed)');
     const canFollow = t.runs.length && !t.open && (t.state === 'done' || t.state === 'failed' || t.state === 'stopped');
@@ -1108,7 +1109,7 @@ export class BoardPanel {
   private modelName(id: string) { return this.data?.models?.find(m => m.id === id)?.label || id.replace(/^claude-/, ''); }
 
   // A running Agent SDK task: what it did last (newest at the bottom), what it last said, and
-  // a box to message it while it works (Enter sends, Shift+Enter is a new line)
+  // a box to message it while it works (Ctrl+Enter sends, Enter is a new line)
   // (log: only when the session's transcript can't be read; else the conversation shows it all)
   private work(t: BoardTask, busy: boolean, log: boolean) {
     const live = t.live!, key = t.id + ':say';
@@ -1252,6 +1253,6 @@ function showOutput(t: BoardTask, tracked: boolean) {
         h('button', { class: 'chip go', onclick: close }, 'Close'))));
   addEventListener('keydown', esc);
   document.body.append(wrap);
-  api.taskOutput(t.id).then(r => { body.replaceChildren(...inlineMd(r.text || r.summary || 'The session left no reply.')); })
+  api.taskOutput(t.id).then(r => swap(body, () => body.replaceChildren(...inlineMd(r.text || r.summary || 'The session left no reply.'))))
     .catch(() => { body.textContent = t.summary || 'Could not read the session.'; });
 }

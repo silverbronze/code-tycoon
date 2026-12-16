@@ -1,6 +1,7 @@
 import { api, live, type PulseT, type PulseDetail, type ProcBreakdown, type IdleScan, type IdleProc, type StopResult } from './api';
 import { h, skeleton, put, morph, heldBy, ago, dur, every } from './util';
 import { cityHash } from './routes';
+import { showEl, swap } from './motion';
 
 const GB = 1024 ** 3;
 const gb = (n: number) => (n / GB).toFixed(n < 10 * GB ? 1 : 0);
@@ -120,7 +121,7 @@ export class Pulse {
   private load(key: string) {
     const pop = this.pop;
     if (!pop) return;
-    api.pulseDetail(key).then(d => { if (this.pop === pop) { pop.innerHTML = ''; put(pop, this.body(d)); this.place(this.el.querySelector(`[data-k="${key}"]`)); } })
+    api.pulseDetail(key).then(d => { if (this.pop === pop) { swap(pop, () => { pop.innerHTML = ''; put(pop, this.body(d)); }); this.place(this.el.querySelector(`[data-k="${key}"]`)); } })
       .catch(() => { if (this.pop === pop) pop.textContent = 'Could not load this.'; });
   }
 
@@ -242,7 +243,7 @@ export class Pulse {
       const items = idle.items.filter(i => !this.gone.has(i.pid));
       const allSess = items.filter(i => i.kind === 'session');
       const sess = allSess.filter(i => !this.stopping.has(i.pid));
-      if (!items.length) { box.replaceChildren(); box.style.display = 'none'; return; }
+      if (!items.length) { showEl(box, false); box.replaceChildren(); return; }
       // the first click arms the button, the second one stops
       const confirmBtn = (key: string, label: string, pick: () => IdleProc[], cls = '') => {
         const busy = key === 'all' ? !sess.length : this.stopping.has(Number(key));
@@ -265,7 +266,7 @@ export class Pulse {
         };
         return b;
       };
-      box.style.display = '';
+      showEl(box, true);
       box.replaceChildren(
         h('div', { class: 'pp-idle-head' },
           h('div', {}, h('b', {}, `${items.length} idle, holding ${mb(sum(items))}`),

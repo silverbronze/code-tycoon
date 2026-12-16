@@ -8,6 +8,7 @@ import { view, cost, pctOfWeek, customizeButton, unitNote } from './view';
 import { TABS, tabOf, type Tab } from './analytics';
 import { cityHash } from './routes';
 import { AskBox } from './askbox';
+import { showEl } from './motion';
 import { barsSvg, dayTicks, tickPos, shares, compact, mins } from './charts';
 
 // Analytics (#/analytics/<tab>): every number and every project, so the home page can stay as
@@ -89,9 +90,9 @@ export class Overview {
       morph(s.sessions, tab === 'sessions' ? [this.sessions(ps, sessions), this.sessionTrends()] : null);
       morph(s.llm, tab === 'llm' ? this.llmTrends() : null);
       morph(s.projects, tab === 'projects' ? this.projects(ps) : null);
-      this.pulse.el.style.display = tab === 'usage' ? '' : 'none';
-      this.coach.el.style.display = tab === 'llm' ? '' : 'none';
-      this.setupAudit.el.style.display = tab === 'backup' ? '' : 'none';
+      showEl(this.pulse.el, tab === 'usage');
+      showEl(this.coach.el, tab === 'llm');
+      showEl(this.setupAudit.el, tab === 'backup');
     });
   }
   private slots: Record<'head' | 'usage' | 'sessions' | 'llm' | 'projects', HTMLElement> | null = null;

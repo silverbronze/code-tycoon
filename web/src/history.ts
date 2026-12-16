@@ -4,6 +4,7 @@
 // the map labels), closed with Esc, × or a click outside.
 import { api, type History, type HistRow, type HistQuery } from './api';
 import { h, skeleton } from './util';
+import { showEl } from './motion';
 import { cost as spend, costTip } from './view';
 
 const UNKNOWN = '(unknown)';
@@ -57,7 +58,7 @@ export function openHistory(pid: string, name: string, onOpenTask?: (id: string)
       ...d.accounts.map(a => h('option', { value: a.a }, `${a.a === UNKNOWN ? 'Account unknown' : a.a} (${a.n})`)));
     acctSel.value = keep;
     // one account and nothing unknown: nothing to choose
-    acctSel.style.display = d.accounts.length > 1 || acctSel.value ? 'block' : 'none';
+    showEl(acctSel, !!(d.accounts.length > 1 || acctSel.value), 'block');
   }
 
   function paintNote(d: History) {
