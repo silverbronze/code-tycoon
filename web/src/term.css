@@ -1,59 +1,26 @@
-/* A task's conversation while it works (conv.ts, ConvBox with `term`): a terminal. Every command
-   with its output and everything the model writes, in one monospaced column on black. Nothing is
-   folded away; long output stops after a few lines until clicked. */
-.one-task .cv-box.term { --bg: #0c0c0c; --text: #e6e6e6; --muted: #9c9c9c; --line: rgba(255, 255, 255, 0.14); --line-2: rgba(255, 255, 255, 0.3); --panel-solid: #1a1a1a;
-  color-scheme: dark; background: var(--bg); color: var(--text); padding-top: 18px; padding-bottom: 22px; }
-.term .cv-list { --cv-ok: #4ec27f; --cv-bad: #f2705b; --cv-warn: #dba842; --cv-add: #7fd6a0; --cv-del: #f59a8b; --cv-quiet: #9c9c9c; --cv-well: transparent; --cv-ui: var(--mono);
-  font: 12.5px/1.6 var(--mono); gap: 12px; }
-.term .cv-chev { display: none; }
+/* A task's conversation while it works (conv.ts, ConvBox with `term`): the session as text, as a
+   working session reads in VS Code. Every command with its output and everything the model writes,
+   nothing folded away; long output stops after a few lines until clicked. The dots and the line
+   between them are the rail in conv.css; what came back hangs under its call on an elbow.
+   Same light page as the rest: "terminal style" was never about black (the user, 2026-12-16). */
+.tm-you { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 12px; background: #f3f3f3; padding: 7px 11px; margin: 10px 0; }
+.tm-quiet { color: var(--cv-quiet); }
+.tm-cmd { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tm-cmd b { font-weight: 600; margin-right: 6px; }
 
-/* a line and its mark: > your words, ● the model's words and calls */
-.tm { position: relative; padding-left: 2ch; min-width: 0; overflow-wrap: anywhere; }
-.tm::before { content: '●'; position: absolute; left: 0; top: 0; color: var(--text); }
-.tm-you { white-space: pre-wrap; background: rgba(255, 255, 255, 0.09); padding: 4px 1ch 4px 3ch; margin-left: -1ch; }
-.tm-you::before { content: '>'; left: 1ch; top: 4px; color: var(--cv-quiet); }
-.tm-think { color: var(--cv-quiet); }
-.tm-think::before { content: '✻'; color: var(--cv-quiet); }
-.tm-note { color: var(--cv-quiet); }
-.tm-note::before { content: '─'; color: var(--cv-quiet); }
-.tm.ok::before { color: var(--cv-ok); }
-.tm.bad::before { color: var(--cv-bad); }
-.tm.warn::before { color: var(--cv-warn); }
-.tm.live::before { animation: cv-blink 1.2s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .tm.live::before { animation: none; } }
-.tm-cmd { white-space: pre-wrap; }
-.tm-cmd b { font-weight: 700; }
-.tm-cmd i { font-style: normal; color: var(--cv-quiet); }
-
-/* what came back, hung under its call */
-.tm-out { position: relative; padding-left: 3ch; color: var(--cv-quiet); }
-.tm-out::before { content: '⎿'; position: absolute; left: 0; top: 0; }
-.tm-out.err { color: var(--cv-del); }
-.tm-out pre { margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
-.tm-out pre span { display: block; min-height: 1.6em; padding: 0 1ch; color: var(--text); }
-.tm-out pre span.add { background: rgba(78, 194, 127, 0.2); }
-.tm-out pre span.del { background: rgba(242, 112, 91, 0.2); }
+/* what came back */
+.tm-out { position: relative; margin-top: 2px; padding-left: 18px; color: var(--cv-quiet); font-size: 12px; overflow-wrap: anywhere; }
+.tm-out::before { content: ''; position: absolute; left: 3px; top: 0; width: 9px; height: 0.75em; border: solid #b4b4b4; border-width: 0 0 1px 1px; border-bottom-left-radius: 5px; }
+.tm-out pre { margin: 0; font: 11.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tm-out.err pre { color: var(--cv-del); }
+.tm-out pre span { display: block; min-height: 1.55em; padding: 0 8px; color: var(--text); }
+.tm-out pre span.add { background: #e4f3e7; }
+.tm-out pre span.del { background: #fbe5e2; }
 .tm-out pre span.gap { color: var(--cv-quiet); }
 .tm-more { border: 0; background: none; padding: 0; font: inherit; color: var(--cv-quiet); cursor: pointer; }
 .tm-more:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 
-/* the model's Markdown on black */
-.term .cv-text { padding: 0 0 0 2ch; line-height: inherit; }
-.term :is(.cv-text, .cv-thought, .cv-brief) code { background: rgba(255, 255, 255, 0.12); font-size: 1em; }
-.term :is(h3, h4) { font-size: 1em; font-weight: 700; }
-.term .ch-pre { font-size: 1em; background: transparent; max-height: none; }
-.term .ch-pre.diff .add { background: rgba(78, 194, 127, 0.2); }
-.term .ch-pre.diff .del { background: rgba(242, 112, 91, 0.2); }
-
 /* the last line: what it is doing, for how long */
-.term .cv-work { padding: 0; flex-wrap: wrap; }
-.term .cv-work .th { color: var(--text); }
-.tm-meta { margin-left: 1ch; color: var(--cv-quiet); white-space: pre-wrap; }
-@media (pointer: coarse) { .term .cv-list { font-size: 13px; } .tm-more { padding: 8px 0; } }
-
-/* no header above it: the window's whole height is the session and the box that messages it */
-.one-task.working .bd-conv { border-top: 0; }
-.one-task .tp-stop { display: contents; }
-.one-task .tp-row .vc-lang { display: none; }
-.one-task .tp-row .vc.docked .vc-btn { width: 34px; height: 34px; }
-@media (max-width: 600px) { .one-task .tp-row .vc.docked .vc-btn { width: 44px; height: 44px; } }
+.term .cv-work { flex-wrap: wrap; }
+.tm-meta { margin-left: 8px; white-space: pre-wrap; }
+@media (pointer: coarse) { .tm-more { padding: 8px 0; } }

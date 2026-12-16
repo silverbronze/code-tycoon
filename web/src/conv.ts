@@ -4,7 +4,8 @@
 // unfolds to the calls: the command and its output, the diff, the lines read.
 // - ConvList: the nodes and what is open; the session page (chat.ts) morphs them into its list.
 // - ConvBox: a conversation that loads and follows itself, for an open task on the board.
-//   With `term` (a task's page while it works) it is a terminal instead: nothing folded (term.css).
+//   With `term` (a task's page while it works) nothing is folded: each call with its output (term.css).
+// Both are one column of text with a dot per step, joined by a thin line (the rail, conv.css).
 // No three.js here: the phone uses this too.
 import './conv.css';
 import './term.css';
@@ -92,25 +93,25 @@ export class ConvList {
         h('button', { class: 'cv-more', 'aria-expanded': String(on), onclick: () => this.toggle(key) }, on ? 'Show less' : 'Show more', chevron())));
   }
 
-  // ---------------------------------------------------------------- as a terminal
+  // ---------------------------------------------------------------- while it works: nothing folded
   // the first lines of a text, the rest behind "… +12 lines"
   private cutTo(key: string, text: string, max: number, draw: (s: string) => Node = pre): Child[] {
     const c = cutRows(text, max), on = this.open.has(key);
     return [draw(on ? text : c.text), c.more ? h('button', { class: 'tm-more', 'aria-expanded': String(on), onclick: () => this.toggle(key) }, on ? 'Show less' : `… +${plural(c.more, 'line')}`) : null];
   }
-  you(key: string, text: string) { return h('div', { class: 'tm tm-you', 'data-key': key, dir: 'auto' }, text); }
+  you(key: string, text: string) { return h('div', { class: 'tm-you', 'data-key': key, dir: 'auto' }, text); }
   private line(m: ConvMsg, i: number, o: Opts): Child {
     const key = keyOf(m, i);
     if (m.k === 'user') return this.you(key, m.text);
-    if (m.k === 'text') return h('div', { class: 'tm cv-text', 'data-key': key }, ...md(m.text));
-    if (m.k === 'note') return h('div', { class: 'tm tm-note', 'data-key': key }, m.text);
-    if (m.k === 'think') return h('div', { class: 'tm tm-think', 'data-key': key }, thoughtWords(m.ms), m.text ? h('div', { class: 'cv-thought' }, ...md(m.text)) : null);
+    if (m.k === 'text') return h('div', { class: 'cv-text', 'data-key': key }, ...md(m.text));
+    if (m.k === 'note') return h('div', { class: 'cv-step tm-quiet none', 'data-key': key }, m.text);
+    if (m.k === 'think') return h('div', { class: 'cv-step tm-quiet none', 'data-key': key }, thoughtWords(m.ms), m.text ? h('div', { class: 'cv-thought' }, ...md(m.text)) : null);
     if (m.k !== 'tool') return this.msg(m, i, o);
     const end = endOf(m, o.live), words = resultWords(m), edit = m.lang === 'diff' || m.tool === 'Write';
     const arg = cutRows(callArg(m), 4), on = this.open.has(key);
     const out = (cls: string, ...kids: Child[]) => h('div', { class: 'tm-out' + cls }, ...kids);
-    return h('div', { class: 'tm ' + (end === 'live' ? 'live' : end === 'failed' ? 'bad' : end ? 'warn' : 'ok'), 'data-key': key },
-      h('div', { class: 'tm-cmd' }, h('b', {}, m.name), arg.text ? ['(', on ? callArg(m) : arg.text + (arg.more ? '…' : ''), ')'] as any : null),
+    return h('div', { class: 'cv-step ' + (end === 'live' ? 'live' : end === 'failed' ? 'bad' : end ? 'warn' : 'ok'), 'data-key': key },
+      h('div', { class: 'tm-cmd' }, h('b', {}, m.name), arg.text ? h('span', { class: m.tool === 'Agent' ? 'cv-plain' : 'cv-mono' }, on ? callArg(m) : arg.text + (arg.more ? '…' : '')) : null),
       m.tool === 'TodoWrite' ? out('', pre(m.input.replace(/^\[x\]/gm, '☒').replace(/^\[[~ ]\]/gm, '☐')))
         : end === 'live' ? out('', 'Running…')
         : end === 'stopped' && !m.out ? out('', 'Stopped')
@@ -201,7 +202,8 @@ const diff = (s: string) => h('pre', {}, ...s.split('\n').map(l => h('span', { c
 // An open task's conversation on the board. The board redraws its rows whole on every message, so
 // this element lives outside that: the row only holds an empty slot, and mount() puts it back
 // there with its scroll position after a redraw (data-side: morph() never looks at it).
-export type BoxTask = { sid: string | null; pid: string | null; text: string; live: boolean; stage: string | null; term?: Term | null };
+export type BoxTask = { sid: string | null; pid: string | null; text: string; live: boolean; stage: string | null; term?: Term | null;
+  end?: { dot: string; text: string } | null }; // where it stands now that it does not work: the last line
 export class ConvBox {
   private list = h('div', { class: 'cv-list' });
   private conv = new ConvList(this.list, () => {
@@ -261,7 +263,7 @@ export class ConvBox {
     const was = this.t;
     this.t = t;
     if (was.sid !== t.sid) { this.data = null; this.gone = false; this.conv.reset(); }
-    if (was.sid === t.sid && was.live === t.live && was.stage === t.stage && was.text === t.text && was.term?.since === t.term?.since && was.term?.note === t.term?.note) return;
+    if (was.sid === t.sid && was.live === t.live && was.stage === t.stage && was.text === t.text && was.term?.since === t.term?.since && was.term?.note === t.term?.note && was.end?.dot === t.end?.dot && was.end?.text === t.end?.text) return;
     this.draw(); this.load(); // also once more when it ends: its last words
   }
   mount(slot: Element) {
@@ -304,7 +306,8 @@ export class ConvBox {
       } }, `Show earlier messages (${more})`) : null,
       ...(d?.messages.length ? this.conv.nodes(d.messages, { from: more, live: this.t.live, pid: this.t.pid, term }) : [term ? this.conv.you('first', this.t.text) : this.conv.prompt('first', this.t.text, null)]),
       term ? h('div', { class: 'cv-work', 'data-key': 'working' }, thinking(this.t.sid || this.t.text.slice(0, 40), this.t.stage || 'Claude is working on it'), h('span', { class: 'tm-meta' }, this.meta())) :
-      this.t.live ? h('div', { class: 'cv-work', 'data-key': 'working' }, thinking(this.t.sid || this.t.text.slice(0, 40), this.t.stage || 'Claude is working on it'), this.t.stage ? h('span', {}, ' · ' + this.t.stage) : null) : null);
+      this.t.live ? h('div', { class: 'cv-work', 'data-key': 'working' }, thinking(this.t.sid || this.t.text.slice(0, 40), this.t.stage || 'Claude is working on it'), this.t.stage ? h('span', {}, ' · ' + this.t.stage) : null) :
+      this.t.end ? h('div', { class: 'cv-step cv-state ' + this.t.end.dot, 'data-key': 'state' }, this.t.end.text) : null);
     this.conv.measure();
     if (end && this.el.isConnected) this.el.scrollTop = this.el.scrollHeight;
   }

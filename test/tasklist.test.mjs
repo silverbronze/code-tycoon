@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-const { titleOf, chipOf, ofTask, isOf, termOf } = await import('../web/src/taskstate.ts');
+const { titleOf, chipOf, ofTask, isOf, termOf, dotOf } = await import('../web/src/taskstate.ts');
 const { pendingTask, withPending, onSent, tellSent, outbox, takeLost } = await import('../web/src/sending.ts');
 const { sideList, homeless } = await import('../web/src/sidelist.ts');
 const { taskHash, taskRoute, projectRoute } = await import('../web/src/routes.ts');
@@ -111,10 +111,30 @@ test('the task page finds a prompt on its way; one that did not go out keeps its
   assert.equal(takeLost(), null); // once
 });
 
-test('a task\'s page is a terminal while it works, and only then', () => {
+test('a task\'s page folds nothing while it works, and only then', () => {
   const steps = [{ n: 1, title: 'Look' }, { n: 2, title: 'Build' }];
   assert.deepEqual(termOf(t('a', 1, { state: 'running', steps, runs: [{ started: 5, step: 2 }] })), { since: 5, note: 'step 2 of 2: Build' });
   assert.deepEqual(termOf(t('a', 1, { state: 'routing', steps: [] })), { since: null, note: '' });
   for (const state of ['done', 'failed', 'stopped', 'needs-you', 'queued', 'ready']) assert.equal(termOf(t('a', 1, { state })), null);
   assert.equal(termOf(null), null);
+});
+
+test('the last line of a task\'s page has a dot in the colour of its state', () => {
+  const dot = o => dotOf(t('a', 1, { runs: [], ...o }));
+  assert.equal(dot({ state: 'done' }), 'ok');
+  assert.equal(dot({ state: 'done', ship: { state: 'live' } }), 'ok');
+  assert.equal(dot({ state: 'done', ship: { state: 'shipping' } }), 'live');
+  assert.equal(dot({ state: 'done', ship: { state: 'failed' } }), 'bad');
+  assert.equal(dot({ state: 'failed' }), 'bad');
+  assert.equal(dot({ state: 'needs-you' }), 'warn');
+  assert.equal(dot({ state: 'stopped' }), 'warn');
+  assert.equal(dot({ state: 'queued' }), 'none');
+});
+
+// regression: the header and the facts above the conversation came back once a task stopped working
+test('no bars above a conversation on the desktop: only a phone gets the header', () => {
+  const src = f => readFileSync(new URL('../web/src/' + f, import.meta.url), 'utf8');
+  assert.match(src('taskpage.ts'), /this\.phone \? this\.top : null/);
+  assert.match(src('chat.ts'), /this\.phone \? h\('div', \{ class: 'ch-head' \}/);
+  assert.match(src('board.ts'), /one-task' \}, this\.convEl,/); // the conversation comes first
 });
