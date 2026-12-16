@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import fs from 'node:fs';
-import { DATA_DIR } from './paths.mjs';
+import { DATA_DIR, setMoves } from './paths.mjs';
 
 // visualizer.db (before the rename) becomes codetycoon.db, WAL files with it
 function dbFile() {
@@ -99,6 +99,7 @@ export function kvGet(k) {
 export function kvSet(k, v) {
   db.prepare('INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run(k, JSON.stringify(v));
 }
+setMoves(kvGet('moves')); // renamed project folders (moves.mjs)
 
 export function tx(fn) {
   db.exec('BEGIN');

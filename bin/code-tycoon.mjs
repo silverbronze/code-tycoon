@@ -4,6 +4,7 @@
 // npx code-tycoon autostart install|uninstall - start the server at login
 // npx code-tycoon index [project]       - backfill one project (or all tracked)
 // npx code-tycoon audit | snapshot <target> | restore <source> - back up and rebuild the AI setup
+// npx code-tycoon move <old folder> <new folder> - a renamed project folder keeps its history
 // npx code-tycoon tunnel login | connect <relay url> --token <t> | off | status - reach this PC from anywhere
 // npx code-tycoon setup [--code <c>] | uninstall [--all] - the whole install in one command, and its undo
 import path from 'node:path';
@@ -54,6 +55,8 @@ if (cmd === 'start') {
   run('cli.mjs', args);
 } else if (cmd === 'audit' || cmd === 'protect' || cmd === 'snapshot' || cmd === 'restore') {
   run('setup/cli.mjs', args);
+} else if (cmd === 'move') {
+  run('moves-cli.mjs', args.slice(args.indexOf('move') + 1));
 } else if (cmd === 'tunnel') {
   run('tunnel-cli.mjs', args);
 } else if (cmd === 'setup' || cmd === 'uninstall') {
@@ -66,6 +69,7 @@ if (cmd === 'start') {
   npx code-tycoon autostart install    start the server hidden at every login
   npx code-tycoon autostart uninstall  stop starting it at login (removes the watchdog too)
   npx code-tycoon index [project]      backfill one project, or every tracked one
+  npx code-tycoon move <old> <new>     you renamed a project's folder: keep its history, tasks and settings
   npx code-tycoon audit [--json]       what of your AI setup and projects exists only on this disk
   npx code-tycoon protect [--to github|<folder>]
                                        put unpushed projects in private repos and keep them pushed

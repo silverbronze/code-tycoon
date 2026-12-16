@@ -77,6 +77,16 @@ fs.mkdirSync(SUMMARIZER_CWD, { recursive: true });
 // One canonical spelling per file. Windows hands us c:\x, C:\x, /c/x and C:/x
 // for the same path, so everything is folded to forward slashes and a lowercase
 // key. `norm` keeps the case for display, `key` is what we compare on.
+// Folders that were renamed (moves.mjs): transcripts keep naming the old one, which is read as
+// the new. Not while a real folder sits at the old path again: that is another project.
+let MOVES = [];
+export function setMoves(list) {
+  MOVES = (list || []).filter(m => { try { return fs.lstatSync(m.from).isSymbolicLink(); } catch { return true; } })
+    .map(m => ({ from: sameKey(m.from), to: m.to, slug: m.from.replace(/[^a-zA-Z0-9]/g, '-').toLowerCase() }));
+}
+// the transcript folder names (lowercase) a project has from before its folder moved
+export const formerSlugs = root => MOVES.filter(m => sameKey(m.to) === key(root)).map(m => m.slug);
+
 export function norm(p) {
   if (!p || typeof p !== 'string') return null;
   let s = p.trim().replace(/^["']|["']$/g, '').replace(/\\/g, '/');
@@ -87,6 +97,10 @@ export function norm(p) {
   // a git worktree under .claude/worktrees (board tasks, `claude --worktree`) is the project itself
   s = s.replace(/\/\.claude\/worktrees\/[^/]+(?=\/|$)/i, '');
   if (s.length > 3 && s.endsWith('/')) s = s.slice(0, -1);
+  if (MOVES.length) {
+    const k = sameKey(s), m = MOVES.find(m => k === m.from || k.startsWith(m.from + '/'));
+    if (m) s = m.to + s.slice(m.from.length);
+  }
   return s;
 }
 

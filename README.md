@@ -145,6 +145,8 @@ Click a habit for every time it happened: the session, the prompts involved, wha
 
 The screenshots show [shadcn-ui/taxonomy](https://github.com/shadcn-ui/taxonomy), an open-source Next.js app, after a dozen real Claude Code sessions. The analytics screenshot is Code Tycoon's own repo instead, where a month of real sessions gives the habits something to find.
 
+**Renamed a project's folder?** A project is known by its folder path. Run `npx code-tycoon move <old folder> <new folder>` after renaming it, then restart Code Tycoon: history, tasks, settings and task worktrees go to the new path.
+
 ## Back up and move your AI setup
 
 ```

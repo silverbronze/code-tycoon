@@ -46,9 +46,22 @@ export function fitDistricts(c: City) {
   }
 }
 
+// The project's folder was renamed: what this browser kept under its old id goes to the new one.
+function adopt(c: City) {
+  try {
+    for (const was of c.project.was || []) for (const k of ['vz-layout:', 'vz-dmlabels:']) {
+      const v = localStorage.getItem(k + was);
+      if (v == null) continue;
+      if (localStorage.getItem(k + c.project.id) == null) localStorage.setItem(k + c.project.id, v);
+      localStorage.removeItem(k + was);
+    }
+  } catch { /* nothing kept */ }
+}
+
 // Lay the saved moves over a freshly loaded city. A move that would now land on
 // another place (the server re-laid the city) is skipped.
 export function applyLayout(c: City) {
+  adopt(c);
   const o = load(c.project.id), all = places(c);
   let any = false;
   for (const r of all) {

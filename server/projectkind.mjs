@@ -9,7 +9,7 @@
 // Used by the overview, the task box's project picker and the setup audit, so all three agree.
 import fs from 'node:fs';
 import path from 'node:path';
-import { HOME, TRANSCRIPT_DIRS, OWN_DIR_RE, key, norm, slugFor, isTempPath } from './paths.mjs';
+import { HOME, TRANSCRIPT_DIRS, OWN_DIR_RE, key, norm, slugFor, formerSlugs, isTempPath } from './paths.mjs';
 
 const MARKERS = ['.git', 'package.json', 'pyproject.toml', 'requirements.txt', 'setup.py', 'Cargo.toml', 'go.mod', 'pom.xml',
   'build.gradle', 'build.gradle.kts', 'Gemfile', 'composer.json', 'deno.json', 'pubspec.yaml', 'mix.exs', 'CMakeLists.txt', 'Makefile',
@@ -45,8 +45,8 @@ function enclosingRepo(root) {
 const humanCache = new Map(); // key(root) -> { stamp, yes }
 export function typedIn(root) {
   const files = [];
-  for (const base of TRANSCRIPT_DIRS) {
-    const dir = path.join(base, slugFor(root));
+  for (const base of TRANSCRIPT_DIRS) for (const slug of [slugFor(root), ...formerSlugs(root)]) {
+    const dir = path.join(base, slug);
     try { for (const f of fs.readdirSync(dir)) if (f.endsWith('.jsonl')) { const p = path.join(dir, f); files.push({ p, t: fs.statSync(p).mtimeMs }); } } catch {}
   }
   if (!files.length) return true;

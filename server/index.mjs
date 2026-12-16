@@ -1,3 +1,4 @@
+import './moves-apply.mjs'; // first: queued folder moves, before anything reads a project
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';

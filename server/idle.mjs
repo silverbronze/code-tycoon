@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { db } from './db.mjs';
-import { CLAUDE_PROJECT_DIRS, slugFor } from './paths.mjs';
+import { CLAUDE_PROJECT_DIRS, slugFor, formerSlugs } from './paths.mjs';
 import { sessions as live } from './live.mjs';
 import { snapshot, forgetSnapshot, nodeLabel } from './system.mjs';
 
@@ -24,7 +24,7 @@ const sessionsQ = db.prepare(`SELECT s.id, s.title, s.last_prompt, s.first_ts, s
 // Only tracked projects are indexed; for the rest a transcript's creation and last
 // write stand in for the session's first and last activity, its first prompt for a title.
 function transcriptSessions(since, known) {
-  const names = new Map(db.prepare('SELECT name, root FROM projects WHERE root IS NOT NULL').all().map(r => [slugFor(r.root).toLowerCase(), r.name]));
+  const names = new Map(db.prepare('SELECT name, root FROM projects WHERE root IS NOT NULL').all().flatMap(r => [slugFor(r.root).toLowerCase(), ...formerSlugs(r.root)].map(s => [s, r.name])));
   const out = [];
   const dirs = [];
   for (const base of CLAUDE_PROJECT_DIRS) {

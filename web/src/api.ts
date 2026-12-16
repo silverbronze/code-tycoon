@@ -43,7 +43,7 @@ export interface Entry { kind: 'page' | 'http' | 'cli' | 'hook' | 'schedule'; m:
 // files changed in the same task or commit, and code that names a system.
 export interface Link { a: [number, number]; b: [number, number]; w: number; born: number; road: boolean; imp: number; task: number; commit: number; ref: number }
 export interface City {
-  project: { id: string; name: string; root: string; isGit: boolean; depth: number; w: number; h: number; t0: number };
+  project: { id: string; was?: string[]; name: string; root: string; isGit: boolean; depth: number; w: number; h: number; t0: number };
   districts: District[]; modules: Module[]; files: FileB[]; externals: External[];
   entries?: Entry[]; // where people, programs and the clock come into the code; absent from servers before 2026-11-26
   links: Link[]; fileEdges: [number, number][];

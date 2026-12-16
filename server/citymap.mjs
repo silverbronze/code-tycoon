@@ -11,6 +11,7 @@
 // birth time so a replay starts from empty ground.
 import path from 'node:path';
 import { db, kvGet, kvSet } from './db.mjs';
+import { formerIds } from './moves.mjs';
 import { scanProject, countFiles, scanRefs } from './codescan.mjs';
 import { key, rel, norm, HOME, isTempPath, CLAUDE_DIR } from './paths.mjs';
 import { roleResolver, styleOf } from './roles.mjs';
@@ -626,7 +627,7 @@ export function buildCity(pid) {
   };
 
   return {
-    project: { id: pid, name: proj.name, root, isGit: scan.isGit, depth: D, w: maxX - minX, h: maxZ - minZ, t0: T0 },
+    project: { id: pid, was: formerIds(pid), name: proj.name, root, isGit: scan.isGit, depth: D, w: maxX - minX, h: maxZ - minZ, t0: T0 },
     districts, modules: modulesOut, files, externals, entries, links, fileEdges,
     commits: scan.commits.map(({ files, ...c }) => c), resolveTarget,
     describe: { modules: [...modFiles].map(([id, files]) => ({ id, label: nodes[mainBlock.get(id)].label, files: files.length, sample: files.slice(0, 8).map(p => p.split('/').pop()), all: files })),
