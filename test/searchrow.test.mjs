@@ -35,11 +35,13 @@ test('two previews, with who said it and how many more there are', () => {
   assert.deepEqual(foundRow(chat({ title: null, titleHits: [] })).title, [['Session abcdefgh', false]]);
 });
 
-test('the line over the results counts, names a corrected word, and says when chats are missing', () => {
-  assert.equal(foundHead(result()), '3 chats');
-  assert.equal(foundHead(result({ total: 1, fixed: { drak: 'dark' } })), '1 chat with “dark”');
-  assert.equal(foundHead(result({ total: 0 })), 'No chat has this word');
-  assert.equal(foundHead(result({ total: 0, q: 'a b' })), 'No chat has all these words');
+test('the line over the results counts, names a corrected word, and says when sessions are missing', () => {
+  assert.equal(foundHead(result()), '3 sessions');
+  assert.equal(foundHead(result({ total: 440, all: 1057 })), '440 of 1,057 sessions');
+  assert.equal(foundHead(result({ total: 1, all: 20 })), '1 of 20 sessions');
+  assert.equal(foundHead(result({ total: 1, fixed: { drak: 'dark' } })), '1 session with “dark”');
+  assert.equal(foundHead(result({ total: 0 })), 'No session has this word');
+  assert.equal(foundHead(result({ total: 0, q: 'a b' })), 'No session has all these words');
   assert.equal(stillReading({ done: 10, total: 10, ready: true }), null);
-  assert.equal(stillReading({ done: 40, total: 100, ready: false }), 'Still reading older chats: 40%');
+  assert.equal(stillReading({ done: 40, total: 100, ready: false }), 'Still reading older sessions: 40%');
 });

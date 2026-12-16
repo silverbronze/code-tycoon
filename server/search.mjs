@@ -4,7 +4,7 @@
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { db } from './db.mjs';
-import { DATA_DIR, findTranscript } from './paths.mjs';
+import { DATA_DIR, claudeIds, findTranscript } from './paths.mjs';
 import { withoutTwins } from './gemini.mjs';
 import { searchTasks } from './board.mjs';
 
@@ -23,15 +23,17 @@ function fileOf(sid) {
 
 // One entry per session and per board task; a task's sessions are grouped under it.
 export function sources() {
-  const out = new Map(), files = new Map();
+  const out = new Map(), files = new Map(), agents = new Set();
   for (const r of db.prepare('SELECT session_id s, file, slug FROM transcripts WHERE agent_id IS NULL').all()) {
+    // a workflow's subagents (and its journal) were once indexed as sessions of their own
+    if (claudeIds(r.file).agentId) { agents.add(r.s); continue; }
     const l = files.get(r.s) || [];
     l.push({ file: r.file, agent: agentOf(r.slug) });
     files.set(r.s, l);
   }
   for (const [s, l] of files) if (l.length > 1) { const keep = new Set(withoutTwins(l.map(f => f.file))); files.set(s, l.filter(f => keep.has(f.file))); }
   for (const s of db.prepare('SELECT id, project_id pid, title, last_prompt p, last_ts ts FROM sessions').all())
-    out.set(s.id, { key: s.id, group: null, pid: s.pid, ts: s.ts, title: s.title || String(s.p || '').replace(/\s+/g, ' ').slice(0, 140) || null, files: files.get(s.id) || [] });
+    if (files.has(s.id) || !agents.has(s.id)) out.set(s.id, { key: s.id, group: null, pid: s.pid, ts: s.ts, title: s.title || String(s.p || '').replace(/\s+/g, ' ').slice(0, 140) || null, files: files.get(s.id) || [] });
   for (const t of searchTasks()) {
     const key = 'task:' + t.id;
     out.set(key, { key, group: key, pid: t.pid, ts: t.updated, title: t.title, docs: t.docs, files: [] });

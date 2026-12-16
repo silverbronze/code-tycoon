@@ -13,6 +13,16 @@ export function markEntry(hist: Hist = history) {
 
 export function cameFromApp(hist: Hist = history): boolean { return !!hist.state?.[MARK]; }
 
+// The phone's home search: its words stay with the history entry a found session was opened from,
+// so Back finds the results again, once. Any other way to the home starts with the task box.
+const WORDS = 'vzSearch';
+export function keepSearch(q: string, hist: Hist = history) { hist.replaceState({ ...(hist.state || {}), [WORDS]: q }, ''); }
+export function takeSearch(hist: Hist = history): string {
+  const { [WORDS]: q, ...rest } = hist.state || {};
+  if (q) hist.replaceState(rest, '');
+  return q || '';
+}
+
 // onclick for a back link: go back in history when there is an in-app page behind, otherwise let
 // the link's own href (the parent page) do its job.
 export function goBack(ev: Event, hist: Hist = history) {

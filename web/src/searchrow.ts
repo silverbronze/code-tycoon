@@ -35,8 +35,10 @@ export function foundRow(r: FoundChat, known?: (key: string) => Known | undefine
 // the line over the results
 export function foundHead(r: SearchResult): string {
   const fixed = Object.values(r.fixed);
-  const n = r.total ? `${r.total} ${r.total === 1 ? 'chat' : 'chats'}` : 'No chat has ' + (r.q.trim().includes(' ') ? 'all these words' : 'this word');
+  // of how many: a common word is in hundreds of them, which looks wrong beside the short list of tasks
+  const of = r.all ? ` of ${r.all.toLocaleString('en-US')}` : '';
+  const n = r.total ? `${r.total.toLocaleString('en-US')}${of} ${(r.all || r.total) === 1 ? 'session' : 'sessions'}` : 'No session has ' + (r.q.trim().includes(' ') ? 'all these words' : 'this word');
   return n + (fixed.length && r.total ? ` with “${fixed.join('”, “')}”` : '');
 }
-// the first build of the index takes a minute: say that older chats are still missing
-export const stillReading = (i: SearchResult['index']) => i.ready || i.total - i.done < 5 ? null : `Still reading older chats: ${Math.floor(i.done / Math.max(1, i.total) * 100)}%`;
+// the first build of the index takes a minute: say that older sessions are still missing
+export const stillReading = (i: SearchResult['index']) => i.ready || i.total - i.done < 5 ? null : `Still reading older sessions: ${Math.floor(i.done / Math.max(1, i.total) * 100)}%`;
