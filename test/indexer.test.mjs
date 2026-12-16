@@ -11,7 +11,7 @@ import { scratch } from './helpers.mjs';
 const TDIR = scratch('transcripts'), CODEX = scratch('codex');
 process.env.CODETYCOON_TRANSCRIPT_DIRS = TDIR;
 process.env.CODEX_HOME = CODEX;
-const { discover, indexFile, indexProject, setTracked, trackedSet, listProjects } = await import('../server/indexer.mjs');
+const { discover, indexFile, indexProject, setTracked, trackedSet, listProjects, setProjectName } = await import('../server/indexer.mjs');
 const { db } = await import('../server/db.mjs');
 const { slugFor, projectId, norm } = await import('../server/paths.mjs');
 
@@ -194,6 +194,20 @@ test('setTracked keeps the kv list and the projects column in step', () => {
   setTracked(p.pid, false);
   assert.ok(!trackedSet().has(p.pid));
   assert.equal(one('SELECT tracked FROM projects WHERE id=?', p.pid).tracked, 0);
+});
+
+test('a project can go by its address, and keeps it when it is discovered again', () => {
+  const p = project();
+  fs.writeFileSync(p.file, prompt(p.root, p.sid, 0, 'x', 'u1'));
+  discover();
+  const name = () => db.prepare('SELECT name, root FROM projects WHERE id=?').get(p.pid);
+  const folder = name().name;
+  assert.deepEqual(setProjectName(p.pid, ' https://codetycoon.dev/ '), { name: 'codetycoon.dev' });
+  discover();
+  assert.equal(name().name, 'codetycoon.dev');
+  assert.equal(setProjectName(p.pid, '').name, folder);
+  assert.match(setProjectName(p.pid, 'x'.repeat(81)).error, /too long/);
+  assert.equal(setProjectName('no/such', 'x').error, 'unknown project');
 });
 
 test('listProjects hides temp folders unless asked for everything', () => {
