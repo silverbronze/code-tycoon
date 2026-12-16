@@ -4,17 +4,13 @@
 import type { BoardTask, OpenSession, PermRequest, Reply } from './api';
 import { chatHash, needsAnswer } from './phonelist';
 import { taskHash } from './routes';
-import { chipOf, shipBusy, titleOf, waits } from './taskstate';
+import { chipOf, isFinished, taskNeeds, titleOf, waits } from './taskstate';
 
 // href null: a session Code Tycoon can't open (its project isn't tracked)
 export type SideRow = { key: string; href: string | null; cls: string; label: string; project: string; title: string; full: string; at: number; i: number;
   asks?: boolean }; // Claude waits for an answer right now
 export type SideList = { needs: SideRow[]; working: SideRow[]; finished: SideRow[] };
 
-// a question, a merge that stuck, a way to go live that was never confirmed: the same things the
-// board's own "Needs you" has a card for
-export const taskNeeds = (t: BoardTask) => !t.pending && (waits(t) || t.open > 0 || t.state === 'done' && t.ship?.state === 'unconfirmed');
-const over = (t: BoardTask) => t.state === 'failed' || t.state === 'stopped' || t.state === 'done' && !shipBusy(t);
 const endOf = (t: BoardTask) => t.ended ?? t.runs.at(-1)?.ended ?? t.updated;
 const replyNeeds = (r: Reply) => !!r.follow?.error || !!r.follow?.asks?.length || needsAnswer(r.text);
 // a request no page of its own can show: the home keeps its card
@@ -25,7 +21,7 @@ export function sideList(tasks: BoardTask[], sessions: OpenSession[], replies: R
   const asked = perms.filter(p => p.until > now);
   const askedTasks = new Set(asked.map(p => p.owner.kind === 'task' ? p.owner.id : ''));
   for (const t of tasks) {
-    const needs = taskNeeds(t) || askedTasks.has(t.id), done = over(t);
+    const needs = taskNeeds(t) || askedTasks.has(t.id), done = isFinished(t);
     const chip = chipOf(t);
     const [cls, label] = needs && !waits(t) && t.ship?.state !== 'unconfirmed' ? ['needs-you', 'Needs you'] : chip;
     out[needs ? 'needs' : done ? 'finished' : 'working'].push({ key: 't:' + t.id, href: taskHash(t.id), cls, label, project: t.project || '', title: titleOf(t), full: t.text.slice(0, 300),

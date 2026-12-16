@@ -10,7 +10,7 @@
 import './conv.css';
 import './term.css';
 import { api, type Conversation, type ConvMsg } from './api';
-import { h, morph, every, heldBy, keepPlace, shortTime, scrollerOf } from './util';
+import { h, morph, every, heldBy, keepPlace, shortTime, scrollerOf, skeleton } from './util';
 import { md } from './md';
 import { glide } from './motion';
 import { thinking } from './thinking';
@@ -213,6 +213,9 @@ export class ConvBox {
   el = h('div', { class: 'cv-box', 'data-side': '', tabindex: '0', role: 'log', 'aria-label': 'The conversation' }, this.list);
   private t: BoxTask;
   private data: Conversation | null = null;
+  // opened on a conversation that is still on its way: nothing is shown as if it were all there is
+  // (the prompt alone, then everything, looked like a page that loads twice)
+  loading: boolean;
   private gone = false; // its transcript is not indexed: only the prompt shows
   private busy = false;
   private limit = 400;
@@ -225,8 +228,8 @@ export class ConvBox {
   // onFollow: it started or stopped following the last line (the task's page shows its ↓ button)
   private place: Place;
   // id: its task, for its place after a reload
-  constructor(id: string, t: BoxTask, private onFollow: (on: boolean) => void = () => {}) {
-    this.t = t;
+  constructor(id: string, t: BoxTask, private onFollow: (on: boolean) => void = () => {}, private onReady: () => void = () => {}) {
+    this.t = t; this.loading = !!t.sid;
     this.el.addEventListener('scroll', () => this.scrolled(), { passive: true });
     // a taller prompt box or a picture that loaded: the last line stays in view
     this.ro = new ResizeObserver(() => {
@@ -284,9 +287,17 @@ export class ConvBox {
       const r = await api.conversation(sid, this.limit, this.data?.ver || '');
       if (sid !== this.t.sid) return;
       this.gone = false;
+      const first = this.loading; this.loading = false;
       // reading further up: what is on screen stays, though the server sends a later stretch
       if (!('same' in r)) { this.data = this.follow.on || !this.data ? r : keepRead(this.data, r); this.draw(); }
-    } catch (e: any) { if (sid === this.t.sid && !this.data && e.status === 404) { this.gone = true; this.draw(); } }
+      if (first) this.onReady();
+    } catch (e: any) {
+      if (sid !== this.t.sid || this.data) return;
+      const first = this.loading; this.loading = false;
+      if (e.status === 404) this.gone = true;
+      if (first || this.gone) this.draw();
+      if (first) this.onReady();
+    }
     finally { this.busy = false; if (sid !== this.t.sid) this.load(); }
   }
 
@@ -299,6 +310,7 @@ export class ConvBox {
   private fill() {
     const d = this.data, more = d ? d.total - d.messages.length : 0, end = this.follow.on, term = !!this.t.term;
     this.el.classList.toggle('term', term);
+    if (this.loading) { morph(this.list, h('div', { class: 'cv-wait', 'data-key': 'wait' }, skeleton(5, 'Loading the conversation'))); return; }
     morph(this.list,
       more > 0 ? h('button', { class: 'chip cv-earlier', 'data-key': 'more', onclick: () => {
         this.limit += 1000; if (this.data) this.data.ver = ''; const keep = this.el.scrollHeight - this.el.scrollTop;

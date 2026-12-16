@@ -1497,6 +1497,9 @@ export function taskOfSession(sid, cwd = null) {
   const slug = db.prepare('SELECT slug FROM transcripts WHERE session_id=? AND agent_id IS NULL').get(sid)?.slug?.toLowerCase();
   return (slug && live.find(t => t.wt && slug === plain(t.wt.cwd).replace(/[^a-z0-9]/g, '-')))?.id || null;
 }
+// the folders a task works in, the likeliest first: its worktree (gone once merged), its project (gitstatus.mjs)
+export const taskFolders = id => { const t = tasks.get(id); return t ? [t.wt?.cwd, t.root].filter(Boolean) : null; };
+export const foldersOfSession = sid => { const t = taskWith(sid); return t ? taskFolders(t.id) : null; };
 // A session of a board task, as conversation.mjs describes one, or null. The newest task wins.
 const taskWith = sid => sid ? [...tasks.values()].reverse().find(x => x.sid === sid || x.runs.some(r => r.sid === sid)) : null;
 export const sessionRuns = sid => { const t = taskWith(sid); return !!t && t.state === 'running' && t.runs.at(-1)?.sid === sid; };

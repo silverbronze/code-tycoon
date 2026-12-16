@@ -13,6 +13,7 @@ import { isPhone } from './phone';
 import { BoardPanel } from './board';
 import { goBack } from './nav';
 import { titleOf } from './taskstate';
+import { opening } from './motion';
 
 const APP = 'Code Tycoon';
 
@@ -31,7 +32,8 @@ export class TaskPage {
     this.root = h('div', { class: 'phone desk taskpage', role: 'main' },
       this.phone ? this.top : null, this.note);
     live.subscribe(null, true);
-    this.board = new BoardPanel({ phone: true, task: id, onChange: () => this.draw() });
+    const ready = opening(this.root);
+    this.board = new BoardPanel({ phone: true, task: id, onReady: ready, onChange: () => this.draw() });
     this.root.append(this.board.el);
     (this.phone ? this.top : this.board.mic).append(this.mic); // voice.ts looks for its slot
     parent.appendChild(this.root);

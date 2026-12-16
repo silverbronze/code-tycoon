@@ -68,7 +68,7 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .phone-board .bd-row .bd-sel { flex: 1 1 100%; max-width: none; }
 .phone-board .bd-row .chip.go { flex: 1 1 100%; justify-content: center; font-size: 15px; }
 /* home (phone.ts PhoneHome): one page, the board's boxes and the open sessions in this order:
-   the task box, Needs you, Working (tasks, then sessions), Finished tasks */
+   the task box, Needs you, Working (tasks, then sessions), Finished */
 .ph-head { display: block; }
 .ph-bar { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .phone.home .phone-board { display: flex; flex-direction: column; }
@@ -139,7 +139,7 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
   .phone-board .bd-task-row.lean .bd-main { grid-template-columns: auto minmax(0, 1fr) auto; }
   .phone-board .bd-task-row.lean .bd-open { grid-row: 1; grid-column: 3; min-height: 44px; margin: -6px 0; }
 }
-/* "Finished tasks": one line, folded by default; a tap lists the done tasks and finished replies */
+/* "Finished": one line, folded by default; a tap lists the done tasks and finished replies */
 .ph-fin { margin-top: 18px; display: flex; flex-direction: column; gap: 8px; }
 .ph-fin-h { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-solid); font: 600 16px var(--ui); color: var(--text); text-align: left; cursor: pointer; }
 .ph-fin-h:active { background: rgba(0, 0, 0, 0.05); }

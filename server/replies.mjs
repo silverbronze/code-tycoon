@@ -103,6 +103,13 @@ function readTail(file) {
   return v;
 }
 
+// the folders a session works in, the likeliest first: where it was last, its project's (gitstatus.mjs)
+export function sessionFolders(sid) {
+  const file = db.prepare('SELECT file FROM transcripts WHERE session_id=? AND agent_id IS NULL LIMIT 1').get(sid)?.file;
+  const s = db.prepare('SELECT s.cwd, p.root FROM sessions s LEFT JOIN projects p ON p.id = s.project_id WHERE s.id=?').get(sid);
+  return s || file ? [file && readTail(file)?.cwd, s?.cwd, s?.root].filter(Boolean) : null;
+}
+
 // ------------------------------------------------------------------ what Merge would do
 // { kind: 'worktree', dir, top, branch, base, dirty, ahead } | { kind: 'main', top, branch, files } | { kind: 'none', why }
 function mainTop(top) {

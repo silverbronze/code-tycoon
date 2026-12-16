@@ -1,0 +1,14 @@
+/* the git line of a session or a task (gitchip.ts) */
+.chip.git-chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 340px; font-weight: 400; cursor: pointer; }
+.chip.git-chip[hidden] { display: none; }
+.git-chip b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-chip span { flex: none; color: var(--muted); white-space: nowrap; }
+.git-chip span:empty { display: none; }
+.git-chip.warn span { color: var(--red); }
+.git-pop { position: fixed; z-index: 200; display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel-solid); color: var(--text); box-shadow: 0 12px 34px rgba(0, 0, 0, 0.18); font: 13px/1.5 var(--ui); overflow: hidden; }
+.git-pop p { flex: none; margin: 0; overflow-wrap: anywhere; }
+.git-h { flex: none; font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.git-files { flex: 0 1 auto; min-height: 40px; overflow-y: auto; overscroll-behavior: contain; margin: 2px 0; padding: 6px 0; list-style: none; border: solid var(--line); border-width: 1px 0; font: 12px/1.6 var(--mono); }
+.git-files li { overflow-wrap: anywhere; }
+.git-files span { display: inline-block; width: 68px; color: var(--muted); font-family: var(--ui); }
+.git-dim { color: var(--muted); font-size: 12px; }
