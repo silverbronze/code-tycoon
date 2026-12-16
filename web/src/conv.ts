@@ -4,8 +4,10 @@
 // unfolds to the calls: the command and its output, the diff, the lines read.
 // - ConvList: the nodes and what is open; the session page (chat.ts) morphs them into its list.
 // - ConvBox: a conversation that loads and follows itself, for an open task on the board.
+//   With `term` (a task's page while it works) it is a terminal instead: nothing folded (term.css).
 // No three.js here: the phone uses this too.
 import './conv.css';
+import './term.css';
 import { api, type Conversation, type ConvMsg } from './api';
 import { h, morph, every, heldBy, keepPlace, shortTime, scrollerOf } from './util';
 import { md } from './md';
@@ -13,9 +15,10 @@ import { glide } from './motion';
 import { thinking } from './thinking';
 import { Follow } from './follow';
 import { Place } from './place';
-import { keepRead, endOf, endWords, foldTurns, keyOf, thoughtWords, type Ended, type Fold, type Step, type ToolMsg } from './convfold';
+import type { Term } from './taskstate';
+import { keepRead, endOf, endWords, foldTurns, keyOf, thoughtWords, callArg, cutRows, resultWords, elapsed, type Ended, type Fold, type Step, type ToolMsg } from './convfold';
 
-type Opts = { from: number; live: boolean; pid: string | null };
+type Opts = { from: number; live: boolean; pid: string | null; term?: boolean };
 type Child = Node | string | null | false;
 
 const chevron = () => { const s = h('span', { class: 'cv-chev', 'aria-hidden': 'true' }); s.innerHTML = '<svg viewBox="0 0 16 16" width="12" height="12"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'; return s; };
@@ -61,6 +64,7 @@ export class ConvList {
   }
 
   nodes(msgs: ConvMsg[], o: Opts): Child[] {
+    if (o.term) return msgs.map((m, i) => this.line(m, o.from + i, o));
     return foldTurns(msgs, o.live, o.from).flatMap(it => it.kind === 'fold' ? this.fold(it.fold, o) : [this.msg(it.m, it.i, o)]);
   }
 
@@ -86,6 +90,32 @@ export class ConvList {
       h('div', { class: 'cv-prompt' + (on ? ' open' : '') + (!on && this.cut.has(key) ? ' more' : ''), 'data-cut': key, title: ts ? (queued ? 'Queued ' : 'Sent ') + shortTime(ts) : null },
         h('div', { class: 'cv-words', dir: 'auto' }, text),
         h('button', { class: 'cv-more', 'aria-expanded': String(on), onclick: () => this.toggle(key) }, on ? 'Show less' : 'Show more', chevron())));
+  }
+
+  // ---------------------------------------------------------------- as a terminal
+  // the first lines of a text, the rest behind "… +12 lines"
+  private cutTo(key: string, text: string, max: number, draw: (s: string) => Node = pre): Child[] {
+    const c = cutRows(text, max), on = this.open.has(key);
+    return [draw(on ? text : c.text), c.more ? h('button', { class: 'tm-more', 'aria-expanded': String(on), onclick: () => this.toggle(key) }, on ? 'Show less' : `… +${plural(c.more, 'line')}`) : null];
+  }
+  you(key: string, text: string) { return h('div', { class: 'tm tm-you', 'data-key': key, dir: 'auto' }, text); }
+  private line(m: ConvMsg, i: number, o: Opts): Child {
+    const key = keyOf(m, i);
+    if (m.k === 'user') return this.you(key, m.text);
+    if (m.k === 'text') return h('div', { class: 'tm cv-text', 'data-key': key }, ...md(m.text));
+    if (m.k === 'note') return h('div', { class: 'tm tm-note', 'data-key': key }, m.text);
+    if (m.k === 'think') return h('div', { class: 'tm tm-think', 'data-key': key }, thoughtWords(m.ms), m.text ? h('div', { class: 'cv-thought' }, ...md(m.text)) : null);
+    if (m.k !== 'tool') return this.msg(m, i, o);
+    const end = endOf(m, o.live), words = resultWords(m), edit = m.lang === 'diff' || m.tool === 'Write';
+    const arg = cutRows(callArg(m), 4), on = this.open.has(key);
+    const out = (cls: string, ...kids: Child[]) => h('div', { class: 'tm-out' + cls }, ...kids);
+    return h('div', { class: 'tm ' + (end === 'live' ? 'live' : end === 'failed' ? 'bad' : end ? 'warn' : 'ok'), 'data-key': key },
+      h('div', { class: 'tm-cmd' }, h('b', {}, m.name), arg.text ? ['(', on ? callArg(m) : arg.text + (arg.more ? '…' : ''), ')'] as any : null),
+      m.tool === 'TodoWrite' ? out('', pre(m.input.replace(/^\[x\]/gm, '☒').replace(/^\[[~ ]\]/gm, '☐')))
+        : end === 'live' ? out('', 'Running…')
+        : end === 'stopped' && !m.out ? out('', 'Stopped')
+        : words ? out('', words, edit && m.input ? this.cutTo(key, m.input, 14, m.lang === 'diff' ? diff : pre) as any : null)
+        : m.out ? out(m.err ? ' err' : '', ...this.cutTo(key, m.out, m.err ? 10 : 5)) : null);
   }
 
   // ---------------------------------------------------------------- the work between the words
@@ -171,7 +201,7 @@ const diff = (s: string) => h('pre', {}, ...s.split('\n').map(l => h('span', { c
 // An open task's conversation on the board. The board redraws its rows whole on every message, so
 // this element lives outside that: the row only holds an empty slot, and mount() puts it back
 // there with its scroll position after a redraw (data-side: morph() never looks at it).
-export type BoxTask = { sid: string | null; pid: string | null; text: string; live: boolean; stage: string | null };
+export type BoxTask = { sid: string | null; pid: string | null; text: string; live: boolean; stage: string | null; term?: Term | null };
 export class ConvBox {
   private list = h('div', { class: 'cv-list' });
   private conv = new ConvList(this.list, () => {
@@ -188,6 +218,7 @@ export class ConvBox {
   private follow = new Follow();
   private ro: ResizeObserver;
   private stop: () => void;
+  private tock: () => void;
 
   // onFollow: it started or stopped following the last line (the task's page shows its ↓ button)
   private place: Place;
@@ -206,8 +237,15 @@ export class ConvBox {
     const was = this.place.was?.s;
     if (was) { this.conv.reopen(was.open); this.limit = Math.max(this.limit, Number(was.limit) || 0); }
     if (this.place.was && !this.place.was.end) this.follow.on = false; // it was being read further up
-    this.stop = every(3000, () => { if (this.t.live) this.load(); });
+    this.stop = every(1500, () => { if (this.t.live && (this.t.term || (this.beat = !this.beat))) this.load(); });
+    // the terminal's clock, by itself: no redraw a second
+    this.tock = every(1000, () => { const m = this.t.term && this.list.querySelector('.tm-meta'); if (m) m.textContent = this.meta(); });
     this.draw(); this.load();
+  }
+  private beat = false; // folded, it asks every other time
+  private meta() {
+    const m = this.t.term;
+    return m ? [m.since ? elapsed(Date.now() - m.since) : '', m.note, this.t.stage].filter(Boolean).join(' · ') : '';
   }
   private scrolled() {
     if (!this.el.isConnected) return;
@@ -223,7 +261,7 @@ export class ConvBox {
     const was = this.t;
     this.t = t;
     if (was.sid !== t.sid) { this.data = null; this.gone = false; this.conv.reset(); }
-    if (was.sid === t.sid && was.live === t.live && was.stage === t.stage && was.text === t.text) return;
+    if (was.sid === t.sid && was.live === t.live && was.stage === t.stage && was.text === t.text && was.term?.since === t.term?.since && was.term?.note === t.term?.note) return;
     this.draw(); this.load(); // also once more when it ends: its last words
   }
   mount(slot: Element) {
@@ -234,7 +272,7 @@ export class ConvBox {
     this.el.scrollTop = end ? this.el.scrollHeight : top;
     this.place.back();
   }
-  dispose() { this.place.dispose(); this.stop(); this.ro.disconnect(); this.conv.dispose(); this.el.remove(); }
+  dispose() { this.place.dispose(); this.stop(); this.tock(); this.ro.disconnect(); this.conv.dispose(); this.el.remove(); }
 
   private async load() {
     const sid = this.t.sid;
@@ -257,13 +295,15 @@ export class ConvBox {
     this.place.back();
   }
   private fill() {
-    const d = this.data, more = d ? d.total - d.messages.length : 0, end = this.follow.on;
+    const d = this.data, more = d ? d.total - d.messages.length : 0, end = this.follow.on, term = !!this.t.term;
+    this.el.classList.toggle('term', term);
     morph(this.list,
       more > 0 ? h('button', { class: 'chip cv-earlier', 'data-key': 'more', onclick: () => {
         this.limit += 1000; if (this.data) this.data.ver = ''; const keep = this.el.scrollHeight - this.el.scrollTop;
         this.load().then(() => { this.el.scrollTop = this.el.scrollHeight - keep; });
       } }, `Show earlier messages (${more})`) : null,
-      ...(d?.messages.length ? this.conv.nodes(d.messages, { from: more, live: this.t.live, pid: this.t.pid }) : [this.conv.prompt('first', this.t.text, null)]),
+      ...(d?.messages.length ? this.conv.nodes(d.messages, { from: more, live: this.t.live, pid: this.t.pid, term }) : [term ? this.conv.you('first', this.t.text) : this.conv.prompt('first', this.t.text, null)]),
+      term ? h('div', { class: 'cv-work', 'data-key': 'working' }, thinking(this.t.sid || this.t.text.slice(0, 40), this.t.stage || 'Claude is working on it'), h('span', { class: 'tm-meta' }, this.meta())) :
       this.t.live ? h('div', { class: 'cv-work', 'data-key': 'working' }, thinking(this.t.sid || this.t.text.slice(0, 40), this.t.stage || 'Claude is working on it'), this.t.stage ? h('span', {}, ' · ' + this.t.stage) : null) : null);
     this.conv.measure();
     if (end && this.el.isConnected) this.el.scrollTop = this.el.scrollHeight;

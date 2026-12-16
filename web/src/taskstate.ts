@@ -45,6 +45,14 @@ export function nextOf(t: Pick<BoardTask, 'state'>) {
     : { title: 'Continue this task', why: (t.state === 'stopped' ? 'It was stopped before it finished.' : t.state === 'failed' ? 'Its last run ended before it finished.' : 'It is not finished yet.') + ' Claude picks up where it left off.',
       hint: 'Add a note first, or just press Continue', send: 'Continue', sendText: 'Send and continue' };
 }
+// A task at work: its page is a terminal, with no header and no facts above it (taskpage.ts, conv.ts).
+// since: when this run started; note: the step of its plan. null: the page shows everything again
+export type Term = { since: number | null; note: string };
+export function termOf(t: Pick<BoardTask, 'state' | 'runs' | 'steps'> | null): Term | null {
+  if (!t || t.state !== 'routing' && t.state !== 'running') return null;
+  const run = t.state === 'running' ? t.runs.at(-1) : null, step = run?.step != null ? t.steps?.find(s => s.n === run.step) : null;
+  return { since: run?.started ?? null, note: step ? `step ${step.n} of ${t.steps.length}: ${step.title}` : '' };
+}
 export function barOf(t: BoardTask): Bar {
   if (t.state === 'running') return t.live ? { kind: 'say', send: 'Send', hint: 'Message it while it works: a correction, a detail it missed' }
     : { kind: 'wait', send: 'Send', hint: 'Your next message: it can be sent when this run is done' };

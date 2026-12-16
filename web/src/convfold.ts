@@ -115,6 +115,41 @@ export function keepRead<C extends { total: number; messages: ConvMsg[] }>(had: 
   return now.total < had.total || b <= a || b > had.total ? now : { ...now, messages: [...had.messages.slice(0, b - a), ...now.messages] };
 }
 
+// ---------------------------------------------------------------- as a terminal (ConvBox, `term`)
+// Nothing is folded there: each call is a line "Bash(npm test)" with what came back under it.
+export const isShell = (t: ToolMsg) => kindOf(t) === RUN;
+// the part in brackets: the command itself, not its description
+export const callArg = (t: ToolMsg) => isShell(t) ? t.input.trim() || t.title : t.title;
+// the first rows of a text, and how many lines are left out. A row is a line or ROW characters
+// of one: a minified file is one line and would fill the screen. One line too many is just shown.
+const ROW = 140;
+export function cutRows(text: string, max: number): { text: string; more: number } {
+  const lines = text.replace(/\s+$/, '').split('\n');
+  let rows = 0, n = 0;
+  for (; n < lines.length; n++) { rows += Math.max(1, Math.ceil(lines[n].length / ROW)); if (rows > max) break; }
+  if (n >= lines.length - 1 && rows <= max + 1) return { text: lines.join('\n'), more: 0 };
+  if (!n) return { text: lines[0].slice(0, ROW * max) + '…', more: lines.length };
+  return { text: lines.slice(0, n).join('\n'), more: lines.length - n };
+}
+// what came back, when a count says it better than the text: null = show the text
+export function resultWords(t: ToolMsg): string | null {
+  if (t.err || t.out == null) return null;
+  const n = t.rows ?? (t.out.trim() ? t.out.split('\n').length : 0), of = (k: number, one: string) => `${num(k)} ${one}${k === 1 ? '' : 's'}`;
+  switch (t.tool) {
+    case 'Read': return t.out.trim() === '[image]' ? 'Read an image' : `Read ${of(n, 'line')}`;
+    case 'Grep': case 'Glob': return !n || /^No (matches|files) found/.test(t.out) ? 'Nothing found' : `Found ${of(n, t.tool === 'Glob' ? 'file' : 'line')}`;
+    case 'Write': return `Wrote ${of(t.add || 0, 'line')}`;
+    case 'Edit': case 'MultiEdit': case 'NotebookEdit':
+      return cap([t.add ? `added ${of(t.add, 'line')}` : '', t.del ? `removed ${of(t.del, 'line')}` : ''].filter(Boolean).join(', ') || 'edited');
+  }
+  return t.out.trim() ? null : '(no output)';
+}
+// how long it has worked, to the second
+export function elapsed(ms: number) {
+  const s = Math.max(0, Math.floor(ms / 1000)), two = (n: number) => String(n).padStart(2, '0');
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${two(s % 60)}s` : `${Math.floor(s / 3600)}h ${two(Math.floor(s % 3600 / 60))}m`;
+}
+
 // messages -> what is drawn. from: how many messages came before the first one here (keys stay
 // the same when "Show earlier" brings more). Only the last run of calls can still be running.
 export function foldTurns(msgs: ConvMsg[], live: boolean, from = 0): Item[] {
