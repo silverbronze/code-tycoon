@@ -16,9 +16,23 @@
 .mp-desc { font-size: 12px; line-height: 1.4; color: var(--muted); }
 .mp-more { padding: 7px 10px 7px 30px; border: 0; background: none; color: var(--muted); font: 12.5px var(--ui); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .mp-more:hover { color: var(--text); }
-.mp-effs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.mp-eff { height: 28px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 14px; background: none; color: inherit; font: 12.5px var(--ui); cursor: pointer; }
-.mp-eff:hover { border-color: var(--text); }
-.mp-eff.on { background: var(--text); border-color: var(--text); color: var(--panel-solid); }
-.mp-btn:focus-visible, .mp-row:focus-visible, .mp-more:focus-visible, .mp-eff:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
-@media (pointer: coarse) { .mp-btn { height: 44px; font-size: 14px; } .mp-eff { height: 40px; padding: 0 14px; border-radius: 20px; } .mp-row, .mp-more { min-height: 44px; } }
+/* the effort bar: one step per level, filled up to the chosen one, rising like a volume bar */
+.mp-foot .mp-h { display: flex; align-items: center; justify-content: space-between; }
+.mp-reset { padding: 2px 0; border: 0; background: none; color: var(--muted); font: 12px var(--ui); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.mp-reset:hover { color: var(--text); }
+.mp-bar { display: flex; align-items: flex-end; height: 34px; cursor: pointer; touch-action: none; user-select: none; border-radius: 6px; }
+.mp-bar i { position: relative; flex: 1; height: 100%; padding: 0 2px; display: flex; align-items: flex-end; }
+.mp-bar i::before { content: ''; width: 100%; height: calc(10px + 20px * var(--k, 0)); border-radius: 4px; background: var(--line-2); transition: background-color .18s, transform .18s; transform-origin: bottom; }
+.mp-bar i.on::before { background: var(--muted); }
+.mp-bar.own i.on::before { background: var(--text); }
+.mp-bar i:hover::before { transform: scaleY(1.12); }
+.mp-bar i.def::after { content: ''; position: absolute; left: 50%; bottom: -7px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--muted); }
+.mp-ends { display: flex; justify-content: space-between; margin-top: 8px; font-size: 12px; color: var(--muted); }
+/* the same bar, small, on the button */
+.mp-mini { display: inline-flex; align-items: flex-end; gap: 2px; flex: none; height: 12px; margin-left: 8px; }
+.mp-mini:empty { display: none; }
+.mp-mini b { width: 3px; height: 100%; border-radius: 1px; background: var(--line-2); }
+.mp-mini b.on { background: var(--text); }
+.mp-btn:focus-visible, .mp-row:focus-visible, .mp-more:focus-visible, .mp-reset:focus-visible, .mp-bar:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.mp-bar:focus-visible { outline-offset: 4px; }
+@media (pointer: coarse) { .mp-btn { height: 44px; font-size: 14px; } .mp-bar { height: 48px; } .mp-reset { padding: 10px 0; } .mp-row, .mp-more { min-height: 44px; } }

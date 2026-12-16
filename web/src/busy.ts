@@ -1,6 +1,6 @@
 // Click feedback for every button in the app, without touching each one.
 //
-// A click (or Enter in a box, or a changed select/checkbox) opens a short claim window. Any
+// A click (or a send key in a box, or a changed select/checkbox) opens a short claim window. Any
 // fetch() started inside it, and any promise handed to busyWhile() (a lazy page load), belongs
 // to that control: if the work is still running after SHOW_AFTER ms, a soft light sweeps across
 // the control (the app is working on it, no spinner, no page bar) until all of it settles, then
@@ -17,6 +17,7 @@
 // "Merging…", it got disabled), the overlay finds the new one by its keyed card, tag, class
 // and place among its siblings (find()).
 
+import { isSend } from './enter';
 export const CLAIM_MS = 800;  // a fetch started this long after a click still belongs to it
 export const SHOW_AFTER = 150; // quicker work shows nothing (no flicker on fast buttons)
 export const READ_SHOW_AFTER = 600; // a read shows its spinner only after this long
@@ -191,10 +192,10 @@ export function installBusy() {
   addEventListener('pointerdown', press, true);
   addEventListener('click', e => note(e.target), true);
   addEventListener('change', e => note(e.target), true);
-  // Enter / Ctrl+Enter in a box sends it: the box is the control
+  // Ctrl+Enter in a prompt box (enter.ts), or Enter in a one-line field, sends it: the box is the control
   addEventListener('keydown', e => {
     if (e.key !== 'Enter' || !(e.target instanceof HTMLElement)) return;
-    if (e.target.matches('input, textarea')) t.clicked(spotOf(e.target));
+    if (e.target.matches('input') || e.target.matches('textarea') && isSend(e)) t.clicked(spotOf(e.target));
   }, true);
   const orig = window.fetch.bind(window);
   const writes = (a: Parameters<typeof fetch>) => !/^(GET|HEAD)$/i.test(a[1]?.method ?? (a[0] instanceof Request ? a[0].method : 'GET'));

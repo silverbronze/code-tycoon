@@ -35,9 +35,24 @@ kvSet('ship:' + P.delta.pid, recipe(fail, shipCmd));
 const upCmd = 'node -e "const f=require(\'fs\');f.appendFileSync(\'TRIES\',\'x\');if(!f.existsSync(\'UP\')){console.error(\'FAIL: page.goto timeout\');process.exit(1)}"';
 for (const n of ['epsilon', 'zeta', 'eta']) kvSet('ship:' + P[n].pid, recipe(ok, upCmd));
 
+// a task an older version left waiting between two steps
+db.exec('CREATE TABLE IF NOT EXISTS board(id TEXT PRIMARY KEY, created INTEGER, v TEXT)');
+db.prepare('INSERT INTO board(id, created, v) VALUES(?,?,?)').run('old-paused', 1, JSON.stringify({ id: 'old-paused', created: 1, updated: 1, text: '[t-oldpause] draft then polish', pid: P.plainproj.pid, project: 'plainproj', root: P.plainproj.root,
+  mode: 'full', fullDefault: true, autoRun: true, state: 'paused', pause: true, planned: true, cost: 0, sid: null, asks: [], allow: [], after: null, group: null,
+  runs: [{ n: 0, step: 1, started: 1, ended: 2, sid: null, cost: 0, status: 'done', summary: 'Drafted.', error: null }],
+  steps: [{ n: 1, title: 'Draft', after: [], state: 'done', summary: 'Drafted.', cost: 0, runs: [0] }, { n: 2, title: 'Polish', after: [1], state: 'todo', summary: null, cost: 0, runs: [] }] }));
+
+// a task whose last answer was saved but never reached its session
+db.prepare('INSERT INTO board(id, created, v) VALUES(?,?,?)').run('old-answered', 2, JSON.stringify({ id: 'old-answered', created: 2, updated: 2, text: '[t-oldans] paint it', pid: P.plainproj.pid, project: 'plainproj', root: P.plainproj.root,
+  mode: 'full', fullDefault: true, autoRun: true, state: 'needs-you', planned: true, cost: 0, sid: 'sid-oldans', provider: 'claude', allow: [], after: null, group: null, steps: [],
+  asks: [{ id: 'q', run: 0, kind: 'decision', question: 'Which colour?', options: [], answer: 'Green', sent: false }],
+  runs: [{ n: 0, step: null, started: 1, ended: 2, sid: 'sid-oldans', cost: 0, status: 'needs-you', summary: '', error: null }] }));
+
 const board = await import('../server/board.mjs');
 await new Promise(r => setImmediate(r)); // the module re-routes saved tasks right after load
-const { refreshProjectNames, create, start, answer, fanOut, boardAction, listBoard, denialAsks, taskOfSession } = board;
+const { refreshProjectNames, create, start, answer, fanOut, boardAction, listBoard, denialAsks, taskOfSession, pendingTask, taskSession, sessionRuns } = board;
+const { conversation } = await import('../server/conversation.mjs');
+const { CLAUDE_PROJECT_DIRS } = await import('../server/paths.mjs');
 const { promptFor } = await import('../server/suggest.mjs');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -51,7 +66,7 @@ async function until(what, fn, ms = 20e3) {
     await sleep(25);
   }
 }
-const settle = (id, states = ['done', 'failed', 'needs-you', 'paused', 'stopped']) => until(`task ${id} to settle`, () => { const t = task(id); return t && states.includes(t.state) && !t.runs.some(r => !r.ended) ? t : null; });
+const settle = (id, states = ['done', 'failed', 'needs-you', 'stopped']) => until(`task ${id} to settle`, () => { const t = task(id); return t && states.includes(t.state) && !t.runs.some(r => !r.ended) ? t : null; });
 // a route answer naming projects by the p<n> numbers the router's prompt gave them
 const pn = (o, name) => 'p' + /(?:^|\n)p(\d+): (\S+) /g[Symbol.matchAll](o.prompt).find(m => m[2] === name)?.[1];
 
@@ -93,9 +108,32 @@ test('create: takes the id the page already shows the task under, never one in u
   const n = listBoard().tasks.length;
   assert.equal(create({ id: 'abcdef0123', text: ' [t-id] tidy ', pid: P.alpha.pid }).task.id, a.id);
   assert.equal(listBoard().tasks.length, n);
-  const c = create({ id: '../x', text: '[t-id] tidy', pid: P.alpha.pid }).task;
+  const c = create({ id: '../x', text: '[t-id] a third', pid: P.alpha.pid }).task;
   assert.match(c.id, /^[0-9a-f]{10}$/);
   for (const t of [a, b, c]) boardAction(t.id, 'delete');
+});
+
+// regression: the same prompt sent again a minute later under a new id (page reloaded, other device) ran twice
+test('create: the same prompt sent twice is one task until it is finished', async () => {
+  const text = '[t-twice] does it still pull the messages?';
+  let free; const gate = new Promise(r => { free = r; });
+  agent.route('[t-twice]', o => ({ tasks: [{ text, project: pn(o, 'alpha'), confidence: 0.97 }] }));
+  agent.task('[t-twice]', { run: () => gate });
+  const send = o => create({ text, autoRun: true, ...o }).task;
+  const a = send({ id: 'aaaaaaaa01' });
+  assert.equal(send({ id: 'aaaaaaaa02' }).id, a.id); // while its project is being found
+  await until('the run', () => agent.runs('[t-twice]').length === 1);
+  assert.equal(send({ id: 'aaaaaaaa03' }).id, a.id); // while it runs
+  assert.equal(send({ pid: P.alpha.pid }).id, a.id);
+  assert.equal(listBoard().tasks.filter(t => t.text === text).length, 1);
+  const other = create({ text, pid: P.beta.pid, autoRun: true }).task; // another project on purpose
+  assert.notEqual(other.id, a.id);
+  free();
+  await settle(a.id); await settle(other.id);
+  const again = send({ pid: P.alpha.pid }); // finished: asked again on purpose
+  assert.notEqual(again.id, a.id);
+  await settle(again.id);
+  for (const t of [a, other, again]) boardAction(t.id, 'delete');
 });
 
 test('a project is also known by its package name, so naming it needs no model call', async () => {
@@ -188,6 +226,11 @@ test('one change for several projects waits for the user to confirm them, then f
   const kids = listBoard().tasks.filter(x => x.group?.id === t.id);
   assert.deepEqual(kids.map(x => x.project).sort(), ['alpha', 'beta']);
   assert.ok(kids.every(x => x.group.fan && x.state === 'ready'));
+  // a task's own page loads that task, with its twins in the other projects, and nothing else
+  assert.ok(listBoard().tasks.length > 2);
+  for (const x of kids) assert.deepEqual(listBoard({ id: x.id }).tasks.map(k => k.id).sort(), kids.map(k => k.id).sort());
+  assert.deepEqual(listBoard({ id: 'old-paused' }).tasks.map(k => k.id), ['old-paused']);
+  assert.deepEqual(listBoard({ id: 'nope' }).tasks, []);
   for (const x of kids) boardAction(x.id, 'delete');
 });
 
@@ -365,6 +408,45 @@ test('questions become the user\'s to-do; the answer resumes the session once', 
   assert.equal(answer(t.id, w.asks[0].id, 'Blue').error, 'already answered');
 });
 
+// regression: the project's folder had been renamed when the answer came: the answer was saved, the
+// session never started, and the task stayed under Needs you with nothing left to answer
+test('a task with every question answered never stays under Needs you', async () => {
+  agent.task('[t-gone]', { status: 'needs-you', asks: [{ kind: 'action', question: 'Rename the folder' }] }, { summary: 'Went on.' });
+  const t = create({ text: '[t-gone] rename it', pid: P.plainproj.pid, autoRun: true }).task;
+  const w = await settle(t.id);
+  const away = P.plainproj.root + '-away';
+  fs.renameSync(P.plainproj.root, away);
+  try { answer(t.id, w.asks[0].id, 'Done'); } finally { fs.renameSync(away, P.plainproj.root); }
+  assert.equal(task(t.id).state, 'failed');
+  assert.match(task(t.id).error, /answer is saved.*folder not found/);
+  board.again(t.id, '');
+  await until('done', () => task(t.id)?.state === 'done');
+  assert.match(agent.runs('[t-gone]')[1].prompt, /Rename the folder[\s\S]*answered[^:]*: Done/);
+  // and one left so by an older version can be continued after a restart
+  assert.equal(task('old-answered').state, 'stopped');
+  assert.match(task('old-answered').error, /Continue/);
+});
+
+// regression: a prompt sent from the page of a waiting task's session ran beside the task, which
+// kept saying "Needs you" while its session worked
+test('a prompt on the page of a task\'s session is the task\'s next turn: it is running, not waiting', async () => {
+  const { send, preview } = await import('../server/handoff.mjs');
+  agent.task('[t-page]', { status: 'needs-you', asks: [{ kind: 'decision', question: 'Blue or green?' }, { kind: 'info', question: 'Which font?' }] }, { summary: 'Plain it is.' });
+  const t = create({ text: '[t-page] restyle', pid: P.plainproj.pid, autoRun: true }).task;
+  const w = await settle(t.id);
+  db.prepare('INSERT INTO sessions (id, project_id, title, cwd, last_ts) VALUES (?, ?, ?, ?, ?)').run(w.sid, P.plainproj.pid, 'Restyle', P.plainproj.root, Date.now());
+  assert.equal(preview(w.sid, 'a long enough prompt to look like new work').mode, 'continue');
+  const r = await send(w.sid, { prompt: 'Leave the styling, only fix the layout', mode: 'auto', perm: 'full' });
+  assert.equal(r.mode, 'continue');
+  assert.deepEqual([task(t.id).state, task(t.id).open], ['running', 0]);
+  await until('done', () => task(t.id)?.state === 'done');
+  const run = agent.runs('[t-page]')[1];
+  assert.equal(run.resume, w.sid);
+  assert.match(run.prompt, /Blue or green\?[\s\S]*Which font\?[\s\S]*only fix the layout/);
+  const { boardTurn } = await import('../server/boardprompt.mjs');
+  assert.equal(boardTurn(run.prompt).text, 'Leave the styling, only fix the layout', 'the conversation shows your words only');
+});
+
 test('blocked commands become Allow/Deny asks, and an answer carries into the next run', async () => {
   agent.task('[t-perm]',
     { status: 'done', summary: 'Could not publish.', denials: [
@@ -380,6 +462,17 @@ test('blocked commands become Allow/Deny asks, and an answer carries into the ne
   const runs = agent.runs('[t-perm]');
   assert.ok(runs[1].allow.includes('Bash(npm publish)'));
   assert.equal(runs[1].perm, 'ask');
+});
+
+test('a no with words reaches the session with its words, and allows nothing', async () => {
+  agent.task('[t-permno]', { status: 'done', summary: 'Could not publish.', denials: [{ tool_name: 'Bash', tool_input: { command: 'npm publish' } }] }, { summary: 'Packed.' });
+  const t = create({ text: '[t-permno] publish it', pid: P.plainproj.pid, mode: 'ask', autoRun: true }).task;
+  const w = await settle(t.id);
+  answer(t.id, w.asks[0].id, 'Deny: only run npm pack');
+  await until('done', () => task(t.id)?.state === 'done');
+  const run = agent.runs('[t-permno]')[1];
+  assert.match(run.prompt, /denied\.[^\n]*The user said: only run npm pack/);
+  assert.ok(!run.allow.includes('Bash(npm publish)'));
 });
 
 // An Agent SDK run (claudesdk.mjs) hands the board a handle that takes messages and mode
@@ -435,16 +528,58 @@ test('a planned task runs one step per turn in the same session', async () => {
   assert.equal(runs[1].resume, d.sid);
 });
 
-test('with pause on, a plan stops after each step until the user goes on', async () => {
+// regression: "Pause after each step" was removed; a plan never stops between its steps by itself
+test('a plan goes through all its steps, and a task left paused by the old switch can continue', async () => {
   agent.steps('[t-pause]', [{ title: 'Draft', after: [] }, { title: 'Polish', after: [1] }]);
   agent.task('[t-pause]', { step: 1, summary: 'Drafted.' }, { step: 2, summary: 'Polished.' });
   const t = create({ text: '[t-pause] draft then polish', pid: P.plainproj.pid, autoRun: true, pause: true }).task;
-  const p = await settle(t.id);
-  assert.equal(p.state, 'paused');
-  assert.equal(agent.runs('[t-pause]').length, 1);
-  boardAction(t.id, 'run', { pause: false });
-  await until('done', () => task(t.id)?.state === 'done');
+  assert.equal((await settle(t.id)).state, 'done');
   assert.equal(agent.runs('[t-pause]').length, 2);
+  assert.ok(boardAction(t.id, 'pause', { pause: true }).error);
+
+  const old = task('old-paused'); // saved as 'paused' before the board loaded (top of the file)
+  assert.equal(old.state, 'stopped');
+  assert.equal('pause' in old, false);
+  agent.task('[t-oldpause]', { step: 2, summary: 'Polished.' });
+  boardAction('old-paused', 'again');
+  assert.equal((await settle('old-paused')).state, 'done');
+});
+
+// regression: a task's session could only be opened once a run had ended (or a hook named it)
+test('a running task names its session from the start, and its page is never "not found"', async () => {
+  let during;
+  agent.task('[t-open]', { run: o => { const r = task(t.id).runs.at(-1); during = { given: o.sessionId, sid: r.sid, page: pendingTask(r.sid), owner: taskOfSession(r.sid) }; } }, {});
+  const { task: t } = create({ text: '[t-open] tidy', pid: P.plainproj.pid, autoRun: true });
+  const d = await settle(t.id);
+  assert.match(during.given, /^[0-9a-f-]{36}$/);
+  assert.equal(during.sid, during.given);
+  assert.equal(during.owner, t.id);
+  assert.deepEqual([during.page.state, during.page.session.pid, during.page.messages[0].text], ['working', P.plainproj.pid, '[t-open] tidy']);
+  boardAction(t.id, 'again', { note: 'more' });
+  await until('the second run', () => agent.runs('[t-open]').length === 2);
+  assert.equal(agent.runs('[t-open]')[1].sessionId, null, 'a resumed session keeps its own id');
+  assert.equal((await settle(t.id)).runs[1].sid, d.sid);
+  assert.equal(pendingTask('nobody'), null);
+});
+
+// regression: a task in an untracked project (or one whose folder was renamed) had no session page
+test('a task session that is not indexed is read from its transcript file', async () => {
+  agent.task('[t-unindexed]', {});
+  const { task: t } = create({ text: '[t-unindexed] tidy', pid: P.plainproj.pid, autoRun: true });
+  const { sid } = await settle(t.id);
+  assert.equal(conversation(sid, { known: taskSession(sid) }), null, 'no file: the page shows pendingTask');
+  assert.match(pendingTask(sid).messages[1].text, /no longer on this machine/);
+  assert.equal(sessionRuns(sid), false);
+  const at = new Date().toISOString();
+  write(path.join(CLAUDE_PROJECT_DIRS[0], 'some-slug'), { [sid + '.jsonl']: [
+    { type: 'user', timestamp: at, message: { role: 'user', content: 'tidy it' } },
+    { type: 'assistant', timestamp: at, message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'Tidied.' }] } },
+  ].map(x => JSON.stringify(x)).join('\n') });
+  const c = conversation(sid, { known: taskSession(sid) });
+  assert.deepEqual(c.messages.map(m => m.text), ['tidy it', 'Tidied.']);
+  assert.deepEqual([c.session.pid, c.session.unindexed], [P.plainproj.pid, true]);
+  assert.equal(conversation(sid), null, 'only for sessions the board knows');
+  assert.equal(taskSession('nobody'), null);
 });
 
 test('outside git, tasks of one project take turns in the main folder', async () => {
@@ -483,4 +618,13 @@ test('a base that moves while conflicts are resolved gets another round', async 
   assert.equal(d.wt.merge.state, 'merged', d.wt.merge.why);
   assert.equal(agent.pending('[t-moved]'), 0);
   assert.match(fs.readFileSync(path.join(root, 'src/app.js'), 'utf8'), /task\+one\+two/);
+});
+
+test('the light list says how a task\'s merge and ship stand, and nothing more of them', () => {
+  const full = listBoard().tasks.find(t => t.wt?.merge && t.ship), lite = listBoard({ lite: true }).tasks;
+  assert.ok(full, 'an earlier test merged and shipped a task');
+  const l = lite.find(t => t.id === full.id);
+  assert.deepEqual(l.wt, { merge: { state: full.wt.merge.state } });
+  assert.deepEqual(l.ship, { state: full.ship.state });
+  assert.equal(lite.length, listBoard().tasks.length); // no pid: every project's tasks
 });

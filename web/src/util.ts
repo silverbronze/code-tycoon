@@ -1,3 +1,6 @@
+import { moving, scrollerOf, settle } from './motion';
+export { scrollerOf };
+
 type Child = Node | string | number | null | undefined | false | Child[];
 
 // The listeners h() added to each element ("onclick,oninput,"), for morph() below.
@@ -73,6 +76,7 @@ function patchKids(el: Element, fresh: Node[]) {
     return { n, how: 'new' };
   });
   if (changed) for (const s of steps) if (s.o && s.o !== s.n && keyOf(s.n) == null && loose(s.o)) { s.how = 'new'; s.o = undefined; }
+  if (changed) moving(el); // what comes, goes or shifts slides (motion.ts)
   const next = steps.map(s => {
     if (s.how === 'patch') patch(s.o as Element, [...s.n.childNodes]);
     return s.how === 'new' ? s.n : s.o!;
@@ -104,12 +108,18 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<s
 // click (the "have to click twice" bug). heldBy(root, redo) returns true while a press that
 // started inside root is still down, and runs redo once after the release (the click has
 // fired by then), so a render just returns when it is held.
-// A press is held for 2 s at most: a native <select> list can swallow the release.
+// A press is held for 2 s at most: a native <select> list can swallow the release. A press in a
+// textarea has no limit: it is a drag of its corner (or of a selection), its release always
+// comes, and a redraw in the middle replaced the box under the pointer.
 let pressed: Element | null = null, pressedAt = 0, giveUp = 0;
 const held = new Map<Element, () => void>();
 addEventListener('pointerdown', e => { pressed = e.target as Element; pressedAt = Date.now(); }, true);
 const release = () => {
+  if (pressed instanceof HTMLTextAreaElement) keepSize(pressed);
   pressed = null; clearTimeout(giveUp);
+  if (!roller) letGo(); // still gliding: still() lets go
+};
+const letGo = () => {
   if (!held.size) return;
   const fns = [...held.values()]; held.clear();
   setTimeout(() => fns.forEach(f => f()), 0); // after the click event of this release
@@ -125,11 +135,43 @@ export function skeleton(lines = 3, label = 'Loading') {
     ...Array.from({ length: lines }, (_, i) => h('i', { style: { width: (i === lines - 1 && lines > 1 ? 45 : w[i % w.length]) + '%' } })));
 }
 
+// The reader's own scroll (wheel, finger and the glide after it, keys, the scrollbar). A redraw in the
+// middle replaced the row under the finger and corrected the position: the glide stopped dead or
+// the page jumped. heldBy() holds redraws until it has come to rest. Scrolls made by code don't count.
+const REST = 160, ROLL_MAX = 8000;
+let moved = 0, rolled = 0, rollStart = 0, finger = false, rest = 0;
+let roller: Node | null = null;
+const rolling = (root: Element) => !!roller && (roller.contains(root) || root.contains(roller));
+const still = () => {
+  clearTimeout(rest);
+  rest = window.setTimeout(() => {
+    if (finger && Date.now() - rollStart < ROLL_MAX) return still(); // resting on the glass, not let go yet
+    roller = null;
+    letGo(); // each one asks heldBy() again, so a press still down holds it as before
+  }, REST);
+};
+export function installScrollHold() {
+  const hint = () => { moved = Date.now(); };
+  const o = { capture: true, passive: true };
+  for (const t of ['wheel', 'touchmove', 'keydown', 'pointerdown']) addEventListener(t, hint, o);
+  addEventListener('touchstart', () => { finger = true; }, o);
+  for (const t of ['touchend', 'touchcancel']) addEventListener(t, e => { finger = (e as TouchEvent).touches.length > 0; if (roller) moved = Date.now(); }, o);
+  addEventListener('scroll', e => {
+    const now = Date.now();
+    if (now - moved > 250 && !(roller && now - rolled < REST)) return;
+    if (!roller) rollStart = now;
+    if (now - rollStart > ROLL_MAX) { if (!finger && now - moved > 250) return; rollStart = now; } // something else keeps it moving
+    rolled = now; roller = e.target as Node; still();
+  }, o);
+}
+
 export function heldBy(root: Element, redo: () => void) {
+  if (rolling(root)) { held.set(root, redo); return true; }
   if (!pressed || !root.contains(pressed)) return false;
+  const drag = pressed instanceof HTMLTextAreaElement;
   const left = 2000 - (Date.now() - pressedAt);
-  if (left <= 0) return false;
-  if (!held.size) giveUp = window.setTimeout(release, left);
+  if (left <= 0 && !drag) return false;
+  if (!held.size && !drag) giveUp = window.setTimeout(release, left);
   held.set(root, redo);
   return true;
 }
@@ -139,18 +181,36 @@ export function heldBy(root: Element, redo: () => void) {
 // Measuring collapses the box to height:auto for a moment; near the bottom of a scrolled page
 // that shortened the page, the browser clamped the scroll position, and the screen jumped on
 // every key typed. The scroll positions of its ancestors are put back after measuring.
+// A box whose corner was dragged keeps that height instead, also when a redraw replaces it by a
+// new box with the same data-k.
 const FITS = new WeakMap<HTMLTextAreaElement, () => void>();
+const fitted = new WeakMap<HTMLTextAreaElement, string>(); // the height fit() gave it
+const sizedEl = new WeakMap<HTMLTextAreaElement, number>(), sizedKey = new Map<string, number>();
+export function keepSize(ta: HTMLTextAreaElement) {
+  if (!FITS.has(ta) || !ta.style.height || ta.style.height === fitted.get(ta)) return;
+  const px = parseFloat(ta.style.height), k = ta.getAttribute('data-k');
+  if (!(px > 0)) return;
+  if (k) sizedKey.set(k, px); else sizedEl.set(ta, px);
+  FITS.get(ta)!();
+}
 export function autoGrow(ta: HTMLTextAreaElement) {
   const fit = () => {
     if (!ta.isConnected) return;
     const cs = getComputedStyle(ta);
     const max = parseFloat(cs.maxHeight) || Infinity;
+    const k = ta.getAttribute('data-k'), own = k ? sizedKey.get(k) : sizedEl.get(ta);
+    if (own) {
+      ta.style.height = Math.min(own, max) + 'px'; ta.style.overflowY = 'auto';
+      fitted.set(ta, ta.style.height);
+      return;
+    }
     const edge = cs.boxSizing === 'border-box' ? parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth) : -(parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom));
     const saved: [Element, number][] = [];
     for (let p = ta.parentElement; p; p = p.parentElement) if (p.scrollTop) saved.push([p, p.scrollTop]);
     ta.style.height = 'auto';
     const want = ta.scrollHeight + edge;
     ta.style.height = Math.min(want, max) + 'px';
+    fitted.set(ta, ta.style.height);
     ta.style.overflowY = want > max ? 'auto' : 'hidden';
     for (const [p, top] of saved) if (p.scrollTop !== top) p.scrollTop = top;
   };
@@ -166,40 +226,55 @@ export function refit(root: Element) {
   for (const ta of root.querySelectorAll('textarea')) FITS.get(ta)?.();
 }
 
-// The element that scrolls el: el itself, an ancestor, or the page.
-export function scrollerOf(el: Element): Element {
-  for (let p: Element | null = el; p; p = p.parentElement) {
-    const o = getComputedStyle(p).overflowY;
-    if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p;
-  }
-  return document.scrollingElement || document.documentElement;
-}
-
 // keepPlace(root, redraw): run a redraw of root and keep what the user is looking at where it
 // was on screen. A refresh that grows or shrinks something above (a new to-do item, a reply,
 // a longer line) moved the box being typed in, and the browser's own scroll anchoring lost its
 // anchor whenever that item was replaced. The anchor is the focused box if it is on screen,
-// else the first items on screen; an item a redraw replaced is found again by its data-key
+// else the first items on screen, innermost first (the line being read, not the long row it is in,
+// whose top is far above); an item a redraw replaced is found again by its data-key
 // (or data-k), and when one is gone (a to-do item just OK'd) the next one holds the place.
+// The items of root on screen in the box sc, the best to hold on to first. What scrolls in a box
+// of its own inside root doesn't count: it moves by itself.
+export function anchorsIn(root: Element, sc: Element, max = 6): Element[] {
+  const vr = viewOf(sc), leaf: Element[] = [], around: Element[] = [];
+  let skip: Element | null = null;
+  for (const el of root.querySelectorAll('[data-key]')) {
+    if (skip?.contains(el)) continue;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height || r.bottom <= vr.top) continue;
+    const own = el.parentElement ? scrollerOf(el.parentElement) : sc;
+    if (own !== sc && root.contains(own) && own !== root) { skip = own; continue; }
+    if (r.top >= vr.bottom) break;
+    if (/sticky|fixed/.test(getComputedStyle(el).position)) continue; // pinned: it stands still whatever the page does
+    // an item that holds another one on screen comes after it
+    while (leaf.length && leaf[leaf.length - 1].contains(el)) around.unshift(leaf.pop()!);
+    leaf.push(el);
+    if (leaf.length > max) break; // one more than asked: the last one may still hold others
+  }
+  return [...leaf, ...around].slice(0, max);
+}
+const viewOf = (sc: Element) => sc === document.scrollingElement || sc === document.documentElement ? { top: 0, bottom: innerHeight } : sc.getBoundingClientRect();
+
+// keepPlace for what is drawn around a list: at the very top of the page nothing is held, so the
+// page opens with its header on screen
+export const keepBelow = (root: Element, redraw: () => void) => { if (scrollerOf(root).scrollTop > 0) keepPlace(root, redraw); else redraw(); };
+
 export function keepPlace<T>(root: Element, redraw: () => T): T {
+  settle(root);
   const sc = scrollerOf(root);
-  const page = sc === document.scrollingElement || sc === document.documentElement;
-  const vr = page ? { top: 0, bottom: innerHeight } : sc.getBoundingClientRect();
+  const vr = viewOf(sc);
   const marks: { find: () => Element | null; top: number }[] = [];
   const mark = (el: Element, attr: string | null) => {
     const r = el.getBoundingClientRect();
     if (r.bottom <= vr.top || r.top >= vr.bottom || (!r.width && !r.height)) return false;
     const v = attr ? el.getAttribute(attr) : null;
     const sel = v != null ? `[${attr}="${CSS.escape(v)}"]` : null;
-    marks.push({ find: () => el.isConnected ? el : sel ? root.querySelector(sel) : null, top: r.top });
+    marks.push({ find: () => { if (el.isConnected) return el; const l = sel ? root.querySelectorAll(sel) : []; return l.length === 1 ? l[0] : null; }, top: r.top });
     return true;
   };
   const a = document.activeElement;
   if (a && a !== document.body && root.contains(a)) mark(a, a.hasAttribute('data-k') ? 'data-k' : null);
-  for (const el of root.querySelectorAll('[data-key]')) {
-    if (el.getBoundingClientRect().top >= vr.bottom) break;
-    if (mark(el, 'data-key') && marks.length >= 6) break;
-  }
+  for (const el of anchorsIn(root, sc)) mark(el, 'data-key');
   const out = redraw();
   for (const m of marks) {
     const el = m.find(); if (!el) continue;

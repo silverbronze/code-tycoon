@@ -1,7 +1,7 @@
 // A conversation folded the way VS Code folds it (web/src/convfold.ts, server/boardprompt.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { foldTurns, foldWords, makeFold, endWords, liveWords, keepRead } from '../web/src/convfold.ts';
+import { foldTurns, foldWords, makeFold, endWords, liveWords, keepRead, callArg, cutRows, resultWords, elapsed } from '../web/src/convfold.ts';
 import { boardTurn, withoutReport } from '../server/boardprompt.mjs';
 import { analyticsNote } from '../server/askanalytics.mjs';
 import { parseConversation } from '../server/conversation.mjs';
@@ -124,4 +124,29 @@ test('messages already on the page stay while you read further up', () => {
   // a gap between the two, or a transcript that started over: only what the server sent
   assert.equal(keepRead({ total: 3, messages: all.slice(0, 3) }, now), now);
   assert.equal(keepRead({ total: 40, messages: all.slice(0, 5) }, now), now);
+});
+
+// ---------------------------------------------------------------- the terminal of a working task
+test('in the terminal a call says the command itself, and a count where the text says less', () => {
+  assert.equal(callArg(T('Bash', 'Run the tests', { input: 'npm test' })), 'npm test');
+  assert.equal(callArg(T('Read', 'a.ts (lines 5-20)')), 'a.ts (lines 5-20)');
+  assert.equal(resultWords(T('Read', 'a', { out: 'x\ny', rows: 2 })), 'Read 2 lines');
+  assert.equal(resultWords(T('Grep', 'q', { out: 'No matches found', rows: 1 })), 'Nothing found');
+  assert.equal(resultWords(T('Edit', 'a', { add: 3, del: 1 })), 'Added 3 lines, removed 1 line');
+  assert.equal(resultWords(T('Bash', '', { out: '' })), '(no output)');
+  assert.equal(resultWords(T('Bash', '', { out: 'hi' })), null); // the text itself shows
+  assert.equal(resultWords(T('Read', 'a', { err: true, out: 'no such file' })), null);
+});
+
+test('long output is cut to its first rows, one line too many is not', () => {
+  const lines = n => Array.from({ length: n }, (_, i) => 'l' + i).join('\n');
+  assert.deepEqual(cutRows(lines(20), 5), { text: lines(5), more: 15 });
+  assert.deepEqual(cutRows(lines(6), 5), { text: lines(6), more: 0 });
+  assert.deepEqual(cutRows('', 5), { text: '', more: 0 });
+  const min = cutRows('x'.repeat(4000), 5); // a minified file is one line
+  assert.ok(min.text.length < 800 && min.more === 1);
+});
+
+test('the clock of a run counts seconds', () => {
+  assert.deepEqual([4e3, 65e3, 3725e3].map(elapsed), ['4s', '1m 05s', '1h 02m']);
 });

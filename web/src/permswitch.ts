@@ -16,6 +16,8 @@ const MODES: [PermMode, string, string][] = [
 ];
 const at = (m: PermMode) => Math.max(0, MODES.findIndex(x => x[0] === m));
 export const nextPerm = (m: PermMode) => MODES[(at(m) + 1) % MODES.length][0];
+// what a mode does, in words
+export const permHint = (m: PermMode) => MODES[at(m)][2];
 export function permDefault(): PermMode {
   try { const m = localStorage.getItem(KEY); return MODES.find(x => x[0] === m)?.[0] || 'full'; } catch { return 'full'; }
 }
@@ -32,7 +34,7 @@ function openMenu(by: HTMLElement, cur: PermMode, scope: string, pick: (m: PermM
     const i = items.indexOf(document.activeElement as HTMLButtonElement);
     if (e.key === 'Escape') { e.stopPropagation(); close(); by.focus(); }
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus(); }
-  } }, ...items, h('p', {}, scope ? scope[0].toUpperCase() + scope.slice(1) + '.' : ''));
+  } }, ...items, scope ? h('p', {}, scope[0].toUpperCase() + scope.slice(1) + '.') : null);
   const card = cardOf(by);
   const mine = (sw: Element | null) => !!sw && (sw === by || (!by.isConnected && cardOf(sw) === card));
   // a press on the menu's own button is left to its click: closing here made that click open it again

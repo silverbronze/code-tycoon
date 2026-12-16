@@ -26,10 +26,26 @@ export function runsAt(d: ModelData, c: ModelChoice): string | null {
   const ids = efforts.map(e => e.id).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
   return ids.filter(i => ORDER.indexOf(i) <= ORDER.indexOf(c.effort!)).pop() || ids[0];
 }
+// The bar of the picker: the model's levels, weakest first, and how many of its steps are filled
+// (0: the level it will run at is not known).
+export function effortBar(d: ModelData, c: ModelChoice): { levels: EffortLevel[]; n: number; def: number } {
+  const { efforts, effort } = choiceModel(d, c);
+  const levels = [...efforts].sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id)), at = runsAt(d, c);
+  return { levels, n: levels.findIndex(e => e.id === at) + 1, def: levels.findIndex(e => e.id === effort) + 1 };
+}
+// the step under a pointer at x (0..1 along the bar), and the one a key moves to; null: not a key of the bar
+export const stepAt = (x: number, steps: number) => Math.max(1, Math.min(steps, Math.ceil(x * steps)));
+export function stepKey(key: string, n: number, steps: number): number | null {
+  if (key === 'ArrowRight' || key === 'ArrowUp') return Math.min(steps, n + 1);
+  if (key === 'ArrowLeft' || key === 'ArrowDown') return Math.max(1, n - 1);
+  return key === 'Home' ? 1 : key === 'End' ? steps : null;
+}
 export const projectLabel = (p: ProjectModel | null) => 'Project’s model' + (p?.label ? ` (${p.mostly ? 'mostly ' : ''}${p.label})` : '');
+// the model alone, as the button shows it (the level is drawn as a small bar beside it)
+export const choiceName = (d: ModelData, c: ModelChoice) => c.model ? choiceModel(d, c).label : projectLabel(d.project);
 export function choiceLabel(d: ModelData, c: ModelChoice) {
   const at = runsAt(d, c);
-  return (c.model ? choiceModel(d, c).label : projectLabel(d.project)) + (at ? ' · ' + effortLabel(at) : '');
+  return choiceName(d, c) + (at ? ' · ' + effortLabel(at) : '');
 }
 
 // The project is still to be found: the model most tracked projects use stands in for it.

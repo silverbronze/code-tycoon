@@ -47,6 +47,21 @@ export function claudeDirOf(file) {
 // More folders laid out like ~/.claude/projects (<slug>/<session>.jsonl), e.g. transcripts
 // copied in from another machine; CODETYCOON_TRANSCRIPT_DIRS, separated like PATH
 export const TRANSCRIPT_DIRS = [...new Map([...CLAUDE_PROJECT_DIRS, ...envList('CODETYCOON_TRANSCRIPT_DIRS')].map(d => [sameKey(d), d])).values()];
+// A Claude session's transcript by its id, indexed or not (an untracked project's isn't), or null
+const found = new Map();
+export function findTranscript(sid) {
+  if (!/^[\w-]+$/.test(String(sid || ''))) return null;
+  const was = found.get(sid);
+  if (was && fs.existsSync(was)) return was;
+  for (const base of TRANSCRIPT_DIRS) {
+    let dirs; try { dirs = fs.readdirSync(base); } catch { continue; }
+    for (const d of dirs) {
+      const f = path.join(base, d, sid + '.jsonl');
+      if (fs.existsSync(f)) { found.set(sid, f); return f; }
+    }
+  }
+  return null;
+}
 // the transcript folder a file sits in, and its slug (the folder under it)
 export function transcriptSlug(file) {
   for (const base of TRANSCRIPT_DIRS) {
@@ -77,6 +92,16 @@ fs.mkdirSync(SUMMARIZER_CWD, { recursive: true });
 // One canonical spelling per file. Windows hands us c:\x, C:\x, /c/x and C:/x
 // for the same path, so everything is folded to forward slashes and a lowercase
 // key. `norm` keeps the case for display, `key` is what we compare on.
+// Folders that were renamed (moves.mjs): transcripts keep naming the old one, which is read as
+// the new. Not while a real folder sits at the old path again: that is another project.
+let MOVES = [];
+export function setMoves(list) {
+  MOVES = (list || []).filter(m => { try { return fs.lstatSync(m.from).isSymbolicLink(); } catch { return true; } })
+    .map(m => ({ from: sameKey(m.from), to: m.to, slug: m.from.replace(/[^a-zA-Z0-9]/g, '-').toLowerCase() }));
+}
+// the transcript folder names (lowercase) a project has from before its folder moved
+export const formerSlugs = root => MOVES.filter(m => sameKey(m.to) === key(root)).map(m => m.slug);
+
 export function norm(p) {
   if (!p || typeof p !== 'string') return null;
   let s = p.trim().replace(/^["']|["']$/g, '').replace(/\\/g, '/');
@@ -87,6 +112,10 @@ export function norm(p) {
   // a git worktree under .claude/worktrees (board tasks, `claude --worktree`) is the project itself
   s = s.replace(/\/\.claude\/worktrees\/[^/]+(?=\/|$)/i, '');
   if (s.length > 3 && s.endsWith('/')) s = s.slice(0, -1);
+  if (MOVES.length) {
+    const k = sameKey(s), m = MOVES.find(m => k === m.from || k.startsWith(m.from + '/'));
+    if (m) s = m.to + s.slice(m.from.length);
+  }
   return s;
 }
 

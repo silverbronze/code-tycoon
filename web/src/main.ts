@@ -7,15 +7,27 @@ import { Voice } from './voice';
 import { PhoneHome, PhoneProject, PHONE_MQ, isPhone } from './phone';
 import { markEntry } from './nav';
 import { analyticsHash } from './analytics';
-import { projectRoute } from './routes';
+import { TaskSidebar } from './sidebar';
+import { Tabs } from './tabs';
+import { TaskPage } from './taskpage';
+import { projectRoute, taskRoute } from './routes';
+import { installMotion, turnPage } from './motion';
+import { installScrollHold } from './util';
+import { lastPage, notePage } from './place';
 
 installBusy(); // press ripple + working sweep + ✓/✕ on any clicked control (busy.ts)
 installBeat(); // the fade of running labels survives redraws (beat.ts)
+installScrollHold(); // no redraw while the reader scrolls (util.ts)
+installMotion(); // popups slide in and out, as the lists do (motion.ts)
 const app = document.getElementById('app')!;
 type View = { dispose(): void; focusWhenReady?(sid: string): void };
 let view: View | null = null;
 let viewPid: string | null = null;
 let viewKind: unknown = null;
+// desktop: the tasks and sessions, and the open tabs, around the home, a project's page, a task's and a session's
+let side: TaskSidebar | null = null;
+let tabs: Tabs | null = null;
+let shownAt = ''; // the address of the page on screen
 let seq = 0;
 
 // The desktop views are loaded on demand: the city brings three.js and the maps (most of the
@@ -34,7 +46,15 @@ async function route() {
     const my = ++seq;
     const Kind: any = await busyWhile(desktopOverview());
     if (my !== seq) return;
-    show(new Kind(app, tab), null, 'analytics');
+    show(() => new Kind(app, tab), null, 'analytics');
+    return;
+  }
+  // #/task/<id>: one board task, followed as it works (taskpage.ts)
+  const task = taskRoute(location.hash);
+  if (task) {
+    if (viewPid === 'task:' + task && viewKind === TaskPage && view) return;
+    ++seq;
+    show(() => new TaskPage(app, task), 'task:' + task, TaskPage);
     return;
   }
   const r = projectRoute(location.hash);
@@ -43,26 +63,61 @@ async function route() {
   // the home and the project page are the same plain pages on every screen (phone.ts); the
   // numbers are in Analytics, and a project's city and maps have their own address (routes.ts)
   const key = r?.page === 'chat' ? 'chat' : r?.page === 'city' && !phone ? 'city' : pid ? PhoneProject : PhoneHome;
-  if (pid && pid === viewPid && key === viewKind) { if (sid) view?.focusWhenReady?.(sid); return; }
+  // on the desktop each session is a tab, with a page of its own
+  const id = key === 'chat' && !phone ? pid + '\n' + sid : pid;
+  if (id && id === viewPid && key === viewKind) { if (sid) view?.focusWhenReady?.(sid); return; }
   if (!pid && viewPid === null && key === viewKind && view) return;
   const my = ++seq;
   const Kind: any = key === 'chat' ? await busyWhile(chatView()) : key === 'city' ? await busyWhile(desktopCity()) : key;
   if (my !== seq) return; // another route started while this one loaded
-  show(pid ? new Kind(app, pid, sid) : new Kind(app), pid, key);
+  show(() => pid ? new Kind(app, pid, sid) : new Kind(app), id, key);
 }
-function show(next: View, pid: string | null, key: unknown) {
-  view?.dispose();
+// how deep a page sits: going to a shallower one slides back
+const depth = (key: unknown) => key === PhoneHome ? 0 : key === 'chat' || key === 'city' ? 2 : 1;
+function show(make: () => View, pid: string | null, key: unknown) {
+  const first = !view, at = location.hash;
+  const beside = !isPhone() && (key === PhoneHome || key === PhoneProject || key === TaskPage || key === 'chat');
+  let back = depth(key) < depth(viewKind);
+  if (beside) {
+    tabs ||= new Tabs(app);
+    const from = tabs.index(shownAt);
+    tabs.open(at);
+    const to = tabs.index(at);
+    if (from >= 0 && to >= 0) back = to < from;
+  }
+  shownAt = at;
   viewPid = pid; viewKind = key;
-  view = next;
-  // the new page fades in rather than popping (opacity only: a transform here would become the
-  // containing block of every position:fixed panel inside the page)
-  app.classList.remove('vz-enter'); void app.offsetWidth; app.classList.add('vz-enter');
-  (window as any).__view = view; // handy for debugging from the console
-  dispatchEvent(new Event('vz-view')); // the mic docks into the new page's header (voice.ts)
+  const swap = () => {
+    if (viewPid !== pid || viewKind !== key) return; // another page was asked for meanwhile
+    const old = view;
+    if (beside) side ||= new TaskSidebar(app, info => tabs!.names(info));
+    side?.show(beside, at); tabs?.show(beside, at);
+    old?.dispose(); // first: the next page may take back the words this one kept (drafts.ts)
+    view = make();
+    // the first page fades in (opacity only: a transform here would become the containing block
+    // of every position:fixed panel inside the page); the next ones slide (motion.ts)
+    if (first) app.classList.add('vz-enter');
+    (window as any).__view = view; // handy for debugging from the console
+    dispatchEvent(new Event('vz-view')); // the mic docks into the new page's header (voice.ts)
+    if (location.hash !== at) route(); // the address moved on while the old page was leaving
+  };
+  if (first) swap(); else turnPage(swap, back);
 }
-window.addEventListener('hashchange', () => { markEntry(); route(); }); // back buttons return here (nav.ts)
+window.addEventListener('hashchange', () => { markEntry(); notePage(); route(); }); // back buttons return here (nav.ts)
 // turning a phone, or resizing a desktop window past the line, swaps the view
-matchMedia(PHONE_MQ).addEventListener('change', () => { viewKind = null; route(); });
+// (the keyboard of a tablet makes the window short too: not while something is being typed)
+let phoneNow = isPhone();
+const turned = () => {
+  const a = document.activeElement;
+  if (matchMedia('(pointer: coarse)').matches && a && /^(TEXTAREA|INPUT)$/.test(a.tagName)) { a.addEventListener('blur', () => setTimeout(turned, 400), { once: true }); return; }
+  if (isPhone() === phoneNow) return;
+  phoneNow = isPhone(); viewKind = null; route();
+};
+matchMedia(PHONE_MQ).addEventListener('change', turned);
+// the phone had closed the app behind another one: it opens where it was, not on its first page
+const was = lastPage();
+if (was) history.replaceState(history.state, '', was);
+notePage();
 route();
 new Voice(() => view);
 

@@ -12,7 +12,7 @@ export const newTaskId = () => [...crypto.getRandomValues(new Uint8Array(5))].ma
 type New = { id: string; text: string; pid: string | null; project: string | null; mode: PermMode; now?: number; analytics?: 'plan' | 'api' | null };
 export function pendingTask({ id, text, pid, project, mode, now = Date.now(), analytics = null }: New): BoardTask {
   return { id, text, created: now, updated: now, pid, project, root: null, route: null, mode, autoRun: true, state: 'routing', runs: [], sid: null, cost: 0,
-    asks: [], summary: null, error: null, open: 0, group: null, after: null, wait: null, steps: [], pause: false, pending: true, analytics };
+    asks: [], summary: null, error: null, open: 0, group: null, after: null, wait: null, steps: [], pending: true, analytics };
 }
 
 // the list to draw: prompts still on their way first (the server's copy wins once it is here),
@@ -40,15 +40,40 @@ export async function sendTask(send: () => Promise<{ task: BoardTask }>, here: (
   }
 }
 
+// Tells the sidebar (sidebar.ts) about a prompt the moment it is sent, and once the server has said
+// yes (its task) or no (null); the page that sent it keeps its own list.
+// lost: the words of a prompt that did not go out, for the task box of the home.
+export type Lost = { id: string; text: string; pid: string | null; error: string };
+export type SentNews = { sent: BoardTask } | { settled: string; task: BoardTask | null; lost?: Lost };
+// what is on its way right now: the task's own page opens before the server has it (taskpage.ts)
+export const outbox = new Map<string, BoardTask>();
+let lost: Lost | null = null;
+export const takeLost = () => { const l = lost; lost = null; return l; };
+const hears = new Set<(e: SentNews) => void>();
+export const onSent = (fn: (e: SentNews) => void) => { hears.add(fn); return () => { hears.delete(fn); }; };
+export const tellSent = (e: SentNews) => {
+  if ('sent' in e) outbox.set(e.sent.id, e.sent); else { outbox.delete(e.settled); if (e.lost) lost = e.lost; }
+  for (const fn of hears) fn(e);
+};
+
 // A prompt that went back in the box: sent again unchanged it keeps its id, so it can't become
 // a second task if the first try did reach the server.
 export type Unsent = { id: string; text: string } | null;
 export const idFor = (text: string, unsent: Unsent) => unsent?.text === text ? unsent.id : newTaskId();
 
+// The server answered with another task than the one sent: the same prompt is already under way
+// (sentAlready() in board.mjs). Says so, since the new row goes away again.
+export const twinNote = (id: string, task: Pick<BoardTask, 'id'> | null) => task && task.id !== id ? 'You already sent this one. It is in the list below.' : '';
+
 // what a click makes of a task, until the server says so itself; null = wait for the answer
 export function guess(t: BoardTask, action: string, b: Record<string, unknown>, nameOf: (pid: string) => string | null): Partial<BoardTask> | null {
   const go: Partial<BoardTask> = { state: 'running', error: null, wait: null };
   if (action === 'run' || action === 'again') return go;
+  // the last open answer sends the task back to work (not a failed ship's: "Leave it" ends it)
+  if (action === 'answer') {
+    const a = t.asks.find(x => x.id === b.ask);
+    return t.state === 'needs-you' && a && !a.shipAsk && t.asks.every(x => x === a || x.answer != null) ? { ...go, open: 0 } : null;
+  }
   if (action === 'route') return { ...go, pid: b.pid === '*' ? null : String(b.pid), project: b.pid === '*' ? 'All projects' : nameOf(String(b.pid)) };
   if (action === 'fan' && b.run !== false && Array.isArray(b.pids) && b.pids.length)
     return { ...go, project: b.pids.length === 1 ? nameOf(String(b.pids[0])) : b.pids.length + ' projects' };

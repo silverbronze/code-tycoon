@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const { listClaude, parseCodex, parseGemini, codexConfig, clampEffort, setCatalog, findModel } = await import('../server/models.mjs');
 const { modelChoices, modelFor, effortArgs, effectiveModel, defaultModel } = await import('../server/llm.mjs');
-const { choiceLabel, runsAt, usualModel, parseRemembered } = await import('../web/src/modelchoice.ts');
+const { choiceLabel, effortBar, stepAt, stepKey, runsAt, usualModel, parseRemembered } = await import('../web/src/modelchoice.ts');
 
 const fake = fileURLToPath(new URL('./fixtures/fake-claude-list.mjs', import.meta.url));
 const ids = l => l.map(e => e.id);
@@ -98,4 +98,17 @@ test('a choice reads as the model and the level it runs at', () => {
   assert.equal(choiceLabel({ ...d, project: usualModel([p(opus), p(sonnet), p(opus)]) }, { model: null, effort: null }), 'Project’s model (mostly Opus 5.5)');
   assert.equal(usualModel([]), null);
   assert.deepEqual(parseRemembered('o', 'not json'), { model: 'o', efforts: {} });
+});
+
+test('the effort bar: one step per level, filled to the one it runs at; click, drag and keys pick a step', () => {
+  const lv = (...a) => a.map(id => ({ id, desc: '' }));
+  const opus = { id: 'o', label: 'Opus', prov: 'claude', efforts: lv('high', 'low', 'max', 'medium'), effort: 'medium' };
+  const d = { models: [opus, { id: 'g', label: 'Auto', efforts: [] }, { ...opus, id: 'u', effort: null }], groups: [], project: opus };
+  const bar = c => { const b = effortBar(d, c); return [b.levels.map(l => l.id).join(), b.n, b.def]; };
+  assert.deepEqual(bar({ model: 'o', effort: null }), ['low,medium,high,max', 2, 2]);
+  assert.deepEqual(bar({ model: 'o', effort: 'max' }), ['low,medium,high,max', 4, 2]);
+  assert.deepEqual(bar({ model: 'u', effort: null }), ['low,medium,high,max', 0, 0], 'the CLI’s level is not known');
+  assert.deepEqual(bar({ model: 'g', effort: 'max' }), ['', 0, 0]);
+  assert.deepEqual([stepAt(-0.1, 4), stepAt(0, 4), stepAt(0.26, 4), stepAt(1, 4), stepAt(2, 4)], [1, 1, 2, 4, 4]);
+  assert.deepEqual([stepKey('ArrowRight', 2, 4), stepKey('ArrowRight', 4, 4), stepKey('ArrowLeft', 1, 4), stepKey('End', 1, 4), stepKey('a', 1, 4)], [3, 4, 1, 4, null]);
 });

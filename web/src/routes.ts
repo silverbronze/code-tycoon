@@ -16,4 +16,11 @@ export function projectRoute(hash: string): ProjectRoute | null {
 }
 
 export const projectHash = (pid: string) => '#/p/' + encodeURIComponent(pid);
+// one board task, in a page of its own
+export const taskHash = (id: string) => '#/task/' + encodeURIComponent(id);
+export function taskRoute(hash: string): string | null {
+  const m = /^#\/task\/([^/]+)\/?$/.exec(hash);
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch { return null; }
+}
 export const cityHash = (pid: string, sid?: string | null) => projectHash(pid) + (sid ? '/s/' + encodeURIComponent(sid) : '/city');

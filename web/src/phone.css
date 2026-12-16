@@ -81,10 +81,7 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .ph-work-h:not(:empty) { margin-top: 20px; }
 .ph-work-h .ph-h, .phone.home .phone-board > .bd-list:not(:empty) { margin-bottom: 10px; }
 .bd-todo > .ph-card { margin-bottom: 8px; }
-/* the task box: always open, pinned under the header, one row of controls */
-.phone.home .phone-board > .bd-compose { position: sticky; top: var(--ph-head, 100px); z-index: 1; box-shadow: 0 -14px 0 var(--bg), 0 6px 14px -10px rgba(0, 0, 0, 0.25); }
-/* a task or a Needs you card is open: the pinned box would leave it half a screen, so it scrolls away with the page */
-.phone.home:not(.desk) .phone-board:has(.bd-task-row.open, .bd-item:not(.folded)) > .bd-compose { position: static; box-shadow: none; }
+/* the task box: always open, one row of controls; it scrolls away with the page (the user asked, don't pin it) */
 /* closes an open task from anywhere in it (the desktop has room: a click on its row does) */
 .phone.desk .bd-shut { display: none; }
 .bd-shut { position: sticky; top: var(--ph-head, 100px); z-index: 2; display: block; width: 100%; height: 44px; padding: 0 12px; border: 0; border-bottom: 1px solid var(--line); background: var(--panel-solid); font: 600 14px var(--ui); color: var(--text); text-align: left; cursor: pointer; }
@@ -119,6 +116,14 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .ph-addrow .perm-sw { grid-row: 1; grid-column: 3; }
 .ph-addrow .mp-btn { grid-row: 1; grid-column: 1 / 3; width: 100%; min-width: 0; max-width: none; height: 44px; font-size: 16px; }
 .ph-addrow .perm-sw { height: 44px; font-size: 14px; }
+/* a box that messages a session: send spans the width, under what it runs with */
+@media (max-width: 600px) {
+  .phone-board .bd-runs-with::before { flex: 0 0 100%; }
+  .phone-board .bd-runs-with .perm-sw { height: 44px; border-radius: 22px; }
+  .phone-board .bd-runs-with .mp-btn { order: 1; } /* the mode's words stay right under the mode */
+  .phone-board .bd-next-row > * { flex: 1 1 100%; }
+  .phone-board .bd-next-go .chip { flex: 1; height: 44px; justify-content: center; font-size: 15px; }
+}
 /* lists on a phone show titles only (board.ts replyItem, row): the project and what you asked.
    A tap unfolds the full card with its buttons. */
 .phone-board .bd-item.folded { padding: 0; overflow: hidden; }
@@ -128,6 +133,12 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .bd-fask { display: block; margin-top: 3px; font-size: 15px; font-weight: 500; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .phone-board .bd-item.folded .bd-err { padding: 0 14px 10px; }
 .phone-board .bd-task-row.lean .bd-text-1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* a closed task keeps one button, to its session: beside the title, or under it on a phone */
+.phone-board .bd-task-row.lean .bd-main { grid-template-columns: 112px 120px minmax(0, 1fr) auto; }
+@media (max-width: 760px) {
+  .phone-board .bd-task-row.lean .bd-main { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .phone-board .bd-task-row.lean .bd-open { grid-row: 1; grid-column: 3; min-height: 44px; margin: -6px 0; }
+}
 /* "Finished tasks": one line, folded by default; a tap lists the done tasks and finished replies */
 .ph-fin { margin-top: 18px; display: flex; flex-direction: column; gap: 8px; }
 .ph-fin-h { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-solid); font: 600 16px var(--ui); color: var(--text); text-align: left; cursor: pointer; }
@@ -141,7 +152,7 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 
 /* the desktop home (phone.ts PhoneHome on a wide screen): the same page in a centred column,
    the header still full width; Analytics holds everything else (overview.ts) */
-.phone.desk { --px: max(24px, calc((100vw - 760px) / 2)); }
+.phone.desk { --px: max(24px, calc((100vw - var(--side, 0px) - 760px) / 2)); }
 .phone.desk .ph-top { padding-top: 10px; padding-bottom: 10px; }
 .phone.desk .ph-logo { height: 28px; }
 .ph-analytics { height: 40px; padding: 0 16px; font-size: 14px; text-decoration: none; }

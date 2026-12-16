@@ -1,7 +1,7 @@
 // Code Tycoon on a phone: give a task, see that it runs, answer what waits on you. Nothing else:
 // no city, no maps, no stats, no costs. Lists show titles only; a tap opens the rest.
 // main.ts picks these instead of Overview/CityView when isPhone().
-// - PhoneHome: one page. The task box (pinned under the header), "Needs you" (every session and
+// - PhoneHome: one page. The task box (at the top, scrolls away with the page), "Needs you" (every session and
 //   task that waits on the user, as cards), "Working" (what runs right now: tasks, then
 //   sessions), "Finished tasks" (folded until tapped). Plan limits show only when one nears the end.
 // - PhoneProject: the same for one project (reached from a notification or voice).
@@ -9,8 +9,9 @@
 // events), refresh on live messages with a slow fallback timer that rests while the page is
 // hidden, and fetch the slim variants of the API (one project, a lite board).
 import './phone.css';
+import { PHONE_MQ, isPhone } from './phonemq';
 import { api, live, type LiveSession, type OpenSession, type BoardTask, type PlanLimit } from './api';
-import { h, morph, heldBy, tail, every } from './util';
+import { h, morph, heldBy, keepBelow, tail, every } from './util';
 import { thinking } from './thinking';
 import { BoardPanel } from './board';
 import { modelPick } from './modelpick';
@@ -19,21 +20,26 @@ import { withoutSessions } from './sessiontasks';
 import { resetsAt } from './pulse';
 import { settingsButton } from './settings';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
-import { phoneSessions, chatHash, limitWarning } from './phonelist';
+import { phoneSessions, chatHash, sessionOf, limitWarning } from './phonelist';
 import { SetupBanner } from './setupbanner';
 import { answered } from './busy';
-import { pendingTask, startStage, withPending, idFor, sendTask, type Unsent } from './sending';
+import { pendingTask, startStage, withPending, idFor, sendTask, tellSent, twinNote, type Unsent } from './sending';
 import { attachable, attachButton, clearFiles, notReady, promptOf } from './attach';
-import { enterSends } from './enter';
+import { enterSends, sendTip, SEND_KEY } from './enter';
+import { keepDraft, stash, unstash } from './drafts';
+import { arrived, notSent, openTask } from './opentask';
+import { taskHash } from './routes';
 import { openHistory } from './history';
 import { pullToReload } from './pull';
+import { Place, forgetPlace } from './place';
+import { ChatSearch } from './chatsearch';
+import { showEl } from './motion';
 
 // phones in portrait, and phones on their side (short and touch-only); tablets keep the maps
-export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
-export const isPhone = () => matchMedia(PHONE_MQ).matches;
+export { PHONE_MQ, isPhone };
 
 const STATE: Record<LiveSession['state'], string> = { 'needs-you': 'Needs you', working: 'Working', waiting: 'Your turn', idle: 'Idle', ended: 'Ended' };
-const TASK: Partial<Record<BoardTask['state'], string>> = { 'needs-you': 'Needs you', running: 'Running', queued: 'Queued', ready: 'Ready', paused: 'Paused', routing: 'Routing', targets: 'Pick projects', unrouted: 'No project', failed: 'Failed' };
+const TASK: Partial<Record<BoardTask['state'], string>> = { 'needs-you': 'Needs you', running: 'Running', queued: 'Queued', ready: 'Ready', routing: 'Routing', targets: 'Pick projects', unrouted: 'No project', failed: 'Failed' };
 const DAY = 24 * 3600e3;
 const FALLBACK = 30e3; // live messages do the refreshing; this only catches what they missed
 
@@ -76,7 +82,9 @@ function limitBanner(limits: PlanLimit[] | null) {
 // ------------------------------------------------------------------ home
 export class PhoneHome {
   root: HTMLDivElement;
-  private board = new BoardPanel({ phone: true, onChange: () => this.draw() });
+  private desk = !isPhone();
+  // on the desktop the tasks stand in the sidebar, and a new one opens on its own page
+  private board = new BoardPanel({ phone: true, side: this.desk, onAdded: this.desk ? openTask : undefined, onChange: () => this.draw() });
   private sessions: OpenSession[] | null = null;
   private limits: PlanLimit[] | null = null;
   private limitEl = h('div', { class: 'ph-slot' });
@@ -88,13 +96,15 @@ export class PhoneHome {
   private ro: ResizeObserver;
 
   private setup: SetupBanner | null = null;
+  private search: ChatSearch | null = null; // the desktop's is in its sidebar
+  private place: Place;
   private offPull: (() => void) | null = null;
 
   // The desktop home is this same page in a centred column (the user wanted the desktop as plain
   // as the phone), plus the first-run setup box and a link to Analytics, where every number,
   // project card and the cities live (overview.ts).
   constructor(parent: HTMLElement) {
-    const desk = !isPhone();
+    const desk = this.desk;
     const logo = h('img', { class: 'ph-logo', src: '/logo-light.svg', alt: 'Code Tycoon' });
     if (desk) this.setup = new SetupBanner();
     this.root = h('div', { class: 'phone home' + (desk ? ' desk' : ''), role: 'main' },
@@ -104,7 +114,16 @@ export class PhoneHome {
       this.setup?.el, this.limitEl, this.board.el);
     // between the board's own boxes (task box, Needs you, task list, finished): phone.css orders them
     this.board.el.append(this.workHead, this.runEl);
+    if (!desk) {
+      // under the task box, over the tasks; what it finds takes their place
+      const lists = [...this.board.el.children].slice(1) as HTMLElement[];
+      this.search = new ChatSearch({ name: 'home', onDraw: () => this.place?.back(), onToggle: on => lists.forEach(l => showEl(l, !on)) });
+      this.board.el.append(this.search.bar, this.search.list);
+    }
     parent.appendChild(this.root);
+    // back here from a task or after a reload: the same rows open, at the same place
+    this.place = new Place('home', this.root, { state: () => this.board.kept() });
+    this.board.keep(this.place.was?.s);
     // the task box pins right under the header: follow the header's height (notch, wrapping)
     const head = this.root.querySelector('.ph-head') as HTMLElement;
     this.ro = new ResizeObserver(() => this.root.style.setProperty('--ph-head', head.offsetHeight + 'px'));
@@ -112,10 +131,12 @@ export class PhoneHome {
     if (!desk) this.offPull = pullToReload(this.root, head);
     live.subscribe(null, true);
     // busy sessions send a message every few seconds: the list only needs to follow at this pace
-    this.tick = refresher(() => this.render(), 2000);
+    // the desktop's sidebar lists them
+    this.tick = refresher(() => { if (!desk) this.render(); }, 2000);
     this.off = live.on(m => { if (m.type === 'session' || m.type === 'indexed' || m.type === 'sync' || m.type === 'connected') this.tick.poke(); });
     this.stopLimits = every(60e3, () => this.loadLimits());
-    this.render(); this.loadLimits();
+    if (!desk) this.render();
+    this.loadLimits();
     warmChat();
   }
 
@@ -125,27 +146,30 @@ export class PhoneHome {
   }
   private async loadLimits() {
     try { this.limits = (await api.pulse()).limits?.limits || null; } catch { return; }
-    morph(this.limitEl, limitBanner(this.limits));
+    keepBelow(this.root, () => morph(this.limitEl, limitBanner(this.limits)));
   }
 
   private draw() {
     const all = this.sessions;
-    if (!all || !this.board) return;
+    if (!all || !this.board) { this.place?.back(); return; }
     if (heldBy(this.root, () => this.draw())) return;
     // a session with a reply card under "Needs you" shows there only; a running task is listed
-    // once, as its own row in the board's list: the same row from Enter until it is done
+    // once, as its own row in the board's list: the same row from the send until it is done
     const open = phoneSessions(all, this.board.sids());
     const cards = open.filter(s => s.state !== 'needs-you');
     this.board.showSessions(open.map(s => s.id), taskSids(all), open.filter(s => s.state === 'needs-you')
       .map(s => ({ id: s.id, sig: s.title || '', card: () => sessionCard(s, null) })));
     // the tasks stand first, in the board's list; its own sessions follow
-    const n = cards.length + this.board.el.querySelectorAll('.bd-list > .bd-task-row').length;
+    const n = cards.length + this.board.el.querySelectorAll('.bd-list > :is(.bd-task-row, .bd-item)').length;
+    keepBelow(this.root, () => {
     morph(this.workHead, n ? h('h2', { class: 'ph-h', 'data-key': 'working' }, 'Working', h('span', {}, n)) : null);
     morph(this.runEl, cards.length ? h('div', { class: 'ph-list', 'data-key': 'sessions' }, ...cards.map(s => sessionCard(s, null)))
       : !n && !this.board.needN ? h('p', { class: 'ph-none ph-quiet', 'data-key': 'quiet' }, 'Nothing runs right now. Write a task above to start one.') : null);
+    });
+    this.place.back();
   }
 
-  dispose() { this.offPull?.(); this.tick.stop(); this.stopLimits(); this.off(); this.ro.disconnect(); this.board.dispose(); this.setup?.dispose(); this.root.remove(); }
+  dispose() { this.place.dispose(); this.search?.dispose(); this.offPull?.(); this.tick.stop(); this.stopLimits(); this.off(); this.ro.disconnect(); this.board.dispose(); this.setup?.dispose(); this.root.remove(); }
 }
 
 // ------------------------------------------------------------------ one project
@@ -163,6 +187,7 @@ export class PhoneProject {
   private pending = new Map<string, BoardTask>(); // sent, not confirmed by the server yet (sending.ts)
   private unsent: Unsent = null; // the prompt put back in the box after a failed send
   private scrolled = false;
+  private place: Place;
   private offPull: (() => void) | null = null;
 
   constructor(parent: HTMLElement, private pid: string, private sid: string | null) {
@@ -178,6 +203,8 @@ export class PhoneProject {
       h('span', { class: 'vc-slot' })),
       this.taskBox(), this.body);
     parent.appendChild(this.root);
+    this.place = new Place('project:' + pid, this.root);
+    if (this.place.coming) this.scrolled = true; // a session to show: only the first time
     if (!desk) this.offPull = pullToReload(this.root, this.root.querySelector('.ph-top') as HTMLElement);
     live.subscribe(pid, true);
     this.tick = refresher(() => this.refresh(), 1500);
@@ -199,19 +226,22 @@ export class PhoneProject {
 
   focusWhenReady(sid: string) { this.sid = sid; this.scrolled = false; this.draw(); }
 
+  private offDraft = () => {};
   // the model and effort picker in the task box, filled once its lists are here
   private models: ModelData | null = null;
   private model!: ReturnType<typeof modelPick>;
   // the task box is built once, so typing survives every refresh
   private taskBox() {
-    this.text = h('textarea', { class: 'ph-text', rows: 2, placeholder: 'A task for this project',
+    this.text = h('textarea', { class: 'ph-text', rows: 2, 'data-k': 'project:' + this.pid, placeholder: 'A task for this project',
       ...enterSends(() => this.add()) }) as HTMLTextAreaElement;
-    this.addBtn = h('button', { class: 'chip go', onclick: () => this.add() }, 'Add task') as HTMLButtonElement;
+    this.addBtn = h('button', { class: 'chip go', title: SEND_KEY, onclick: () => this.add() }, 'Add task') as HTMLButtonElement;
     this.addMsg = h('div', { class: 'ph-msg' }) as HTMLDivElement;
-    const sw = permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, scope: 'for the tasks you add here', box: this.text });
+    const sw = permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, box: this.text });
     this.model = modelPick(() => this.models);
     api.taskModels(this.pid).then(d => { this.models = d; this.model.paint(); }, () => {});
-    const box = h('section', { class: 'ph-add' }, this.text, h('div', { class: 'ph-addrow' }, this.model.el, sw, attachButton(() => this.text), this.addBtn), this.addMsg);
+    const box = h('section', { class: 'ph-add' }, this.text, h('div', { class: 'ph-addrow' }, this.model.el, sw, attachButton(() => this.text), this.addBtn), sendTip(), this.addMsg);
+    this.text.value = unstash('project:' + this.pid);
+    this.offDraft = keepDraft(() => stash('project:' + this.pid, this.text.value));
     attachable(box);
     return box;
   }
@@ -222,21 +252,30 @@ export class PhoneProject {
     const text = promptOf(this.text); if (!text) { this.text.focus(); return; }
     // in the list at once, the box free for the next one; live messages keep it current from here
     const id = idFor(text, this.unsent);
-    const b = { id, text, pid: this.pid, mode: this.perm, autoRun: true, pause: false, ...this.model.value() };
+    const b = { id, text, pid: this.pid, mode: this.perm, autoRun: true, ...this.model.value() };
     this.pending.set(id, pendingTask({ id, text, pid: this.pid, project: null, mode: this.perm }));
+    tellSent({ sent: this.pending.get(id)! });
     this.text.value = ''; clearFiles(this.text); this.addMsg.textContent = '';
     if (matchMedia('(pointer: coarse)').matches) this.text.blur();
     this.draw();
     answered();
+    const desk = !isPhone();
+    if (desk) openTask(id);
     try {
       const task = await sendTask(() => api.addTask(b), () => !!this.tasks?.some(t => t.id === id));
       this.tasks ||= [];
       if (task && !this.tasks.some(t => t.id === task.id)) this.tasks.unshift(task);
+      const note = twinNote(id, task);
+      if (note) this.addMsg.textContent = note;
+      arrived(id, task);
     } catch (e) {
-      if (!this.tasks?.some(t => t.id === id)) {
+      const here = this.tasks?.some(t => t.id === id), error = (e as Error).message;
+      if (here || !desk) tellSent({ settled: id, task: null });
+      else notSent({ id, text, pid: this.pid, error }); // its page is open: the words go to the home's box
+      if (!here && !desk) {
         this.text.value = [text, this.text.value.trim()].filter(Boolean).join('\n\n');
         this.unsent = { id, text };
-        this.addMsg.textContent = 'Not sent: ' + (e as Error).message;
+        this.addMsg.textContent = 'Not sent: ' + error;
       }
     }
     this.pending.delete(id);
@@ -268,10 +307,11 @@ export class PhoneProject {
     this.taskSid = taskSids(all);
     const tasks = withoutSessions(withPending(this.tasks || [], this.pending.values()), all.filter(s => s.state !== 'ended' && !s.task).map(s => s.id))
       .filter(t => t.state !== 'failed' || t.updated > Date.now() - DAY).sort((a, b) => b.updated - a.updated);
-    morph(this.body,
+    keepBelow(this.root, () => morph(this.body,
       sessions.length || tasks.length
         ? sect('Running', sessions.length + tasks.length, h('div', { class: 'ph-list' }, ...tasks.map(t => this.task(t)), ...sessions.map(s => sessionCard(s, this.pid, s.id === this.sid))))
-        : h('p', { class: 'ph-none ph-quiet', 'data-key': 'quiet' }, 'Nothing runs here right now.'));
+        : h('p', { class: 'ph-none ph-quiet', 'data-key': 'quiet' }, 'Nothing runs here right now.')));
+    this.place.back();
     if (this.sid && !this.scrolled) {
       const card = this.body.querySelector(`[data-key="s:${CSS.escape(this.sid)}"]`);
       if (card) { card.scrollIntoView({ block: 'center' }); this.scrolled = true; }
@@ -280,14 +320,14 @@ export class PhoneProject {
 
   private taskSid = new Map<string, string>();
   private task(t: BoardTask) {
-    const sid = this.taskSid.get(t.id) || t.sid;
+    const sid = sessionOf(t, this.taskSid.get(t.id));
     // the state and title only: a tap opens its conversation (or the home page's Needs you, for a question)
     const stage = startStage(t);
-    return h('div', { class: 'ph-task ' + t.state + (t.pending ? ' sending' : '') + (sid ? ' link' : ''), 'data-key': 't:' + t.id, onclick: t.state === 'needs-you' ? () => { location.hash = '#/'; } : sid ? () => { location.hash = chatHash(this.pid, sid); } : null },
+    return h('div', { class: 'ph-task ' + t.state + (t.pending ? ' sending' : '') + (sid || !isPhone() ? ' link' : ''), 'data-key': 't:' + t.id, onclick: !isPhone() ? () => { location.hash = taskHash(t.id); } : t.state === 'needs-you' ? () => { forgetPlace('home'); location.hash = '#/'; } : sid ? () => { location.hash = chatHash(this.pid, sid); } : null },
       h('div', { class: 'ph-row' }, h('span', { class: 'ph-tstate ' + t.state }, t.pending ? 'Starting' : TASK[t.state] || t.state)),
       h('div', { class: 'ph-title' }, t.text.split('\n')[0].slice(0, 140)),
       stage ? h('div', { class: 'bd-line bd-going' }, thinking(t.id, stage), h('span', {}, stage)) : null);
   }
 
-  dispose() { this.offPull?.(); this.tick.stop(); this.off?.(); this.root.remove(); }
+  dispose() { this.offDraft(); this.place.dispose(); this.offPull?.(); this.tick.stop(); this.off?.(); this.root.remove(); }
 }

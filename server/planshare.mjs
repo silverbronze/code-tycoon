@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db } from './db.mjs';
-import { CLAUDE_DIRS, slugFor, key } from './paths.mjs';
+import { CLAUDE_DIRS, slugFor, formerSlugs, key } from './paths.mjs';
 import { accountLimits } from './limits.mjs';
 import { costOf } from './prices.mjs';
 
@@ -33,7 +33,7 @@ function limitDir() {
 
 // The week's calls of untracked folders, read where each transcript file left off.
 async function scanUntracked(dir, start, tracked) {
-  const slugPid = new Map(db.prepare('SELECT id, root FROM projects WHERE root IS NOT NULL').all().map(r => [slugFor(r.root).toLowerCase(), r.id]));
+  const slugPid = new Map(db.prepare('SELECT id, root FROM projects WHERE root IS NOT NULL').all().flatMap(r => [slugFor(r.root).toLowerCase(), ...formerSlugs(r.root)].map(s => [s, r.id])));
   let folders = [];
   try { folders = fs.readdirSync(dir.projects, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name); } catch { return; }
   for (const name of folders) {

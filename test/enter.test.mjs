@@ -6,21 +6,22 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const { isSend, enterSends } = await import('../web/src/enter.ts');
 
-const key = (o = {}) => ({ key: 'Enter', shiftKey: false, ctrlKey: false, isComposing: false, keyCode: 13, repeat: false, stopped: false, preventDefault() { this.stopped = true; }, ...o });
+const key = (o = {}) => ({ key: 'Enter', shiftKey: false, ctrlKey: false, metaKey: false, isComposing: false, keyCode: 13, repeat: false, stopped: false, preventDefault() { this.stopped = true; }, ...o });
 
-test('Enter and Ctrl+Enter send; Shift+Enter and an input method\'s Enter do not', () => {
-  assert.equal(isSend(key()), true);
+test('Ctrl+Enter (Cmd+Enter) sends; Enter alone and an input method\'s Enter do not', () => {
   assert.equal(isSend(key({ ctrlKey: true })), true);
+  assert.equal(isSend(key({ metaKey: true })), true);
+  assert.equal(isSend(key()), false);
   assert.equal(isSend(key({ shiftKey: true })), false);
-  assert.equal(isSend(key({ isComposing: true })), false);
-  assert.equal(isSend(key({ keyCode: 229 })), false);
-  assert.equal(isSend(key({ key: 'a' })), false);
+  assert.equal(isSend(key({ ctrlKey: true, isComposing: true })), false);
+  assert.equal(isSend(key({ ctrlKey: true, keyCode: 229 })), false);
+  assert.equal(isSend(key({ ctrlKey: true, key: 'a' })), false);
 });
 
-test('a held Enter sends once and never adds a line', () => {
+test('a held Ctrl+Enter sends once; Enter alone is left to the box, as a new line', () => {
   let n = 0;
   const { onkeydown } = enterSends(() => n++);
-  const a = key(), b = key({ repeat: true }), c = key({ shiftKey: true });
+  const a = key({ ctrlKey: true }), b = key({ ctrlKey: true, repeat: true }), c = key();
   onkeydown(a); onkeydown(b); onkeydown(c);
   assert.equal(n, 1);
   assert.deepEqual([a.stopped, b.stopped, c.stopped], [true, true, false]);

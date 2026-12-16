@@ -47,6 +47,9 @@
 .ch-mode:disabled { color: var(--dim); cursor: default; }
 .ch-hint { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-hint.warn { color: var(--red); }
+.ch-city:empty { display: none; }
+.ch-city .chip { height: 26px; font-size: 12px; text-decoration: none; white-space: nowrap; }
+.ch-cbox .vc-lang { display: none; }
 
 @media (max-width: 640px) {
   .ch-col { padding: 12px 12px 40px; }
@@ -88,3 +91,8 @@
 .ch-jump > div { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 8px; }
 .ch-jump button { width: 44px; height: 44px; border: 1px solid var(--line-2); border-radius: 50%; background: var(--panel-solid); color: var(--text); font: 18px/1 var(--ui); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
 .ch-jump button[hidden] { display: none; }
+/* a follow-up's blocked commands, over the OK line */
+.ch-ask { max-width: 860px; margin: 0 auto; padding: 10px 20px 4px; font-size: 13px; }
+.ch-ask pre { margin: 6px 0; padding: 8px 10px; max-height: 30vh; overflow: auto; border-radius: 8px; background: rgba(0, 0, 0, 0.05); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ch-abtns { display: flex; flex-wrap: wrap; gap: 8px; }
+.ch-why { color: var(--muted); }

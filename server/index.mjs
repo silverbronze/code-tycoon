@@ -1,3 +1,4 @@
+import './moves-apply.mjs'; // first: queued folder moves, before anything reads a project
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,7 +32,7 @@ import { onReplies, listReplies, okAll as okAllReplies, repliesAction, replyCont
 import { onPerms, listPerms, onPermissionRequest, onPermTool, answerPerm, dropFor, dropRequest } from './perms.mjs';
 import { setPermBase } from './permrun.mjs';
 import { toMode } from './permmodes.mjs';
-import { onBoard, listBoard, taskModels, taskOfSession, refreshProjectNames, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
+import { onBoard, listBoard, taskModels, taskOfSession, pendingTask, taskSession, sessionRuns, refreshProjectNames, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
 import { suggestNext } from './suggest.mjs';
 import { shotFile, headSha, SELF_ROOT } from './ship.mjs';
 import { voiceStatus, voiceCommand } from './voice.mjs';
@@ -44,6 +45,7 @@ import { onSync, syncStatus, setSync, syncSoon, syncProject, rebaseNow } from '.
 import { startAccountWatch } from './accounts.mjs';
 import { askRestart } from './restart.mjs';
 import { history, exportHistory } from './history.mjs';
+import { search, startSearch } from './search.mjs';
 import { conversation, conversationVersion } from './conversation.mjs';
 import { preview as previewHandoff, warm as warmHandoff, send as sendNext, pendingConversation } from './handoff.mjs';
 
@@ -500,9 +502,9 @@ const server = http.createServer(async (req, res) => {
         const sid = decodeURIComponent(parts[2]);
         const ver = u.searchParams.get('ver');
         if (ver && ver === conversationVersion(sid)) return send(res, 200, { same: true }, req);
-        const c = conversation(sid, { limit: Math.min(5000, Math.max(50, Number(u.searchParams.get('limit')) || 400)) });
-        if (!c) { const p = pendingConversation(sid); return p ? send(res, 200, p, req) : send(res, 404, { error: 'not found' }, req); }
-        c.state = openSessions(c.session.pid).find(x => x.id === sid)?.state || null;
+        const c = conversation(sid, { limit: Math.min(5000, Math.max(50, Number(u.searchParams.get('limit')) || 400)), known: taskSession(sid) });
+        if (!c) { const p = pendingConversation(sid) || pendingTask(sid); return p ? send(res, 200, p, req) : send(res, 404, { error: 'not found' }, req); }
+        c.state = openSessions(c.session.pid).find(x => x.id === sid)?.state || (sessionRuns(sid) ? 'working' : null);
         return send(res, 200, c, req);
       }
       // the next prompt from a session's page (handoff.mjs): GET = what Auto would do (?warm=1 starts
@@ -520,6 +522,12 @@ const server = http.createServer(async (req, res) => {
         }
       }
       // the Analytics page's charts over the last ?days= (trends.mjs)
+      // search in all chats and tasks (search.mjs): ?q=words, pid = one project only, limit
+      if (parts[1] === 'search' && req.method === 'GET') {
+        const q = (u.searchParams.get('q') || '').slice(0, 500);
+        try { return send(res, 200, await search(q, { pid: u.searchParams.get('pid') || null, limit: u.searchParams.get('limit') }), req); }
+        catch (e) { return send(res, 503, { error: e.message }, req); }
+      }
       if (parts[1] === 'trends') return send(res, 200, trends({ days: Number(u.searchParams.get('days')) || 30 }), req);
       // how sessions use context and cache, machine-wide or for one project (?pid=)
       if (parts[1] === 'coach') {
@@ -603,14 +611,14 @@ const server = http.createServer(async (req, res) => {
         if (req.method !== 'POST' && parts[2] && parts[3] === 'output') { const r = taskOutput(parts[2]); return send(res, r.error ? 404 : 200, r, req); }
         // the model and effort picker (GET .../models?pid=)
         if (req.method !== 'POST' && parts[2] === 'models') return send(res, 200, taskModels(u.searchParams.get('pid')), req);
-        if (req.method !== 'POST') return send(res, 200, listBoard({ pid: u.searchParams.get('pid'), lite: u.searchParams.get('lite') === '1' }), req);
+        if (req.method !== 'POST') return send(res, 200, listBoard({ pid: u.searchParams.get('pid'), lite: u.searchParams.get('lite') === '1', id: u.searchParams.get('id') }), req);
         if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
         const b = JSON.parse(await readBody(req) || '{}');
         const r = parts[2] ? boardAction(parts[2], parts[3], b) : createTask(b);
         return send(res, r.error === 'busy' ? 409 : r.error ? 400 : 200, r, req);
       }
       // voice control (server/voice.mjs): POST a recording (audio/*) or {text} as JSON; the page and
-      // the board defaults come in the query (lang, pid, layer, mode, auto, pause)
+      // the board defaults come in the query (lang, pid, layer, mode, auto)
       if (parts[1] === 'voice') {
         if (req.method !== 'POST') return send(res, 200, voiceStatus(), req);
         const ct = req.headers['content-type'] || '';
@@ -619,7 +627,7 @@ const server = http.createServer(async (req, res) => {
         const body = json ? JSON.parse(await readBody(req) || '{}') : null;
         try {
           return send(res, 200, await voiceCommand({ audio: json ? null : await readBytes(req), type: ct, text: json ? String(body.text || '') : null, lang: q.get('lang') || 'auto',
-            page: { pid: q.get('pid') || null, layer: q.get('layer') || null }, prefs: { mode: toMode(q.get('mode')), autoRun: q.get('auto') !== '0', pause: q.get('pause') === '1', model: q.get('model') || null, effort: q.get('effort') || null } }), req);
+            page: { pid: q.get('pid') || null, layer: q.get('layer') || null }, prefs: { mode: toMode(q.get('mode')), autoRun: q.get('auto') !== '0', model: q.get('model') || null, effort: q.get('effort') || null } }), req);
         } catch (e) { return send(res, 502, { error: e.message }, req); }
       }
       // attachments (attach.mjs): the raw file as the body, its name in ?name=; answers the saved path
@@ -809,6 +817,7 @@ server.listen(PORT, process.env.CODETYCOON_HOST || '127.0.0.1', () => {
   console.log(`Code Tycoon on http://127.0.0.1:${PORT}`);
   setPermBase(`http://127.0.0.1:${PORT}`);
   startTunnel(); // reachable through a relay, when ~/.codetycoon/tunnel.json says where
+  startSearch(); // the index of all chats, built on a thread of its own
   startUpdates(); // installs made by install.sh/install.ps1 keep themselves current
   // catch up tracked projects that changed while we were down
   setImmediate(() => {

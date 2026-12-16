@@ -8,6 +8,8 @@ import { view, cost, pctOfWeek, customizeButton, unitNote } from './view';
 import { TABS, tabOf, type Tab } from './analytics';
 import { cityHash } from './routes';
 import { AskBox } from './askbox';
+import { showEl } from './motion';
+import { Place, forgetPlace } from './place';
 import { barsSvg, dayTicks, tickPos, shares, compact, mins } from './charts';
 
 // Analytics (#/analytics/<tab>): every number and every project, so the home page can stay as
@@ -33,11 +35,15 @@ export class Overview {
   private setupAudit = new SetupAuditPanel();
   private ask = new AskBox();
   private tab: Tab;
+  private place: Place;
 
   constructor(parent: HTMLElement, tab?: string | null) {
     this.tab = tabOf(tab);
     this.root = h('div', { class: 'overview analytics', role: 'main' });
     parent.appendChild(this.root);
+    // back from a city, or after a reload: the same tab where it was read
+    this.place = this.kept();
+    this.ask.board.keep(this.place.was?.s?.ask);
     this.render();
     this.stopTick = every(5000, () => this.render());
     live.subscribe(null, true); // no map events here
@@ -47,11 +53,14 @@ export class Overview {
     this.offView = view.on(() => this.draw());
   }
 
+  private kept() { return new Place('analytics:' + this.tab, this.root, { state: () => ({ ask: this.ask.board.kept() }) }); }
+
   // main.ts: #/analytics/<tab> changed while this page is open
   showTab(tab: string | null) {
     const t = tabOf(tab);
     if (t === this.tab) return;
-    this.tab = t; this.root.scrollTop = 0; this.draw();
+    this.place.dispose(); forgetPlace('analytics:' + t);
+    this.tab = t; this.root.scrollTop = 0; this.place = this.kept(); this.draw();
   }
 
   // fetch, then draw; a tab switch or a week's numbers arriving only draw again from what is here
@@ -89,10 +98,11 @@ export class Overview {
       morph(s.sessions, tab === 'sessions' ? [this.sessions(ps, sessions), this.sessionTrends()] : null);
       morph(s.llm, tab === 'llm' ? this.llmTrends() : null);
       morph(s.projects, tab === 'projects' ? this.projects(ps) : null);
-      this.pulse.el.style.display = tab === 'usage' ? '' : 'none';
-      this.coach.el.style.display = tab === 'llm' ? '' : 'none';
-      this.setupAudit.el.style.display = tab === 'backup' ? '' : 'none';
+      showEl(this.pulse.el, tab === 'usage');
+      showEl(this.coach.el, tab === 'llm');
+      showEl(this.setupAudit.el, tab === 'backup');
     });
+    this.place.back();
   }
   private slots: Record<'head' | 'usage' | 'sessions' | 'llm' | 'projects', HTMLElement> | null = null;
 
@@ -454,7 +464,7 @@ export class Overview {
       cell('wait', w.waitMedian ? dur(w.waitMedian) : '–', w.waitMedian, p.waitMedian, 'down', 'Median time a finished reply waited for your next prompt. Shorter means sessions spend less time idle.'));
   }
 
-  dispose() { this.stopTick(); clearTimeout(this.soon); this.off?.(); this.offView?.(); this.ask.dispose(); this.pulse.dispose(); this.coach.dispose(); this.setupAudit.dispose(); this.root.remove(); }
+  dispose() { this.place.dispose(); this.stopTick(); clearTimeout(this.soon); this.off?.(); this.offView?.(); this.ask.dispose(); this.pulse.dispose(); this.coach.dispose(); this.setupAudit.dispose(); this.root.remove(); }
 }
 
 const stat = (n: string, label: string, cls = '', tip = '') => h('div', { class: 'an-stat ' + cls, title: tip || null }, h('b', {}, n), h('span', {}, label));

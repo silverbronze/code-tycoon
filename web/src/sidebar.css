@@ -1,0 +1,39 @@
+/* the desktop's task sidebar (sidebar.ts). --side is its width: the pages beside it start there,
+   and phone.css centres their column in what is left */
+#app.with-side { --side: 300px; }
+@media (max-width: 1100px) { #app.with-side { --side: 240px; } }
+.side { display: none; position: absolute; inset: 0 auto 0 0; width: var(--side); flex-direction: column; background: var(--bg); border-right: 1px solid var(--line); view-transition-name: side; }
+#app.with-side > .side { display: flex; }
+#app.with-side > :is(.phone, .chat) { left: var(--side); }
+.sd-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 65px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); font-size: 15px; }
+.sd-head .chip { height: 36px; padding: 0 12px; text-decoration: none; }
+.sd-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+.sd-row { flex: none; display: block; padding: 9px 8px; border-radius: 10px; color: var(--text); text-decoration: none; }
+.sd-row:hover { background: rgba(0, 0, 0, 0.05); }
+.sd-row[aria-current] { background: rgba(0, 0, 0, 0.07); }
+.sd-row:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.sd-top { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; color: var(--muted); }
+.sd-top .bd-state { flex: none; padding: 3px 7px; font-size: 11px; }
+.sd-proj { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sd-age { flex: none; color: var(--dim); white-space: nowrap; }
+.sd-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 5px; line-height: 1.35; overflow-wrap: anywhere; }
+.sd-more { flex: none; align-self: center; margin: 8px 0; }
+.sd-none { margin: 12px 8px; color: var(--muted); }
+/* it stays put while the pages beside it turn (motion.ts turnPage) */
+::view-transition-group(side) { z-index: 1; }
+::view-transition-old(side), ::view-transition-new(side) { animation: none; }
+::view-transition-old(side) { display: none; }
+/* what needs the user: above the list, so it is in sight wherever the list stands */
+.sd-need { flex: none; padding: 8px 8px 10px; border-bottom: 1px solid var(--line); }
+.sd-need:empty { display: none; }
+.sd-needs { display: flex; flex-direction: column; gap: 4px; max-height: 42vh; overflow-y: auto; overscroll-behavior: contain; }
+.sd-h { flex: none; display: flex; gap: 8px; margin: 8px 8px 6px; font: 600 12px/1 var(--ui); color: var(--muted); }
+.sd-list > .sd-h:not(:first-child) { margin-top: 18px; }
+.sd-need .sd-h { color: var(--red); }
+.sd-h span { font-weight: 400; color: var(--dim); }
+/* a slow breath of red, until it is opened; beat.ts keeps it in step through every redraw */
+.sd-row.need { background: rgba(210, 35, 42, 0.05); }
+.sd-row.need:not([aria-current]) { animation: vz-call 2.4s ease-in-out infinite; }
+.sd-row.need[aria-current] { background: rgba(210, 35, 42, 0.12); }
+@keyframes vz-call { 50% { background-color: rgba(210, 35, 42, 0.17); } }
+div.sd-row { cursor: default; }

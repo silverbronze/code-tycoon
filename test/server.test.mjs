@@ -7,10 +7,15 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { HOME, REPO } from './helpers.mjs';
 
+const SID = '11111111-2222-4333-8444-555555555555';
 let proc, base, log = '';
 const freePort = () => new Promise(res => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
 
 before(async () => {
+  // a chat on disk before the start, for /api/search
+  const chats = path.join(HOME, '.claude', 'projects', '-home-x-findme');
+  fs.mkdirSync(chats, { recursive: true });
+  fs.writeFileSync(path.join(chats, SID + '.jsonl'), JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), cwd: '/home/x/findme', sessionId: SID, message: { role: 'user', content: 'paint the zeppelin' } }) + '\n');
   const port = await freePort();
   base = `http://127.0.0.1:${port}`;
   const cwd = path.join(HOME, 'server-cwd'); // the PowerShell sampler drops a cache folder into the cwd
@@ -90,4 +95,21 @@ test('/api/attach saves a pasted screenshot and answers its path', async () => {
 
 test('the server logged no crash while starting', () => {
   assert.doesNotMatch(log, /TypeError|ReferenceError|SyntaxError|Unhandled/);
+});
+
+test('/api/search finds a task by its words, with the places to highlight', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(path.join(HOME, 'server-' + new URL(base).port + '.db'));
+  const none = await (await fetch(base + '/api/search?q=zeppelin')).json();
+  assert.deepEqual(none.rows, [], 'a session of an untracked project is not listed');
+  db.prepare('INSERT INTO sessions(id, project_id, title, last_ts) VALUES(?,?,?,?)').run(SID, '/home/x/findme', 'Airship', Date.now());
+  db.prepare('INSERT INTO transcripts(file, slug, session_id) VALUES(?,?,?)').run(path.join(HOME, '.claude', 'projects', '-home-x-findme', SID + '.jsonl'), '-home-x-findme', SID);
+  db.close();
+  await new Promise(r => setTimeout(r, 2100)); // what exists is looked up every 2 s at most
+  const r = await (await fetch(base + '/api/search?q=zepp')).json();
+  assert.equal(r.total, 1);
+  assert.equal(r.rows[0].s, SID);
+  assert.equal(r.rows[0].task, null);
+  assert.deepEqual(r.rows[0].previews.map(p => [p.s, p.role, p.text, p.hits]), [[SID, 'user', 'paint the zeppelin', [[10, 14]]]]);
+  assert.equal(typeof r.index.ready, 'boolean');
 });

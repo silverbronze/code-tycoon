@@ -1,0 +1,51 @@
+/* one task on its own page (taskpage.ts), in a wide column */
+.phone.taskpage { --px: max(24px, calc((100vw - var(--side, 0px) - 920px) / 2)); }
+.phone.taskpage .ph-back { display: grid; place-items: center; text-decoration: none; }
+.tp-ttl { flex: 1; min-width: 0; }
+.tp-ttl .ph-name { font-size: 16px; }
+.one-task .bd-list { border: 0; padding: 0; background: none; margin-top: 0; }
+.one-task .bd-detail { padding: 0 0 8px; }
+.tp-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 0 8px; font-size: 13px; }
+.tp-facts > span { color: var(--muted); margin-right: auto; }
+/* the same change in other projects: a chip each, to their pages */
+.tp-fan { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0 12px; font-size: 13px; color: var(--muted); }
+.tp-fan .bd-fan-strip { margin: 0; }
+.tp-fan a.bd-fan-p { text-decoration: none; }
+.tp-fan a[aria-current] { box-shadow: inset 0 0 0 1.5px var(--text); }
+
+/* the page itself never scrolls: the conversation from the top, and at the foot what it needs from
+   you, its details once opened, and the message box */
+.phone.taskpage { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+.taskpage > .ph-top { flex: none; }
+.one-task { flex: 1; min-height: 0; margin: 0; display: flex; flex-direction: column; }
+.one-task:has(> .bd-conv[style*="none"]), .one-task:has(> .bd-conv[hidden]) { flex: none; }
+.one-task .bd-list { flex: none; max-height: 45vh; overflow-y: auto; margin: 0; padding: 12px 0 0; border-top: 1px solid var(--line); }
+.one-task .bd-conv { position: relative; flex: 1 1 0; min-height: 120px; margin: 0 calc(-1 * var(--px)); }
+/* the scrollbar at the window's edge, the words in the page's column */
+.one-task .cv-box { height: 100%; max-height: none; border: 0; border-radius: 0; padding: 0 var(--px) 20px; }
+.one-task .cv-box:focus-visible { box-shadow: inset 0 0 0 1px var(--line-2); }
+.tp-jump { position: absolute; right: max(16px, calc(var(--px) - 52px)); bottom: 14px; z-index: 3; width: 40px; height: 40px; border: 1px solid var(--line-2); border-radius: 50%; background: var(--panel-solid); color: var(--text); font: 18px/1 var(--ui); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
+.tp-jump[hidden], .one-task .bd-conv[hidden], .tp-bar[hidden] { display: none; }
+.tp-low { flex: 0 1 auto; max-height: 55vh; overflow-y: auto; }
+.one-task .bd-todo { flex: 0 1 auto; min-height: 120px; max-height: 45vh; overflow-y: auto; margin: 0; padding: 12px 0 2px; border-top: 1px solid var(--line); }
+.tp-bar { flex: none; padding: 10px 0 calc(14px + env(safe-area-inset-bottom)); }
+.tp-sug:not(:empty) { margin-bottom: 8px; display: flex; }
+.tp-box { border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel-solid); padding: 8px 10px 10px 12px; }
+.tp-box:focus-within { border-color: var(--text); }
+.tp-box .bd-text { display: block; min-height: 34px; max-height: 30vh; resize: none; font-size: 15px; padding: 6px 0; }
+.tp-row, .tp-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tp-row { margin-top: 4px; }
+.tp-opts { flex: 1; min-width: 0; }
+.tp-row .chip { height: 34px; padding: 0 14px; }
+.tp-row .chip[aria-expanded="true"] { border-color: var(--text); }
+.tp-acts, .tp-stop { display: contents; }
+.tp-row .vc-lang { display: none; }
+.tp-row .vc.docked .vc-btn { width: 34px; height: 34px; }
+/* phone: the pickers and the task's buttons on their own lines, then Attach and the send button across the width */
+@media (max-width: 600px) {
+  .tp-opts { flex: 1 1 100%; }
+  .tp-acts { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 100%; }
+  .tp-opts .perm-sw { height: 44px; border-radius: 22px; }
+  .tp-row .chip { height: 44px; }
+  .tp-row > .chip.go { flex: 1; justify-content: center; font-size: 15px; }
+}

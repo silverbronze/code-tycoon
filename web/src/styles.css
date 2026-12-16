@@ -18,7 +18,8 @@
   --mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, Consolas, monospace;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 var(--ui); overflow: hidden; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 var(--ui); overflow: hidden;
+  overscroll-behavior: none; /* a swipe that starts on a header or a short page must not be the browser's own pull to reload */ }
 button, select, input { font: inherit; color: inherit; }
 .mono { font-family: var(--mono); }
 #app { position: fixed; inset: 0; }
@@ -889,6 +890,27 @@ button:disabled { cursor: default; }
 /* a new page fades in instead of popping (main.ts) */
 #app.vz-enter { animation: vz-enter 0.24s ease-out; }
 @keyframes vz-enter { from { opacity: 0; } }
+/* the motion rule (motion.ts): what comes or goes by a stylesheet rule alone slides too */
+@keyframes vz-in { from { opacity: 0; transform: translateX(-20px); } }
+.bd-compose .bd-err, .ph-msg:not(:empty), .pm-err:not(:empty) { animation: vz-in 0.36s cubic-bezier(.22, .8, .3, 1); }
+.vc-panel, .ly-panel { opacity: 0; transform: translateY(12px); transition: opacity 0.3s, transform 0.3s cubic-bezier(.22, .8, .3, 1), display 0.3s allow-discrete; }
+.vc-panel.open, .layers.open .ly-panel { opacity: 1; transform: none; }
+@starting-style { .vc-panel.open, .layers.open .ly-panel { opacity: 0; transform: translateY(12px); } }
+@supports selector(::details-content) {
+  details { interpolate-size: allow-keywords; }
+  details::details-content { block-size: 0; opacity: 0; overflow: clip; overflow-clip-margin: 6px; transition: block-size 0.36s cubic-bezier(.22, .8, .3, 1), opacity 0.3s, content-visibility 0.36s allow-discrete; }
+  details[open]::details-content { block-size: auto; opacity: 1; }
+}
+/* page to page (turnPage): the old one leaves, the new one comes after it */
+::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; animation: 0.28s cubic-bezier(.5, 0, .75, .4) both vz-page-out; }
+::view-transition-new(root) { animation: 0.42s 0.1s cubic-bezier(.22, .8, .3, 1) both vz-page-in; }
+html[data-turn=back] { --turn: -1; }
+@keyframes vz-page-out { to { opacity: 0; transform: translateX(calc(var(--turn, 1) * -12vw)); } }
+@keyframes vz-page-in { from { opacity: 0; transform: translateX(calc(var(--turn, 1) * 12vw)); } }
+@media (prefers-reduced-motion: reduce) {
+  .bd-compose .bd-err, .ph-msg:not(:empty), .pm-err:not(:empty) { animation: none; }
+  .vc-panel, .ly-panel, details::details-content { transition: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   button, a.chip, [role=button], .chip { transition: none; }
   .vz-busy-ring::before { animation: none; width: 100%; background: color-mix(in srgb, var(--c, #000) 8%, transparent); }
@@ -973,3 +995,13 @@ textarea.drop-on { outline: 2px dashed var(--text); outline-offset: -2px; }
 .att-chip:hover .att-x, .att-x:focus-visible, .att-chip.err .att-x { opacity: 1; }
 @media (pointer: coarse) { .att-x { opacity: 1; width: 24px; height: 24px; line-height: 24px; top: -9px; right: -9px; } }
 @media (prefers-reduced-motion: reduce) { .att-chip.up .att-ring { animation: none; } }
+
+/* how to send (enter.ts sendTip): a small light grey note hanging at the corner of a prompt box,
+   over the page rather than in the row of controls. A touch keyboard has no such key. */
+.send-tip { font: 11.5px/1 var(--ui); color: #9b9b9b; background: #f6f6f6; border-radius: 6px; padding: 5px 8px; white-space: nowrap; pointer-events: none; user-select: none; }
+.phone-board .bd-compose, .ph-add, .tp-bar { position: relative; }
+:is(.phone-board .bd-compose, .ph-add) > .send-tip { position: absolute; top: calc(100% + 7px); right: 0; }
+.tp-bar > .send-tip { position: absolute; right: 0; bottom: 5px; }
+.ch-cmeta > .send-tip { flex: none; }
+@media (pointer: fine) { .one-task .tp-bar { padding-bottom: 32px; } .ph-add { margin-bottom: 32px; } }
+@media (pointer: coarse) { .send-tip { display: none; } }

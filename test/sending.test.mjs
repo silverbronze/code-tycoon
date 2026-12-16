@@ -1,7 +1,7 @@
 // A sent prompt is on screen at once, before the server answers (web/src/sending.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-const { newTaskId, pendingTask, withPending, guess, startStage, sendTask, idFor } = await import('../web/src/sending.ts');
+const { newTaskId, pendingTask, withPending, guess, startStage, sendTask, idFor, twinNote } = await import('../web/src/sending.ts');
 
 const pend = (id, pid = null) => pendingTask({ id, text: 'do it', pid, project: null, mode: 'full', now: 5 });
 
@@ -29,6 +29,16 @@ test('a click that starts a task shows it running before the answer', () => {
   assert.equal(guess(t, 'run', {}, () => null).state, 'running');
   assert.equal(guess(t, 'fan', { pids: ['a', 'b'] }, () => null).project, '2 projects');
   for (const a of ['stop', 'pause', 'mode', 'merge', 'say']) assert.equal(guess(t, a, {}, () => null), null, a);
+});
+
+// regression: a task said "Needs you" until the server had answered, though its last question was
+test('the last answer makes a task read as running at once; an earlier one, or a failed ship\'s, does not', () => {
+  const t = { ...pend('a', 'c:/x'), state: 'needs-you', open: 2, asks: [{ id: 'q1', answer: null }, { id: 'q2', answer: null }] };
+  assert.equal(guess(t, 'answer', { ask: 'q1' }, () => null), null);
+  t.asks[0].answer = 'yes';
+  assert.equal(guess(t, 'answer', { ask: 'q2' }, () => null).state, 'running');
+  t.asks[1].shipAsk = true;
+  assert.equal(guess(t, 'answer', { ask: 'q2' }, () => null), null);
 });
 
 test('every moment between sending and the session says what happens', () => {
@@ -62,4 +72,10 @@ test('a prompt put back in the box keeps its id when sent unchanged', () => {
   assert.equal(idFor('do it', u), u.id);
   assert.notEqual(idFor('do it now', u), u.id);
   assert.match(idFor('do it', null), /^[0-9a-f]{10}$/);
+});
+
+test('a prompt the server already had under another id says so', () => {
+  assert.equal(twinNote('aaaaaaaaaa', { id: 'aaaaaaaaaa' }), '');
+  assert.equal(twinNote('aaaaaaaaaa', null), '');
+  assert.match(twinNote('aaaaaaaaaa', { id: 'bbbbbbbbbb' }), /already sent/);
 });

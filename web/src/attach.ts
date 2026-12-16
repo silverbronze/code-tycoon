@@ -10,6 +10,7 @@
 // (data-side, see util.ts).
 // No util.ts import: node tests load this module as is.
 
+import { moving, showEl, slideIn } from './motion';
 export interface Saved { path: string; name: string; size: number; image: boolean }
 
 // the line a saved file becomes in the prompt
@@ -94,7 +95,8 @@ const extOf = (f: File) => /\.\w+$/.exec(f.name)?.[0] || ({ 'image/png': '.png',
 function liveBox(k: string) {
   const b = boxes.get(k); if (!b) return null;
   if (b.ta.isConnected) return b.ta;
-  const found = (b.root || document).querySelector<HTMLTextAreaElement>(`textarea[data-k="${CSS.escape(k)}"]`);
+  // its page was built anew (another tab was shown meanwhile): look outside the old one
+  const found = ((b.root as Node | null)?.isConnected ? b.root! : document).querySelector<HTMLTextAreaElement>(`textarea[data-k="${CSS.escape(k)}"]`);
   if (found) b.ta = found;
   return found;
 }
@@ -140,6 +142,7 @@ function chip(k: string, i: Item, old: HTMLElement | undefined) {
     x.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); remove(k, i.id); });
     el.append(x);
   }
+  el.dataset.key = 'att:' + i.id; // its slide in and out (motion.ts)
   el.className = `att-chip ${i.state}${i.url ? ' img' : ''}`;
   el.title = i.state === 'up' ? `Uploading ${i.name}…` : i.state === 'err' ? `Could not attach ${i.name}: ${i.err}` : i.name;
   el.setAttribute('aria-label', el.title);
@@ -151,7 +154,8 @@ function chip(k: string, i: Item, old: HTMLElement | undefined) {
 function draw(k: string, notify = true) {
   const items = store.get(k) || [];
   let tray = trays.get(k);
-  if (!items.length) { tray?.remove(); trays.delete(k); changed(k); return; }
+  if (tray?.isConnected) moving(tray);
+  if (!items.length) { if (tray) showEl(tray, false); tray?.remove(); trays.delete(k); changed(k); return; }
   if (!tray) {
     tray = document.createElement('div');
     tray.className = 'att-tray'; tray.dataset.side = ''; tray.dataset.for = k;
@@ -161,7 +165,9 @@ function draw(k: string, notify = true) {
   const had = new Map(Array.from(tray.children as HTMLCollectionOf<HTMLElement>, c => [c.dataset.id, c]));
   const next = items.map(i => chip(k, i, had.get(String(i.id))));
   if (next.length !== tray.children.length || next.some((c, j) => tray!.children[j] !== c)) tray.replaceChildren(...next);
-  place(k); if (notify) changed(k);
+  const fresh = !tray.isConnected;
+  place(k); if (fresh && tray.isConnected) slideIn(tray);
+  if (notify) changed(k);
 }
 
 function remove(k: string, id: number) {

@@ -131,7 +131,7 @@ export class Voice {
     const m = /^#\/p\/([^/]+)/.exec(location.hash);
     const v = this.view();
     // tasks start with the task form's defaults (its permissions switch, start right away, no pauses) and its model
-    const q = new URLSearchParams({ lang: this.lang.value, mode: permDefault(), auto: '1', pause: '0' });
+    const q = new URLSearchParams({ lang: this.lang.value, mode: permDefault(), auto: '1' });
     const { model, effort } = rememberedChoice();
     if (model) q.set('model', model);
     if (effort) q.set('effort', effort);

@@ -1,0 +1,26 @@
+/* A task's conversation while it works (conv.ts, ConvBox with `term`): the session as text, as a
+   working session reads in VS Code. Every command with its output and everything the model writes,
+   nothing folded away; long output stops after a few lines until clicked. The dots and the line
+   between them are the rail in conv.css; what came back hangs under its call on an elbow.
+   Same light page as the rest: "terminal style" was never about black (the user, 2026-12-16). */
+.tm-you { white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 12px; background: #f3f3f3; padding: 7px 11px; margin: 10px 0; }
+.tm-quiet { color: var(--cv-quiet); }
+.tm-cmd { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tm-cmd b { font-weight: 600; margin-right: 6px; }
+
+/* what came back */
+.tm-out { position: relative; margin-top: 2px; padding-left: 18px; color: var(--cv-quiet); font-size: 12px; overflow-wrap: anywhere; }
+.tm-out::before { content: ''; position: absolute; left: 3px; top: 0; width: 9px; height: 0.75em; border: solid #b4b4b4; border-width: 0 0 1px 1px; border-bottom-left-radius: 5px; }
+.tm-out pre { margin: 0; font: 11.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tm-out.err pre { color: var(--cv-del); }
+.tm-out pre span { display: block; min-height: 1.55em; padding: 0 8px; color: var(--text); }
+.tm-out pre span.add { background: #e4f3e7; }
+.tm-out pre span.del { background: #fbe5e2; }
+.tm-out pre span.gap { color: var(--cv-quiet); }
+.tm-more { border: 0; background: none; padding: 0; font: inherit; color: var(--cv-quiet); cursor: pointer; }
+.tm-more:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+
+/* the last line: what it is doing, for how long */
+.term .cv-work { flex-wrap: wrap; }
+.tm-meta { margin-left: 8px; white-space: pre-wrap; }
+@media (pointer: coarse) { .tm-more { padding: 8px 0; } }

@@ -43,7 +43,7 @@ export interface Entry { kind: 'page' | 'http' | 'cli' | 'hook' | 'schedule'; m:
 // files changed in the same task or commit, and code that names a system.
 export interface Link { a: [number, number]; b: [number, number]; w: number; born: number; road: boolean; imp: number; task: number; commit: number; ref: number }
 export interface City {
-  project: { id: string; name: string; root: string; isGit: boolean; depth: number; w: number; h: number; t0: number };
+  project: { id: string; was?: string[]; name: string; root: string; isGit: boolean; depth: number; w: number; h: number; t0: number };
   districts: District[]; modules: Module[]; files: FileB[]; externals: External[];
   entries?: Entry[]; // where people, programs and the clock come into the code; absent from servers before 2026-11-26
   links: Link[]; fileEdges: [number, number][];
@@ -261,7 +261,7 @@ export interface SetupAudit {
 
 // The task board (server/board.mjs): tasks for any project, routed and run by real sessions.
 // asks: what a run left for the user (the to-do); permission asks are commands it was not allowed to run.
-export type BoardState = 'routing' | 'unrouted' | 'targets' | 'ready' | 'queued' | 'running' | 'needs-you' | 'done' | 'failed' | 'stopped' | 'paused';
+export type BoardState = 'routing' | 'unrouted' | 'targets' | 'ready' | 'queued' | 'running' | 'needs-you' | 'done' | 'failed' | 'stopped';
 export interface BoardAsk {
   id: string; run: number; kind: 'decision' | 'secret' | 'action' | 'info' | 'approval' | 'permission'; question: string; why: string; options: string[];
   step?: number | null; tool?: string; cmd?: string | null; detail?: string | null; answer: string | null; answeredAt?: number;
@@ -281,6 +281,8 @@ export interface BoardTask {
   asks: BoardAsk[]; summary: string | null; error: string | null; open: number;
   // tldr: one line on what was done; seen: false while a finished task's TL;DR waits in the to-do
   tldr?: string | null; seen?: boolean;
+  // ended: when its last run did (the light list, which leaves the runs out)
+  ended?: number | null;
   // answer: the full answer when the task asked a question (kept across later runs)
   answer?: string | null;
   // written on the Analytics page (askbox.ts), which lists only these
@@ -290,8 +292,8 @@ export interface BoardTask {
   // fan: one change for several projects, waiting (state 'targets') for the user to confirm them
   fan?: { picks: { pid: string; name: string }[] } | null;
   wait: { id: string; text: string; project: string | null } | null;
-  // steps: the plan the first run wrote (empty for one-piece tasks); pause: stop after each step
-  steps: BoardStep[]; pause: boolean;
+  // steps: the plan the first run wrote (empty for one-piece tasks)
+  steps: BoardStep[];
   // tree: works in a git worktree of its own (wt), merged into the main folder's branch when done
   tree?: boolean; wt?: BoardTree | null;
   // ship: after the merge, the project's ship recipe puts it live and checks it (server/ship.mjs)
@@ -308,6 +310,8 @@ export type ShipState = 'queued' | 'checking' | 'shipping' | 'restarting' | 'ver
 export interface BoardShip {
   state: ShipState; tries: number; shas: string[]; files: string[] | null; at: number;
   stage?: 'check' | 'ship' | 'verify' | null; step?: string | null; log?: string | null; why?: string | null; sha?: string | null; started?: number;
+  // wait: how many running tasks its restart waits for; now: the user said "Ship now"; ahead: the ship a queued one waits for
+  wait?: number; now?: number | null; ahead?: { id: string; text: string; state: ShipState } | null;
   proof?: { why: string; url: string | null; sha: string | null; shot: boolean; checked: boolean; at: number } | null;
   // kept: not reverted on purpose, the cause was outside the change
   back?: { ok: boolean; sha?: string; why?: string; reship?: string; kept?: boolean } | null;
@@ -323,6 +327,13 @@ export interface Board { tasks: BoardTask[]; projects: { id: string; name: strin
 
 const enc = encodeURIComponent;
 const post = (url: string, body?: unknown) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+// A chat the search found (server/search.mjs): a board task with all its sessions (task), or a session
+// of its own (s). hits: from where to where a typed word stands in the text.
+export type FoundChat = { task: string | null; s: string | null; pid: string | null; project: string | null; state: BoardTask['state'] | null; ts: number | null;
+  title: string | null; titleHits: [number, number][]; hits: number;
+  previews: { role: 'user' | 'text'; ts: number | null; s: string | null; text: string; hits: [number, number][] }[] };
+// fixed: a word found nowhere -> the one it was taken for. index: how much of the chats is read
+export type SearchResult = { q: string; rows: FoundChat[]; total: number; fixed: Record<string, string>; index: { done: number; total: number; ready: boolean } };
 async function get<T>(url: string): Promise<T> {
   const r = await fetch(url);
   if (!r.ok) throw Object.assign(new Error(`${r.status} ${url}`), { status: r.status, body: await r.json().catch(() => null) });
@@ -375,7 +386,9 @@ export type NextPreview = { mode: 'continue' | 'fresh'; why: string; sure: boole
   run: { mode: string; state: 'running' | 'done' | 'failed'; newSid: string | null; prompt: string; at: number; error: string | null } | null; error?: string };
 export type Conversation = {
   session: { id: string; pid: string; project: string | null; title: string | null; cwd: string | null; branch: string | null; model: string | null;
-    entrypoint: string | null; first: number | null; last: number | null; source: 'transcript' | 'index' };
+    entrypoint: string | null; first: number | null; last: number | null; source: 'transcript' | 'index';
+    // a board task's session in an untracked project: read from its file, in no other list
+    unindexed?: boolean };
   total: number; messages: ConvMsg[]; ver: string; state: string | null;
 };
 
@@ -412,7 +425,8 @@ export const api = {
   rerunSetupAudit: async () => { const r = await post('/api/setup/audit'); return r.json() as Promise<{ running: boolean; error: string | null; result: SetupAudit | null }>; },
   setSync: async (pid: string, b: { pull?: boolean; push?: boolean }) => { const r = await post(`/api/projects/${enc(pid)}/sync`, b), d = await r.json(); if (!r.ok) throw new Error(d.error || String(r.status)); return d as SyncStatus; },
   syncNow: async (pid: string, how: 'now' | 'rebase') => { const r = await post(`/api/projects/${enc(pid)}/sync/${how}`, {}), d = await r.json(); if (!r.ok) throw new Error(d.error || String(r.status)); return d; },
-  board: () => get<Board>('/api/board'),
+  // id: one task, with the other projects of its fan-out (its own page)
+  board: (id?: string) => get<Board>('/api/board' + (id ? '?id=' + enc(id) : '')),
   replies: () => get<{ replies: Reply[] }>('/api/replies'),
   perms: () => get<{ perms: PermRequest[] }>('/api/perms'),
   answerPerm: async (id: string, b: PermAnswer) => {
@@ -433,11 +447,14 @@ export const api = {
     return d as { text: string };
   },
   repliesOkAll: async () => { const r = await post('/api/replies/ok-all', {}); if (!r.ok) throw new Error(String(r.status)); },
+  // every message of every chat
+  search: (q: string, limit = 30) => get<SearchResult>(`/api/search?q=${enc(q)}&limit=${limit}`),
   // one project's tasks as one-liners (phone): no runs, steps, questions or picker lists
-  boardLite: (pid: string) => get<Board>(`/api/board?pid=${enc(pid)}&lite=1`),
+  // no pid: every project's tasks (the sidebar)
+  boardLite: (pid?: string) => get<Board>(`/api/board?${pid ? `pid=${enc(pid)}&` : ''}lite=1`),
   // every installed CLI's models and effort levels, and what this project's tasks run on by default
   taskModels: (pid: string) => get<ModelData>('/api/board/models?pid=' + enc(pid)),
-  addTask: async (b: { id?: string; text: string; pid?: string | null; mode: PermMode; autoRun: boolean; pause?: boolean; model?: string | null; effort?: string | null;
+  addTask: async (b: { id?: string; text: string; pid?: string | null; mode: PermMode; autoRun: boolean; model?: string | null; effort?: string | null;
     // written on the Analytics page, which shows amounts in this unit
     scope?: 'analytics'; unit?: 'plan' | 'api' }) => {
     const r = await post('/api/board', b), d = await r.json().catch(() => null);
@@ -445,7 +462,7 @@ export const api = {
     return d as { task: BoardTask };
   },
   taskOutput: (id: string) => get<{ sid: string; pid: string | null; project: string | null; tldr: string | null; summary: string | null; answer: string | null; text: string | null }>(`/api/board/${enc(id)}/output`),
-  taskAction: async (id: string, action: 'route' | 'run' | 'again' | 'answer' | 'stop' | 'mode' | 'model' | 'close' | 'delete' | 'join' | 'pause' | 'seen' | 'merge' | 'fan' | 'ship' | 'say', b: Record<string, unknown> = {}) => {
+  taskAction: async (id: string, action: 'route' | 'run' | 'again' | 'answer' | 'stop' | 'mode' | 'model' | 'close' | 'delete' | 'join' | 'seen' | 'merge' | 'fan' | 'ship' | 'say', b: Record<string, unknown> = {}) => {
     const r = await post(`/api/board/${enc(id)}/${action}`, b), d = await r.json();
     if (!r.ok) throw new Error(d.error || String(r.status));
     return d as { task?: BoardTask; ok?: boolean };

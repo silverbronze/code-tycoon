@@ -32,10 +32,11 @@ export function needsAnswer(md: string | null | undefined) {
     .some(s => !OFFER.test(s) && (/\?/.test(s) || ASKING.test(s)));
 }
 
-// A reply card on a phone shows only when it needs a decision: the session asked something,
-// a follow-up waits on Allow / Deny, runs, or failed, or the card holds a draft or an error.
+// A reply card on a phone shows under Needs you only when it needs a decision: the session asked
+// something, a follow-up waits on Allow / Deny or failed, or the card holds a draft or an error.
+// While a follow-up runs the session has what it needed: its card stands under Working.
 export function phoneReply(r: { text: string | null; asks: number; running: boolean; failed: boolean; draft: boolean; error: boolean }) {
-  return r.asks > 0 || r.running || r.failed || r.draft || r.error || needsAnswer(r.text);
+  return !r.running && (r.asks > 0 || r.failed || r.draft || r.error || needsAnswer(r.text));
 }
 
 // Plan limits on a phone: nothing until one nears the end (at least `at` percent used).
@@ -45,6 +46,9 @@ export function limitWarning<L extends { percent: number }>(limits: L[] | null |
 
 // The page for one session on a phone: the conversation, never the project list it sits in.
 export const chatHash = (pid: string, sid: string) => '#/p/' + encodeURIComponent(pid) + '/chat/' + encodeURIComponent(sid);
+// The session a task's "Open session" goes to: the one it runs in right now (live: matched by the
+// server among the open sessions), else its latest run's, else the last one that reported.
+export const sessionOf = (t: { sid: string | null; runs: { sid?: string | null }[] }, live?: string | null) => live || t.runs.at(-1)?.sid || t.sid || null;
 
 // A reply card on a phone starts folded (two lines and OK / Open) unless it needs the full card:
 // blocked commands to allow, a follow-up running or failed, a draft or an error in it.
@@ -72,9 +76,9 @@ export function replyBar(m: RM) {
 
 // The home page is one list: the task box, "Needs you", then "Working", then "Finished tasks". A
 // task that waits on the user is a card under Needs you (its question, its project picker, its
-// "check this step", its merge) and never a second time as a row under Working.
+// merge) and never a second time as a row under Working.
 // stuck: finished, but its branch did not merge.
-const WAITS = new Set(['needs-you', 'unrouted', 'targets', 'paused']);
+const WAITS = new Set(['needs-you', 'unrouted', 'targets']);
 export const waitsOnYou = (state: string, stuck = false) => stuck || WAITS.has(state);
 // One entry of the task list (a task, or all the tasks of one fan-out) shows under Working while
 // any of its tasks still has something to do without the user.

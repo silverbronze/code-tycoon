@@ -5,14 +5,19 @@
 // fresh one with a handoff brief (server/handoff.mjs); Auto picks, and says why before you send.
 import './chat.css';
 import { replyBar } from './phonelist';
-import { PermCard } from './permcard';
+import { PermCard, aimLine } from './permcard';
+import { aimOf, permBar, wantAfter } from './answer';
 import { permSwitch, nextPerm, type PermMode } from './permswitch';
 import { api, live, type Reply, type Conversation, type NextMode, type NextPreview } from './api';
-import { h, morph, every, ago, autoGrow, keepPlace } from './util';
+import { h, morph, every, ago, autoGrow, keepPlace, heldBy } from './util';
 import { keepRead } from './convfold';
-import { isSend } from './enter';
+import { isSend, sendTip, SEND_KEY } from './enter';
+import { keepDraft, stash, unstash } from './drafts';
+import { showEl } from './motion';
 import { ConvList } from './conv';
+import { Place } from './place';
 import { goBack } from './nav';
+import { isPhone } from './phonemq';
 import { thinking } from './thinking';
 import { attachable, attachButton, clearFiles, notReady, promptOf } from './attach';
 
@@ -22,6 +27,9 @@ const takeFresh = (sid: string) => { const f = freshSent; if (f?.sid !== sid) re
 
 export class ChatView {
   root: HTMLElement;
+  // Only a phone has a header, its way back. On the desktop the conversation starts at the top of
+  // the tab (the user asked: no bars above a session); what the header said is at the foot.
+  phone = isPhone(); // main.ts makes the page anew when that changes
   // the header's content is redrawn; the mic's spot (voice.ts docks it there) sits outside it,
   // or each redraw would take the mic out and it would blink back a second later
   private head = h('div', { class: 'ch-hmain' });
@@ -46,6 +54,7 @@ export class ChatView {
   private upBtn = h('button', { hidden: true, title: 'To the start', 'aria-label': 'To the start of the conversation', onclick: () => this.scroller.scrollTo({ top: 0 }) }, '↑');
   private downBtn = h('button', { hidden: true, title: 'To the latest', 'aria-label': 'To the latest message', onclick: () => this.toEnd() }, '↓');
   private conv = new ConvList(this.list, () => { this.render(); this.scrolled(); });
+  private place: Place;
   private stop: () => void;
   private busy = false;
   private disposed = false;
@@ -59,36 +68,51 @@ export class ChatView {
     this.scroller.addEventListener('scroll', () => this.scrolled(), { passive: true });
     this.fit = new ResizeObserver(() => { if (this.atEnd) this.toEnd(); else this.scrolled(); });
     this.fit.observe(this.scroller);
+    this.place = this.kept();
     this.composer = new Composer(this);
-    this.root = h('div', { class: 'chat', role: 'main' }, h('div', { class: 'ch-head' }, this.head, h('span', { class: 'vc-slot' })), this.scroller, h('div', { class: 'ch-jump' }, h('div', {}, this.upBtn, this.downBtn)), this.replyEl, this.permEl, this.composer.el);
+    this.root = h('div', { class: 'chat', role: 'main' }, this.phone ? h('div', { class: 'ch-head' }, this.head, h('span', { class: 'vc-slot' })) : null, this.scroller, h('div', { class: 'ch-jump' }, h('div', {}, this.upBtn, this.downBtn)), this.replyEl, this.permEl, this.composer.el);
     parent.appendChild(this.root);
     this.waiting();
     this.load(true);
     this.offViewport = fitKeyboard(this.root);
     this.loadReply();
     const tick = every(3000, () => { this.load(false); if (this.perm || this.sentAt || this.state === 'working' || this.state === 'needs-you') this.loadPerms(); });
-    const off = live.on(m => { if (m.type === 'perms') this.loadPerms(); });
+    const off = live.on(m => {
+      if (m.type === 'perms') this.loadPerms();
+      if (m.type === 'replies') { this.replyAt = 0; this.loadReply(); }
+    });
     this.stop = () => { tick(); off(); };
     this.loadPerms();
   }
 
+  // back on this session: where it was read, with what was open
+  private kept() {
+    const p = new Place('chat:' + this.sid, this.scroller, { end: () => this.atEnd, state: () => ({ limit: this.limit, open: this.conv.opened }) });
+    if (p.was?.s) { this.conv.reopen(p.was.s.open); this.limit = Math.max(this.limit, Number(p.was.s.limit) || 0); }
+    if (p.coming) this.atEnd = false;
+    return p;
+  }
+
   focusWhenReady(sid: string) {
     if (sid === this.sid) return;
-    this.sid = sid; this.sentAt = takeFresh(sid); this.data = null; this.limit = this.first; this.conv.reset(); this.composer.reset();
+    this.place.dispose();
+    this.sid = sid; this.sentAt = takeFresh(sid); this.data = null; this.limit = this.first; this.conv.reset(); this.composer.reset(); this.atEnd = true;
+    this.place = this.kept();
     this.waiting();
     this.load(true);
     this.reply = null; this.replyMsg = ''; this.drawReply(); this.loadReply();
     this.perm = null; this.permEl.replaceChildren(); this.loadPerms();
   }
 
-  dispose() { this.disposed = true; this.stop(); clearTimeout(this.slowTimer); this.fit.disconnect(); this.offViewport(); this.conv.dispose(); this.composer.dispose(); this.root.remove(); }
+  dispose() { this.disposed = true; this.place.dispose(); this.stop(); clearTimeout(this.slowTimer); this.fit.disconnect(); this.offViewport(); this.conv.dispose(); this.composer.dispose(); this.root.remove(); }
 
   private toEnd() { this.scroller.scrollTop = this.scroller.scrollHeight; this.atEnd = true; this.scrolled(); }
   private scrolled() {
+    if (this.place?.coming) return; // not there yet: what is on screen now is not what is read
     const s = this.scroller, below = s.scrollHeight - s.scrollTop - s.clientHeight;
     this.atEnd = below < 80;
-    this.upBtn.hidden = s.scrollTop < s.clientHeight;
-    this.downBtn.hidden = below < s.clientHeight / 2;
+    showEl(this.upBtn, s.scrollTop >= s.clientHeight);
+    showEl(this.downBtn, below >= s.clientHeight / 2);
   }
 
   // Until the conversation arrives: the header with its back button and a moving "loading" line,
@@ -106,6 +130,7 @@ export class ChatView {
   private retry() { return h('button', { class: 'chip ch-retry', onclick: () => { this.busy = false; this.waiting(); this.load(true); } }, 'Try again'); }
   private back() { return h('a', { class: 'back', href: '#/p/' + encodeURIComponent(this.pid), title: 'Back', 'aria-label': 'Back', onclick: goBack }, '←'); }
   get state() { return this.data?.state || null; }
+  city() { return h('a', { class: 'chip', href: '#/p/' + encodeURIComponent(this.pid) + '/s/' + encodeURIComponent(this.sid), title: 'Follow this session on the project’s city map' }, 'Show in the city'); }
   sent() { this.sentAt = Date.now(); if (this.data) this.render(); this.toEnd(); }
 
   private async load(first: boolean) {
@@ -117,14 +142,15 @@ export class ChatView {
       if (this.disposed || sid !== this.sid) return;
       clearTimeout(this.slowTimer);
       if ('same' in r) { if (this.sentAt && Date.now() - this.sentAt > 90e3) { this.sentAt = 0; this.render(); } return; }
-      const atEnd = first || this.atEnd;
+      if (!first && heldBy(this.root, () => this.load(false))) return; // being scrolled: asked again once it rests
+      const atEnd = !this.place.coming && (first || this.atEnd);
       // reading further up: what is on screen stays, though the server now sends a later stretch
       this.data = atEnd || !this.data ? r : keepRead(this.data, r);
       if (r.state === 'working' || Date.now() - this.sentAt > 90e3) this.sentAt = 0;
       if (atEnd) this.render(); else keepPlace(this.list, () => this.render());
       this.composer.sync();
       if (r.state !== 'working' && r.state !== 'needs-you') this.loadReply();
-      if (atEnd) this.toEnd(); else this.scrolled();
+      if (atEnd) this.toEnd(); else { this.place.back(); this.scrolled(); }
     } catch (e: any) {
       if (!this.data && this.sentAt && e.status === 404 && Date.now() - this.sentAt < 120e3) morph(this.list, h('div', { class: 'ch-working', 'data-key': 'working' }, thinking(sid, 'Starting the new session')));
       else if (!this.data) { clearTimeout(this.slowTimer); morph(this.list, h('div', { class: 'ch-empty' }, e.status === 404 ? 'This session is not in Code Tycoon’s index.' : 'Could not load the conversation: ' + e.message, e.status === 404 ? null : h('br', {}), e.status === 404 ? null : this.retry())); }
@@ -132,7 +158,7 @@ export class ChatView {
   }
 
   // what Claude asks in this session right now, above the prompt box as in VS Code; one at a time,
-  // the oldest first
+  // the oldest first. It is answered in the prompt box (Composer.asks), which the card has none of
   private permEl = h('div', { class: 'ch-perm', 'aria-live': 'polite' });
   private perm: PermCard | null = null;
   private async loadPerms() {
@@ -140,14 +166,14 @@ export class ChatView {
     let p;
     try { p = (await api.perms()).perms.find(x => x.sid === sid); } catch { return; }
     if (this.disposed || sid !== this.sid) return;
-    if (!p) { this.perm = null; this.permEl.replaceChildren(); return; }
+    if (!p) { this.perm = null; this.permEl.replaceChildren(); this.composer.asks(null); return; }
     if (this.perm?.p.id === p.id) { this.perm.update(p); return; }
     const id = p.id;
     const card: PermCard = new PermCard(p, b => {
-      this.permEl.replaceChildren();
-      api.answerPerm(id, b).then(() => this.loadPerms(), e => { if (this.perm === card) { this.permEl.replaceChildren(card.el); card.fail(e.message); } });
-    });
-    this.perm = card;
+      this.permEl.replaceChildren(); this.composer.asks(null);
+      api.answerPerm(id, b).then(() => this.loadPerms(), e => { if (this.perm === card) { this.permEl.replaceChildren(card.el); this.composer.asks(card); card.fail(e.message); if (b.text) this.composer.giveBack(b.text); } });
+    }, { changed: () => this.composer.sync(), aim: text => this.composer.take(text) });
+    this.perm = card; this.composer.asks(card);
     this.permEl.replaceChildren(card.el);
     // the number keys answer it, unless the user is typing something
     const a = document.activeElement as HTMLTextAreaElement | null;
@@ -170,20 +196,28 @@ export class ChatView {
     const r = this.reply;
     if (!r) { morph(this.replyEl, this.replyMsg ? h('div', { class: 'ch-rline' }, this.replyMsg) : null); return; }
     const bar = replyBar(r.merge);
-    const act = async (action: 'ok' | 'merge') => {
+    const asks = r.follow?.state === 'running' ? [] : r.follow?.asks || [];
+    const act = async (action: 'ok' | 'merge' | 'allow', b: Record<string, unknown> = {}) => {
       if (this.replyBusy) return;
       this.replyBusy = true; this.replyMsg = action === 'merge' ? 'Merging…' : '';
       // OK answers at once; the bar comes back with the error if the server says no
       if (action === 'ok') { this.reply = null; this.replyMsg = 'Marked as seen.'; }
       this.drawReply();
       try {
-        const res = await api.replyAction(r.sid, action);
-        if (action !== 'ok') this.replyMsg = res.done || 'Done.';
+        const res = await api.replyAction(r.sid, action, b);
+        if (action === 'allow') r.follow = { ...r.follow!, asks: asks.filter(a => a.id !== b.ask) };
+        else if (action !== 'ok') this.replyMsg = res.done || 'Done.';
       } catch (e) { if (action === 'ok') this.reply = r; this.replyMsg = 'Not done: ' + (e as Error).message; }
       this.replyBusy = false; this.replyAt = 0;
       this.drawReply(); this.loadReply();
     };
-    morph(this.replyEl, h('div', { class: 'ch-rcol' },
+    // commands a follow-up was not allowed to run: the session goes on once each is answered
+    morph(this.replyEl, ...asks.map(a => {
+      const btn = (label: string, answer: string, cls = 'chip') => h('button', { class: cls, disabled: this.replyBusy, onclick: () => act('allow', { ask: a.id, answer }) }, label);
+      return h('div', { class: 'ch-ask', 'data-key': 'ask:' + a.id }, h('div', {}, a.cmd ? 'Blocked: allow this command?' : `Blocked: allow ${a.tool}?`, a.why ? h('span', { class: 'ch-why' }, ' ' + a.why) : null),
+        a.cmd || a.detail ? h('pre', {}, a.cmd || a.detail) : null,
+        h('div', { class: 'ch-abtns' }, btn('Allow', 'Allow', 'chip go'), btn('Allow all for this session', 'Allow all commands for this session'), btn('Deny', 'Deny')));
+    }), r.follow?.error ? h('div', { class: 'ch-ask ch-why', 'data-key': 'err' }, 'The last follow-up failed: ' + r.follow.error) : null, h('div', { class: 'ch-rcol', 'data-key': 'bar' },
       h('span', { class: 'ch-rline', title: bar.line }, this.replyMsg || 'Finished · ' + bar.line),
       bar.merge ? h('button', { class: 'chip', disabled: this.replyBusy || r.merging, onclick: () => act('merge') }, r.merging ? 'Merging…' : bar.merge) : null,
       h('button', { class: 'chip go', disabled: this.replyBusy, title: 'Seen: take it off your list', onclick: () => act('ok') }, 'OK')));
@@ -191,14 +225,18 @@ export class ChatView {
 
   private render() {
     const d = this.data!, s = d.session;
+    const facts = [s.project, s.branch, s.model?.replace(/^claude-/, ''), s.last ? 'last active ' + ago(s.last) : null].filter(Boolean).join(' · ');
     const state = d.state === 'needs-you' ? 'Needs you' : d.state === 'working' ? 'Working' : d.state === 'waiting' ? 'Your turn' : d.state === 'idle' ? 'Idle' : null;
     morph(this.head,
       this.back(),
       h('div', { class: 'ch-ttl' },
         h('h1', { title: s.title || '' }, s.title || 'Session'),
-        h('div', { class: 'ch-sub' }, [s.project, s.branch, s.model?.replace(/^claude-/, ''), s.last ? 'last active ' + ago(s.last) : null].filter(Boolean).join(' · '))),
+        h('div', { class: 'ch-sub' }, facts)),
       state ? h('span', { class: 'chip' + (d.state === 'needs-you' ? ' alarm' : d.state === 'working' ? ' working' : '') }, state) : null,
-      h('a', { class: 'chip', href: '#/p/' + encodeURIComponent(this.pid) + '/s/' + encodeURIComponent(s.id), title: 'Follow this session on the project’s city map' }, 'Show in the city'));
+      s.unindexed ? null : this.city());
+    this.composer.about([s.title, facts].filter(Boolean).join('\n'));
+    // a task's session in an untracked project: the board goes on with it, this page can't
+    showEl(this.composer.el, !s.unindexed);
     const more = d.total - d.messages.length;
     morph(this.list,
       more > 0 ? h('button', { class: 'chip ch-more', 'data-key': 'more', onclick: () => { this.limit += 1000; const keep = this.scroller.scrollHeight - this.scroller.scrollTop; this.load(true).then(() => { this.scroller.scrollTop = this.scroller.scrollHeight - keep; }); } },
@@ -233,6 +271,12 @@ class Composer {
   // the permissions mode of what is sent from here; the server keeps it per session
   private perm: PermMode | null = null;
   private permBox = h('span', { class: 'ch-permbox' });
+  // desktop: the link to the city, with the session's project, branch and model on hover
+  private cityBox = h('span', { class: 'ch-city' });
+  about(facts: string) {
+    if (this.view.phone) return;
+    const a = this.view.city(); a.title += '\n' + facts; morph(this.cityBox, a);
+  }
   private mode: NextMode = (localStorage.getItem(MODE_KEY) as NextMode) || 'auto';
   private pv: NextPreview | null = null;
   private status = '';
@@ -241,38 +285,57 @@ class Composer {
   private tWarm = 0;
   private warmed = '';
   private seq = 0;
+  // what Claude asks above: answered here, unless the words in the box were meant for something else (answer.ts)
+  private card: PermCard | null = null;
+  private want: string | null = null;
+  private aim: string | null = null;
+  private aimEl = h('div', {});
+  asks(card: PermCard | null) { if (this.card === card) return; this.card = card; this.draw(); }
+  take(text = '') { if (text && !this.ta.value.trim()) this.putText(text); this.want = this.card?.p.id || null; this.draw(); this.ta.focus({ preventScroll: true }); }
+  // an answer that did not get through comes back into the box
+  giveBack(text: string) { this.putText([text, this.ta.value.trim()].filter(Boolean).join('\n\n')); this.want = this.card?.p.id || null; this.draw(); }
+  private putText(v: string) { this.ta.value = v; this.ta.dispatchEvent(new Event('input')); }
+  private get words() { return !!(promptOf(this.ta) || notReady(this.ta)); }
 
   constructor(private view: ChatView) {
-    this.ta = h('textarea', { class: 'ch-input', rows: 1, enterkeyhint: 'send', placeholder: matchMedia('(pointer: coarse)').matches ? 'Next prompt…' : 'Next prompt…  (Enter sends, Shift+Enter for a new line)' }) as HTMLTextAreaElement;
-    this.sendBtn = h('button', { class: 'ch-send', onclick: () => this.send(), title: 'Send' }, 'Send') as HTMLButtonElement;
+    this.ta = h('textarea', { class: 'ch-input', rows: 1, 'data-k': this.key, placeholder: 'Next prompt…' }) as HTMLTextAreaElement;
+    this.sendBtn = h('button', { class: 'ch-send', onclick: () => this.send(), title: `Send (${SEND_KEY})` }, 'Send') as HTMLButtonElement;
     this.modes = h('div', { class: 'ch-modes', role: 'radiogroup', 'aria-label': 'How to send it' });
     this.hint = h('div', { class: 'ch-hint' });
     this.modeBtn = h('button', { class: 'ch-modebtn', 'aria-haspopup': 'true', 'aria-expanded': 'false', title: 'How to send it', onclick: () => { this.modesOpen = !this.modesOpen; this.draw(); } }) as HTMLButtonElement;
-    this.meta = h('div', { class: 'ch-cmeta' }, this.permBox, this.modeBtn, this.modes, this.hint);
+    this.meta = h('div', { class: 'ch-cmeta' }, this.permBox, this.modeBtn, this.modes, this.hint, this.cityBox, sendTip());
     this.ta.addEventListener('keydown', e => { if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); this.setPerm(nextPerm(this.perm || 'full')); } });
     this.setPerm(null);
-    this.el = h('div', { class: 'ch-compose' }, h('div', { class: 'ch-ccol' },
-      h('div', { class: 'ch-cbox' }, this.ta, attachButton(() => this.ta, 'ch-attach'), this.sendBtn), this.meta));
+    this.el = h('div', { class: 'ch-compose' }, h('div', { class: 'ch-ccol' }, this.aimEl,
+      h('div', { class: 'ch-cbox' }, this.ta, view.phone ? null : h('span', { class: 'vc-slot' }), attachButton(() => this.ta, 'ch-attach'), this.sendBtn), this.meta));
     attachable(this.el);
     autoGrow(this.ta);
     this.ta.addEventListener('keydown', e => {
-      // touch keyboards too: their Enter key says "send" (enterkeyhint), so it must not add a line
       if (isSend(e)) { e.preventDefault(); if (!e.repeat) this.send(); }
     });
     this.ta.addEventListener('input', () => this.typed());
+    this.ta.value = unstash(this.key);
+    this.want = unstash('aim:' + this.key) || null;
+    this.offDraft = keepDraft(() => { stash(this.key, this.sending ? '' : this.ta.value); stash('aim:' + this.key, !this.sending && this.ta.value.trim() && this.want || ''); });
     this.draw();
     this.preview();
   }
+  private get key() { return 'chat:' + this.view.sid; }
+  private offDraft = () => {};
+  private gone = false;
 
   private setPerm(m: PermMode | null) { this.perm = m; this.permBox.replaceChildren(permSwitch(m || 'full', x => this.setPerm(x), { scope: 'for the prompts you send from here' })); }
-  reset() { this.setPerm(null); this.ta.value = ''; clearFiles(this.ta); this.pv = null; this.status = ''; this.warmed = ''; this.draw(); this.preview(); }
-  dispose() { clearTimeout(this.tPreview); clearTimeout(this.tWarm); }
+  reset() { this.card = null; this.want = null; this.ta.dataset.k = this.key; this.setPerm(null); this.ta.value = ''; clearFiles(this.ta); this.pv = null; this.status = ''; this.warmed = ''; this.draw(); this.preview(); }
+  dispose() { this.gone = true; this.offDraft(); clearTimeout(this.tPreview); clearTimeout(this.tWarm); }
   // the conversation reloaded: the session may have started or stopped working
   sync() { this.draw(); }
 
   private typed() {
     this.status = '';
     clearTimeout(this.tPreview); clearTimeout(this.tWarm);
+    this.want = wantAfter(this.aim, this.want, this.words);
+    this.draw();
+    if (this.aim) return; // an answer, not a prompt: no brief to prepare
     this.tPreview = window.setTimeout(() => this.preview(), 500);
     // fresh looks likely: have the brief written while the user is still typing
     const v = this.ta.value.trim();
@@ -300,15 +363,26 @@ class Composer {
     const pv = this.pv, r = this.resolved(), working = this.view.state === 'working' || this.view.state === 'needs-you';
     const running = pv?.run?.state === 'running' && pv.run.mode === 'continue';
     const noResume = pv && !pv.canResume;
+    this.aim = aimOf(this.card ? [this.card.p.id] : [], this.want, this.words);
+    const ans = this.aim ? permBar(this.card!.p, this.card!.asking) : null;
+    morph(this.aimEl, aimLine(ans ? this.card!.asking || this.card!.p.questions?.[0]?.question || this.card!.p.cmd || this.card!.p.head.join('') : null, this.card ? 1 : 0, 'Write a prompt instead',
+      answer => { if (answer) this.take(); else { this.want = 'task'; this.draw(); this.ta.focus({ preventScroll: true }); } }));
+    this.ta.placeholder = ans ? ans.hint : 'Next prompt…';
+    this.modeBtn.disabled = !!ans;
     morph(this.modes, ...MODES.map(([m, l, t]) => h('button', {
       class: 'ch-mode' + (this.mode === m ? ' on' : ''), role: 'radio', 'aria-checked': String(this.mode === m), title: t,
-      disabled: m === 'continue' && !!noResume, onclick: () => this.setMode(m),
+      disabled: !!ans || m === 'continue' && !!noResume, onclick: () => this.setMode(m),
     }, l)));
     this.modeBtn.textContent = (MODES.find(([m]) => m === this.mode)?.[1] || 'Auto') + (this.modesOpen ? ' ▴' : ' ▾');
     this.modeBtn.setAttribute('aria-expanded', String(this.modesOpen));
     this.meta.classList.toggle('open', this.modesOpen);
     const blockContinue = r === 'continue' && (working || running);
     let hint: string;
+    if (ans) {
+      this.hint.textContent = this.status || 'Goes to what Claude asks above.'; this.hint.classList.remove('warn');
+      this.sendBtn.disabled = !this.words; this.sendBtn.textContent = ans.send;
+      return;
+    }
     if (this.status) hint = this.status;
     else if (noResume && this.mode === 'continue') hint = 'This session can’t be resumed from here: send it as a fresh session.';
     else if (blockContinue) hint = 'The session is busy right now: wait for it, or send this as Fresh + brief.';
@@ -327,19 +401,29 @@ class Composer {
     if (this.sending || this.sendBtn.disabled) return;
     const hold = notReady(this.ta);
     if (hold) { this.status = hold; this.draw(); return; }
-    const prompt = promptOf(this.ta);
+    const prompt = promptOf(this.ta), typed = this.ta.value;
     if (!prompt) return;
+    if (this.aim && this.card) {
+      const card = this.card;
+      this.ta.value = ''; clearFiles(this.ta); this.want = null; this.ta.dispatchEvent(new Event('input'));
+      card.tell(prompt); this.draw();
+      return;
+    }
     this.sending = true; this.status = this.mode === 'continue' ? '' : 'Writing the handoff brief and starting the new session…'; this.draw();
     try {
       const r = await api.sendNext(this.view.sid, prompt, this.mode, this.perm || 'full');
       this.ta.value = ''; clearFiles(this.ta); this.ta.dispatchEvent(new Event('input'));
+      if (this.gone) return; // another tab is on screen: the sidebar shows what started
       if (r.mode === 'fresh' && r.sid) { freshSent = { sid: r.sid, at: Date.now() }; location.hash = '#/p/' + encodeURIComponent(this.view.pid) + '/chat/' + encodeURIComponent(r.sid); return; }
       if (r.mode === 'continue') this.view.sent();
       this.status = r.mode === 'continue' ? `Sent to this session (${r.why}).` : 'Started a fresh session with a brief: it shows in the project when it has run.';
     } catch (e: any) {
       this.status = 'Not sent: ' + e.message;
+      if (this.gone) stash(this.key, typed);
     } finally {
-      this.sending = false; this.draw();
+      this.sending = false;
+      if (this.gone) return;
+      this.draw();
       this.preview();
     }
   }
