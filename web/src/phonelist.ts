@@ -3,7 +3,7 @@
 
 // Sessions on a phone: only those that wait on you or are working, each once.
 // - ended, idle and "your turn" (finished a turn) sessions never show: a finished turn that asks
-//   something shows as its reply card in the to-do instead (phoneReply)
+//   something shows as its reply card under "Needs you" instead (phoneReply)
 // - a session of a running board task never shows: the task's own row does, the same one from the
 //   moment the prompt was sent until it is done
 // - a session already shown elsewhere on the same page (a reply card, a board task) is left out
@@ -59,8 +59,8 @@ export function plainPreview(md: string, max = 240) {
   return t.length > max ? t.slice(0, max - 1) + '…' : t;
 }
 
-// The session page's reply bar (chat.ts): the same OK / Commit / Merge a reply card in the
-// to-do offers, so a session opened from its card can be finished right there.
+// The session page's reply bar (chat.ts): the same OK / Commit / Merge a reply card on the
+// home page offers, so a session opened from its card can be finished right there.
 type RM = { kind: 'worktree'; branch: string; base: string; dirty: number; ahead: number; can: boolean }
   | { kind: 'main'; branch: string; count: number; can: boolean } | { kind: 'none'; why: string; can: false };
 export function replyBar(m: RM) {
@@ -70,18 +70,12 @@ export function replyBar(m: RM) {
   return { line: m.why, merge: null };
 }
 
-// The phone home has two tabs: Sessions (the task box, what runs) by default, To-do (Needs you,
-// Finished tasks) when the link asks for it (#/todo: a notification of a question)
-export type PhoneTab = 'sessions' | 'todo';
-export const phoneTab = (hash: string): PhoneTab => /^#\/todo\/?$/.test(hash) ? 'todo' : 'sessions';
-// The tab a changed address asks for; null when the address is another page. The home page is still
-// on screen while that page's code loads, and taking any hash as its own put '#/' back in the
-// address: Analytics then sat under '#/', and its Home link (to '#/') did nothing.
-export const homeTab = (hash: string): PhoneTab | null => /^(#\/?)?$/.test(hash) || phoneTab(hash) === 'todo' ? phoneTab(hash) : null;
-export const tabHash = (t: PhoneTab) => t === 'todo' ? '#/todo' : '#/';
-
-// A task that waits for its project (the router wasn't sure: 'unrouted') or for the projects of
-// a fan-out ('targets') carries its picker on its own row too: the Sessions tab lists the task
-// as "Pick project", while the to-do with the same picker sits on the other tab.
-export const rowPicker = (state: string): 'route' | 'targets' | null =>
-  state === 'unrouted' ? 'route' : state === 'targets' ? 'targets' : null;
+// The home page is one list: the task box, "Needs you", then "Working", then "Finished tasks". A
+// task that waits on the user is a card under Needs you (its question, its project picker, its
+// "check this step", its merge) and never a second time as a row under Working.
+// stuck: finished, but its branch did not merge.
+const WAITS = new Set(['needs-you', 'unrouted', 'targets', 'paused']);
+export const waitsOnYou = (state: string, stuck = false) => stuck || WAITS.has(state);
+// One entry of the task list (a task, or all the tasks of one fan-out) shows under Working while
+// any of its tasks still has something to do without the user.
+export const showsAsWorking = (tasks: { waits: boolean; finished: boolean }[]) => tasks.some(t => !t.waits && !t.finished);

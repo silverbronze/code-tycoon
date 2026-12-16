@@ -1,7 +1,7 @@
 {
   "name": "Code Tycoon",
   "short_name": "Code Tycoon",
-  "description": "Your Claude Code sessions, tasks and to-do, at a glance.",
+  "description": "Your Claude Code sessions and tasks, and what needs you, at a glance.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
