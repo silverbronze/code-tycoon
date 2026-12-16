@@ -5,10 +5,11 @@
 import './board.css';
 import './sidebar.css';
 import { api, live, type BoardTask } from './api';
-import { h, morph, heldBy, ago, every, skeleton } from './util';
+import { h, morph, heldBy, keepBelow, ago, every, skeleton } from './util';
 import { chipOf, newestFirst, titleOf } from './taskstate';
 import { withPending, onSent } from './sending';
 import { taskHash } from './routes';
+import { Place } from './place';
 
 const PAGE = 100; // rows at first, and how many "Show older" adds
 
@@ -22,11 +23,15 @@ export class TaskSidebar {
   private pending = new Map<string, BoardTask>(); // sent, not confirmed by the server yet
   private shown = PAGE;
   private current: string | null = null;
+  // a task opens in a new tab, with a sidebar of its own: it starts where this one stands
+  private place: Place;
 
   // host: the element the pages are put in
   constructor(private host: HTMLElement) {
     host.prepend(this.el);
     this.list.append(skeleton(6));
+    this.place = new Place('side', this.list, { shared: true, state: () => ({ shown: this.shown }) });
+    this.shown = Math.max(PAGE, Number(this.place.was?.s?.shown) || 0);
     live.on(m => {
       if (m.type === 'connected') this.load();
       if (m.type === 'board') { this.put(m.task as BoardTask); this.draw(); }
@@ -45,7 +50,9 @@ export class TaskSidebar {
   // which pages have it: the home, a project's page and a task's; the city, the maps and Analytics use the whole width
   // current: the task whose page is open
   show(on: boolean, current: string | null = null) {
+    const back = on && !this.host.classList.contains('with-side');
     this.host.classList.toggle('with-side', on);
+    if (back && !this.list.scrollTop) this.place.again(); // hidden, a box forgets its scroll
     if (this.current !== current) { this.current = current; this.draw(); }
   }
 
@@ -72,9 +79,10 @@ export class TaskSidebar {
     if (heldBy(this.el, () => this.draw())) return;
     const all = newestFirst(withPending(this.tasks || [], this.pending.values()));
     const more = all.length - this.shown;
-    morph(this.list, ...all.slice(0, this.shown).map(t => this.row(t)),
+    keepBelow(this.list, () => morph(this.list, ...all.slice(0, this.shown).map(t => this.row(t)),
       more > 0 ? h('button', { class: 'chip sd-more', 'data-key': 'more', onclick: () => { this.shown += PAGE; this.draw(); } }, `Show older (${more})`) : null,
-      all.length ? null : h('p', { class: 'sd-none', 'data-key': 'none' }, 'No tasks yet.'));
+      all.length ? null : h('p', { class: 'sd-none', 'data-key': 'none' }, 'No tasks yet.')));
+    this.place.back();
   }
   // a plain link: it opens in a tab of its own, and Ctrl+click, copy address and the like work
   private row(t: BoardTask) {

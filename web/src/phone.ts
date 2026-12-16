@@ -10,7 +10,7 @@
 // hidden, and fetch the slim variants of the API (one project, a lite board).
 import './phone.css';
 import { api, live, type LiveSession, type OpenSession, type BoardTask, type PlanLimit } from './api';
-import { h, morph, heldBy, tail, every } from './util';
+import { h, morph, heldBy, keepBelow, tail, every } from './util';
 import { thinking } from './thinking';
 import { BoardPanel } from './board';
 import { modelPick } from './modelpick';
@@ -29,6 +29,7 @@ import { arrived, notSent, openTask } from './opentask';
 import { taskHash } from './routes';
 import { openHistory } from './history';
 import { pullToReload } from './pull';
+import { Place, forgetPlace } from './place';
 
 // phones in portrait, and phones on their side (short and touch-only); tablets keep the maps
 export const PHONE_MQ = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
@@ -92,6 +93,7 @@ export class PhoneHome {
   private ro: ResizeObserver;
 
   private setup: SetupBanner | null = null;
+  private place: Place;
   private offPull: (() => void) | null = null;
 
   // The desktop home is this same page in a centred column (the user wanted the desktop as plain
@@ -109,6 +111,9 @@ export class PhoneHome {
     // between the board's own boxes (task box, Needs you, task list, finished): phone.css orders them
     this.board.el.append(this.workHead, this.runEl);
     parent.appendChild(this.root);
+    // back here from a task or after a reload: the same rows open, at the same place
+    this.place = new Place('home', this.root, { state: () => this.board.kept() });
+    this.board.keep(this.place.was?.s);
     // the task box pins right under the header: follow the header's height (notch, wrapping)
     const head = this.root.querySelector('.ph-head') as HTMLElement;
     this.ro = new ResizeObserver(() => this.root.style.setProperty('--ph-head', head.offsetHeight + 'px'));
@@ -129,12 +134,12 @@ export class PhoneHome {
   }
   private async loadLimits() {
     try { this.limits = (await api.pulse()).limits?.limits || null; } catch { return; }
-    morph(this.limitEl, limitBanner(this.limits));
+    keepBelow(this.root, () => morph(this.limitEl, limitBanner(this.limits)));
   }
 
   private draw() {
     const all = this.sessions;
-    if (!all || !this.board) return;
+    if (!all || !this.board) { this.place?.back(); return; }
     if (heldBy(this.root, () => this.draw())) return;
     // a session with a reply card under "Needs you" shows there only; a running task is listed
     // once, as its own row in the board's list: the same row from the send until it is done
@@ -144,12 +149,15 @@ export class PhoneHome {
       .map(s => ({ id: s.id, sig: s.title || '', card: () => sessionCard(s, null) })));
     // the tasks stand first, in the board's list; its own sessions follow
     const n = cards.length + this.board.el.querySelectorAll('.bd-list > :is(.bd-task-row, .bd-item)').length;
+    keepBelow(this.root, () => {
     morph(this.workHead, n ? h('h2', { class: 'ph-h', 'data-key': 'working' }, 'Working', h('span', {}, n)) : null);
     morph(this.runEl, cards.length ? h('div', { class: 'ph-list', 'data-key': 'sessions' }, ...cards.map(s => sessionCard(s, null)))
       : !n && !this.board.needN && !this.desk ? h('p', { class: 'ph-none ph-quiet', 'data-key': 'quiet' }, 'Nothing runs right now. Write a task above to start one.') : null);
+    });
+    this.place.back();
   }
 
-  dispose() { this.offPull?.(); this.tick.stop(); this.stopLimits(); this.off(); this.ro.disconnect(); this.board.dispose(); this.setup?.dispose(); this.root.remove(); }
+  dispose() { this.place.dispose(); this.offPull?.(); this.tick.stop(); this.stopLimits(); this.off(); this.ro.disconnect(); this.board.dispose(); this.setup?.dispose(); this.root.remove(); }
 }
 
 // ------------------------------------------------------------------ one project
@@ -167,6 +175,7 @@ export class PhoneProject {
   private pending = new Map<string, BoardTask>(); // sent, not confirmed by the server yet (sending.ts)
   private unsent: Unsent = null; // the prompt put back in the box after a failed send
   private scrolled = false;
+  private place: Place;
   private offPull: (() => void) | null = null;
 
   constructor(parent: HTMLElement, private pid: string, private sid: string | null) {
@@ -182,6 +191,8 @@ export class PhoneProject {
       h('span', { class: 'vc-slot' })),
       this.taskBox(), this.body);
     parent.appendChild(this.root);
+    this.place = new Place('project:' + pid, this.root);
+    if (this.place.coming) this.scrolled = true; // a session to show: only the first time
     if (!desk) this.offPull = pullToReload(this.root, this.root.querySelector('.ph-top') as HTMLElement);
     live.subscribe(pid, true);
     this.tick = refresher(() => this.refresh(), 1500);
@@ -280,10 +291,11 @@ export class PhoneProject {
     this.taskSid = taskSids(all);
     const tasks = withoutSessions(withPending(this.tasks || [], this.pending.values()), all.filter(s => s.state !== 'ended' && !s.task).map(s => s.id))
       .filter(t => t.state !== 'failed' || t.updated > Date.now() - DAY).sort((a, b) => b.updated - a.updated);
-    morph(this.body,
+    keepBelow(this.root, () => morph(this.body,
       sessions.length || tasks.length
         ? sect('Running', sessions.length + tasks.length, h('div', { class: 'ph-list' }, ...tasks.map(t => this.task(t)), ...sessions.map(s => sessionCard(s, this.pid, s.id === this.sid))))
-        : h('p', { class: 'ph-none ph-quiet', 'data-key': 'quiet' }, 'Nothing runs here right now.'));
+        : h('p', { class: 'ph-none ph-quiet', 'data-key': 'quiet' }, 'Nothing runs here right now.')));
+    this.place.back();
     if (this.sid && !this.scrolled) {
       const card = this.body.querySelector(`[data-key="s:${CSS.escape(this.sid)}"]`);
       if (card) { card.scrollIntoView({ block: 'center' }); this.scrolled = true; }
@@ -295,11 +307,11 @@ export class PhoneProject {
     const sid = sessionOf(t, this.taskSid.get(t.id));
     // the state and title only: a tap opens its conversation (or the home page's Needs you, for a question)
     const stage = startStage(t);
-    return h('div', { class: 'ph-task ' + t.state + (t.pending ? ' sending' : '') + (sid || !isPhone() ? ' link' : ''), 'data-key': 't:' + t.id, onclick: !isPhone() ? () => { location.hash = taskHash(t.id); } : t.state === 'needs-you' ? () => { location.hash = '#/'; } : sid ? () => { location.hash = chatHash(this.pid, sid); } : null },
+    return h('div', { class: 'ph-task ' + t.state + (t.pending ? ' sending' : '') + (sid || !isPhone() ? ' link' : ''), 'data-key': 't:' + t.id, onclick: !isPhone() ? () => { location.hash = taskHash(t.id); } : t.state === 'needs-you' ? () => { forgetPlace('home'); location.hash = '#/'; } : sid ? () => { location.hash = chatHash(this.pid, sid); } : null },
       h('div', { class: 'ph-row' }, h('span', { class: 'ph-tstate ' + t.state }, t.pending ? 'Starting' : TASK[t.state] || t.state)),
       h('div', { class: 'ph-title' }, t.text.split('\n')[0].slice(0, 140)),
       stage ? h('div', { class: 'bd-line bd-going' }, thinking(t.id, stage), h('span', {}, stage)) : null);
   }
 
-  dispose() { this.offPull?.(); this.tick.stop(); this.off?.(); this.root.remove(); }
+  dispose() { this.place.dispose(); this.offPull?.(); this.tick.stop(); this.off?.(); this.root.remove(); }
 }

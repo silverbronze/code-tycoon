@@ -13,7 +13,7 @@ export class AskBox {
   el: HTMLElement;
   private hints = h('div', { class: 'an-ask-hints' }, h('span', {}, 'Try:'),
     ...EXAMPLES.map(x => h('button', { class: 'chip an-ask-hint', type: 'button', onclick: () => this.board.add(x) }, x)));
-  private board = new BoardPanel({ phone: true, analytics: true, onChange: () => { showEl(this.hints, !this.board.count, 'flex'); } });
+  board = new BoardPanel({ phone: true, analytics: true, onChange: () => { showEl(this.hints, !this.board.count, 'flex'); } });
 
   constructor() {
     this.el = h('section', { class: 'an-ask' }, this.board.el, this.hints);

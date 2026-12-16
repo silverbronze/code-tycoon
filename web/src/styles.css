@@ -18,7 +18,8 @@
   --mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, Consolas, monospace;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 var(--ui); overflow: hidden; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 var(--ui); overflow: hidden;
+  overscroll-behavior: none; /* a swipe that starts on a header or a short page must not be the browser's own pull to reload */ }
 button, select, input { font: inherit; color: inherit; }
 .mono { font-family: var(--mono); }
 #app { position: fixed; inset: 0; }

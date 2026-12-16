@@ -11,9 +11,12 @@ import { TaskSidebar } from './sidebar';
 import { TaskPage } from './taskpage';
 import { projectRoute, taskRoute } from './routes';
 import { installMotion, turnPage } from './motion';
+import { installScrollHold } from './util';
+import { lastPage, notePage } from './place';
 
 installBusy(); // press ripple + working sweep + ✓/✕ on any clicked control (busy.ts)
 installBeat(); // the fade of running labels survives redraws (beat.ts)
+installScrollHold(); // no redraw while the reader scrolls (util.ts)
 installMotion(); // popups slide in and out, as the lists do (motion.ts)
 const app = document.getElementById('app')!;
 type View = { dispose(): void; focusWhenReady?(sid: string): void };
@@ -84,9 +87,21 @@ function show(make: () => View, pid: string | null, key: unknown) {
   };
   if (first) swap(); else turnPage(swap, back);
 }
-window.addEventListener('hashchange', () => { markEntry(); route(); }); // back buttons return here (nav.ts)
+window.addEventListener('hashchange', () => { markEntry(); notePage(); route(); }); // back buttons return here (nav.ts)
 // turning a phone, or resizing a desktop window past the line, swaps the view
-matchMedia(PHONE_MQ).addEventListener('change', () => { viewKind = null; route(); });
+// (the keyboard of a tablet makes the window short too: not while something is being typed)
+let phoneNow = isPhone();
+const turned = () => {
+  const a = document.activeElement;
+  if (matchMedia('(pointer: coarse)').matches && a && /^(TEXTAREA|INPUT)$/.test(a.tagName)) { a.addEventListener('blur', () => setTimeout(turned, 400), { once: true }); return; }
+  if (isPhone() === phoneNow) return;
+  phoneNow = isPhone(); viewKind = null; route();
+};
+matchMedia(PHONE_MQ).addEventListener('change', turned);
+// the phone had closed the app behind another one: it opens where it was, not on its first page
+const was = lastPage();
+if (was) history.replaceState(history.state, '', was);
+notePage();
 route();
 new Voice(() => view);
 

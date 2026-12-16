@@ -7,11 +7,12 @@
 // No three.js here: the phone uses this too.
 import './conv.css';
 import { api, type Conversation, type ConvMsg } from './api';
-import { h, morph, every, shortTime, scrollerOf } from './util';
+import { h, morph, every, heldBy, keepPlace, shortTime, scrollerOf } from './util';
 import { md } from './md';
 import { glide } from './motion';
 import { thinking } from './thinking';
 import { Follow } from './follow';
+import { Place } from './place';
 import { keepRead, endOf, endWords, foldTurns, keyOf, thoughtWords, type Ended, type Fold, type Step, type ToolMsg } from './convfold';
 
 type Opts = { from: number; live: boolean; pid: string | null };
@@ -33,6 +34,9 @@ export class ConvList {
     this.ro = new ResizeObserver(() => { if (this.list.clientWidth !== this.width) { this.width = this.list.clientWidth; this.measure(); } });
     this.ro.observe(list);
   }
+  // what the reader opened, for place.ts
+  get opened() { return [...this.open]; }
+  reopen(keys: unknown) { if (Array.isArray(keys)) for (const k of keys) this.open.add(k); }
   reset() { this.open.clear(); this.cut.clear(); }
   dispose() { this.ro.disconnect(); }
   private toggle(key: string) {
@@ -186,7 +190,9 @@ export class ConvBox {
   private stop: () => void;
 
   // onFollow: it started or stopped following the last line (the task's page shows its ↓ button)
-  constructor(t: BoxTask, private onFollow: (on: boolean) => void = () => {}) {
+  private place: Place;
+  // id: its task, for its place after a reload
+  constructor(id: string, t: BoxTask, private onFollow: (on: boolean) => void = () => {}) {
     this.t = t;
     this.el.addEventListener('scroll', () => this.scrolled(), { passive: true });
     // a taller prompt box or a picture that loaded: the last line stays in view
@@ -196,12 +202,17 @@ export class ConvBox {
       if (this.follow.on) this.el.scrollTop = this.el.scrollHeight;
     });
     this.ro.observe(this.el); this.ro.observe(this.list);
+    this.place = new Place('conv:' + id, this.el, { end: () => this.follow.on, state: () => ({ limit: this.limit, open: this.conv.opened }) });
+    const was = this.place.was?.s;
+    if (was) { this.conv.reopen(was.open); this.limit = Math.max(this.limit, Number(was.limit) || 0); }
+    if (this.place.was && !this.place.was.end) this.follow.on = false; // it was being read further up
     this.stop = every(3000, () => { if (this.t.live) this.load(); });
     this.draw(); this.load();
   }
   private scrolled() {
     if (!this.el.isConnected) return;
     this.top = this.el.scrollTop;
+    if (this.place.coming) return; // on its way back to where it was: not the reader's scroll
     this.follow.scrolled(this.top, this.el.scrollHeight, this.el.clientHeight);
     this.onFollow(this.follow.on);
   }
@@ -221,8 +232,9 @@ export class ConvBox {
     slot.append(this.el);
     this.conv.measure();
     this.el.scrollTop = end ? this.el.scrollHeight : top;
+    this.place.back();
   }
-  dispose() { this.stop(); this.ro.disconnect(); this.conv.dispose(); this.el.remove(); }
+  dispose() { this.place.dispose(); this.stop(); this.ro.disconnect(); this.conv.dispose(); this.el.remove(); }
 
   private async load() {
     const sid = this.t.sid;
@@ -239,6 +251,12 @@ export class ConvBox {
   }
 
   private draw() {
+    if (heldBy(this.el, () => this.draw())) return;
+    // read further up: the line on screen stays, whatever comes or grows above it
+    if (this.follow.on || this.place.coming || !this.el.isConnected) this.fill(); else keepPlace(this.list, () => this.fill());
+    this.place.back();
+  }
+  private fill() {
     const d = this.data, more = d ? d.total - d.messages.length : 0, end = this.follow.on;
     morph(this.list,
       more > 0 ? h('button', { class: 'chip cv-earlier', 'data-key': 'more', onclick: () => {

@@ -113,6 +113,16 @@ export class BoardPanel {
   task: BoardTask | null = null;
   get loaded() { return !!this.data; }
 
+  // what is open here, for the page to bring back after a reload or on Back (place.ts)
+  kept() { return { done: this.showDone, open: [...this.open], info: [...this.infoOpen], unfolded: [...this.unfolded] }; }
+  keep(s: { done?: boolean; open?: string[]; info?: string[]; unfolded?: string[] } | null | undefined) {
+    if (!s) return;
+    this.showDone = !!s.done;
+    for (const k of s.open || []) this.open.add(k);
+    for (const k of s.info || []) this.infoOpen.add(k);
+    for (const k of s.unfolded || []) this.unfolded.add(k);
+  }
+
   // a task's page: its conversation fills the middle and the message box stays at the foot. Both
   // are made once and never redrawn, so reading, selecting and typing go on through every update
   private convEl = h('div', { class: 'bd-conv', hidden: true });
@@ -1192,7 +1202,7 @@ export class BoardPanel {
     const b = { sid: sessionOf(t, this.taskSid.get(t.id)), pid: t.pid, text: t.text, live: working(t), stage: startStage(t) };
     const c = this.convs.get(t.id);
     if (c) { c.set(b); return c; }
-    const made = new ConvBox(b, t.id === this.opts.task ? on => showEl(this.jumpBtn, !on) : undefined);
+    const made = new ConvBox(t.id, b, t.id === this.opts.task ? on => showEl(this.jumpBtn, !on) : undefined);
     this.convs.set(t.id, made);
     return made;
   }
