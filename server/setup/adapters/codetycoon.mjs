@@ -10,6 +10,7 @@ export default {
     dir: path.join(env.home, '.codetycoon'),
     rules: [
       ['deepgram', 'secret', { note: 'Deepgram key for voice control' }],
+      ['openrouter', 'secret', { note: 'OpenRouter key for the model picker' }], ['gateway-*.json', 'secret', { note: 'Claude Code settings for Ollama/OpenRouter runs (holds the key)' }],
       ['token', 'state', { note: 'hook token, made again by hooks install' }],
       ['hook.mjs', 'state'], ['watchdog.vbs', 'state'], ['codetycoon.db*', 'history'], ['visualizer.db*', 'history'],
       ['sessions/.opened/', 'junk'], ['sessions/', 'history'], // copies of session files (sessioncopy.mjs)

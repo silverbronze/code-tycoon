@@ -202,6 +202,7 @@ The task box offers the models and effort levels of every CLI you have installed
 - **Claude Code** and **Codex**: pick a model, then one of the effort levels it takes. "Default" keeps the level set in that CLI. A level you pick is remembered per model.
 - **Gemini CLI**: models only; it has no effort setting.
 - A task's own details have the same picker, for its next run.
+- **Ollama** and **OpenRouter** show up as two more groups when Claude Code is installed. Both speak Anthropic's API, so a task on one of their models runs in your `claude` CLI pointed at them, with tools, permissions and "Open session" working as usual. Ollama lists the local models that take tools (`OLLAMA_HOST`, default `127.0.0.1:11434`). If Ollama is installed but not running, it is started with a 64k context. A model loaded with less than 32k is refused with a note, because Claude Code's prompt alone is about 25k. Ollama's default on a small GPU is 4k, so set the context length in Ollama's settings. OpenRouter lists its tool-capable models, the most used first, with their prices. Add the key with "Add an OpenRouter key" in the picker (kept in `~/.codetycoon/openrouter`) or set `OPENROUTER_API_KEY`. Runs are billed by OpenRouter and shown at its list prices; Ollama runs cost $0. Claude Code is built for Claude models, so other models may handle its tools less well.
 
 ### With Codex or Gemini instead of Claude Code
 

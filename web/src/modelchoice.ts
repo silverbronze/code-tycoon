@@ -5,12 +5,20 @@ export interface EffortLevel { id: string; desc: string }
 export interface ModelOption { id: string; label: string; prov?: string; desc?: string | null; efforts?: EffortLevel[]; effort?: string | null; more?: boolean }
 // what a task runs on with no model picked: the project's latest session's model
 export interface ProjectModel { id: string | null; label: string; prov?: string; efforts?: EffortLevel[]; effort?: string | null; mostly?: boolean }
-export interface ModelGroup { id: string; label: string; cli: string }
-export interface ModelData { models: ModelOption[]; groups: ModelGroup[]; project: ProjectModel | null }
+// note: what the picker says under a group with nothing to pick (Ollama without a model)
+export interface ModelGroup { id: string; label: string; cli: string; note?: string }
+// offer: makers that can still be connected from the picker (OpenRouter, with a key)
+export interface ModelData { models: ModelOption[]; groups: ModelGroup[]; project: ProjectModel | null; offer?: string[] }
 // null model: the project's own; null effort: the CLI's setting for that model
 export interface ModelChoice { model: string | null; effort: string | null }
 
 const ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+// what the foot of the picker says for a model with no levels to pick
+export function noEffortNote(prov: string | null, label: string) {
+  if (prov === 'gemini') return 'Gemini CLI has no effort setting.';
+  if (prov === 'ollama') return `${label || 'This model'} runs on Ollama through Claude Code, at its own level.`;
+  return `${label || 'This model'} has no effort setting.`;
+}
 export const effortLabel = (e: string) => e === 'xhigh' ? 'Extra high' : e[0].toUpperCase() + e.slice(1);
 
 // the levels and the default level of the model a choice runs on

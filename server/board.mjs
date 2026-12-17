@@ -42,7 +42,7 @@ import { digest, analyticsNote } from './askanalytics.mjs';
 import { SUMMARIZER_CWD, OWN_DIR_RE, findTranscript, DATA_DIR } from './paths.mjs';
 import { readable } from './sessioncopy.mjs';
 import { listProjects } from './indexer.mjs';
-import { runAgent, provider, codexBlocked, modelGroups, isPickable, providerOf, effectiveModel, modelFor, effortFor, refreshCatalogs } from './llm.mjs';
+import { runAgent, provider, codexBlocked, modelGroups, isPickable, providerOf, effectiveModel, modelFor, effortFor, refreshCatalogs, onClaude } from './llm.mjs';
 import { isEffort } from './models.mjs';
 import { toMode, isPrompt } from './permmodes.mjs';
 import { projectModel } from './optimize.mjs';
@@ -351,7 +351,7 @@ function depOf(t) {
 }
 // Bypass permissions: nobody is asked anything while it runs. Every other mode works like a
 // session in VS Code: prompts, questions and plans reach the user live (perms.mjs).
-const attended = t => t.mode !== 'full' && taskProv(t) === 'claude';
+const attended = t => t.mode !== 'full' && onClaude(taskProv(t));
 function runNote(t) {
   if (!attended(t)) return 'You run unattended: nobody answers questions or approves anything while you work, so never stop midway to ask.';
   return 'The user answers while you work: a permission prompt, a question you ask with the AskUserQuestion tool and a plan you present with ExitPlanMode all reach them live, and you wait for the answer. Use AskUserQuestion for a choice that changes the result; leave in your report\'s "asks" only what they must do outside this session, or what nobody answered in time.'
@@ -614,7 +614,7 @@ function run(t, retry = true) {
   if (t.wt) t.wt.merge = { state: 'working' };
   const prov = taskProv(t);
   const last = t.runs.length - 1;
-  const resume = prov === 'claude' && t.provider === 'claude' && t.sid ? t.sid : null;
+  const resume = onClaude(prov) && t.provider === prov && t.sid ? t.sid : null;
   // a run that ended without its report goes on in the same session, on the same step
   const cut = resume && t.cutShort;
   t.cutShort = null;
@@ -624,7 +624,7 @@ function run(t, retry = true) {
     : step ? stepPrompt(t, step, resume) : last < 0 ? firstPrompt(t) : resume ? followUp(t)
     : `${firstPrompt(t)}\n\nThis task was started before; the files already hold that work, so check them first.\nLast report: ${t.summary || '(none)'}\n${answers(t)}`;
   // Claude Code takes the session's id from us, so "Open session" works from the first second
-  const sessionId = prov === 'claude' && !resume ? crypto.randomUUID() : null;
+  const sessionId = onClaude(prov) && !resume ? crypto.randomUUID() : null;
   const rec = { n: last + 1, step: step?.n ?? null, model: modelFor(taskModel(t), prov), effort: taskEffort(t), started: Date.now(), ended: null, sid: resume || sessionId, cost: 0, status: 'running', summary: null, error: null };
   t.runs.push(rec);
   if (step) { step.state = 'running'; step.runs.push(rec.n); }
@@ -650,7 +650,7 @@ function run(t, retry = true) {
         for (let i = t.runs.length - 2; i >= 0 && t.runs[i].status === 'cut-short'; i--) tries++;
         Object.assign(rec, { sid, cost, summary: prose.slice(-700) || null, status: 'cut-short' });
         Object.assign(t, { sid: sid || t.sid, cost: t.cost + (cost || 0) });
-        if (tries < CUT_SHORT_TRIES && prov === 'claude' && t.sid) { t.cutShort = { step: rec.step, said: prose.slice(-300) }; goOn = true; return; }
+        if (tries < CUT_SHORT_TRIES && onClaude(prov) && t.sid) { t.cutShort = { step: rec.step, said: prose.slice(-300) }; goOn = true; return; }
         Object.assign(t, { state: 'failed', error: 'The session stopped without finishing its work (no report). Its last words: ' + (prose.slice(-300) || '(none)') });
         const s = rec.step != null && t.steps.find(x => x.n === rec.step);
         if (s) s.state = 'failed';
@@ -838,7 +838,7 @@ ${m.files.map(f => '- ' + f).join('\n')}
 
 Resolve every conflict so the result keeps both sides' intent: your task's change and the other change. Check that it still works (a build or a quick test if the project has one). Do not commit and do not abort the merge.
 End with this JSON report as the very last thing: {"status": "done" | "failed", "summary": "what you kept from each side, 2 sentences at most"}`;
-  const prov = taskProv(t), resume = prov === 'claude' && t.provider === 'claude' && t.sid ? t.sid : null;
+  const prov = taskProv(t), resume = onClaude(prov) && t.provider === prov && t.sid ? t.sid : null;
   try {
     const { text, cost, sid, total } = await runAgent({ want: taskModel(t), effort: t.effort, prov, tools: 'task', perm: t.mode === 'plan' ? 'ask' : t.mode, asker: askerOf(t), allow: t.allow, resume, persist: true, name: 'Merge: ' + taskTitle(t).slice(0, 50),
       budgetUsd: RUN_USD, cwd: w.cwd, prompt, timeoutMs: 30 * 60e3, onSpawn: p => procs.set(t.id, p),

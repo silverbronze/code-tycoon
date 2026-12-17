@@ -4,7 +4,8 @@
 // the page under it leaves it open.
 import { h } from './util';
 import { slideIn } from './motion';
-import { choiceLabel, choiceModel, choiceName, effortBar, effortLabel, parseRemembered, projectLabel, stepAt, stepKey, type ModelChoice, type ModelData, type ModelOption } from './modelchoice';
+import { api } from './api';
+import { choiceLabel, choiceModel, noEffortNote, choiceName, effortBar, effortLabel, parseRemembered, projectLabel, stepAt, stepKey, type ModelChoice, type ModelData, type ModelOption } from './modelchoice';
 import './modelpick.css';
 
 const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -25,9 +26,13 @@ function remember(c: ModelChoice) {
 let openPop: { el: HTMLElement; close: () => void } | null = null;
 
 // The popup. onChange runs on every pick; it stays open, so a model and its level go in one visit.
-function popup(anchor: HTMLElement, data: () => ModelData | null, start: ModelChoice, onChange: (c: ModelChoice) => void, effortFor?: (model: string | null) => string | null) {
+function popup(anchor: HTMLElement, given: () => ModelData | null, start: ModelChoice, onChange: (c: ModelChoice) => void, effortFor?: (model: string | null) => string | null) {
   openPop?.close();
   let cur = { ...start };
+  // the lists again after a maker was connected here; the page's own copy catches up on its next load
+  let fresh: ModelData | null = null;
+  const data = () => fresh ? { ...fresh, project: given()?.project ?? fresh.project } : given();
+  let connecting = false, connectMsg = '';
   const older = new Set<string>();
   const el = h('div', { class: 'mp-pop', role: 'dialog', 'aria-label': 'Model and effort' });
   const pick = (c: ModelChoice) => { cur = c; onChange(cur); draw(); };
@@ -44,21 +49,40 @@ function popup(anchor: HTMLElement, data: () => ModelData | null, start: ModelCh
         onclick: () => pick({ model: id, effort: effortFor ? effortFor(id) : cur.effort }) },
         h('span', { class: 'mp-name' }, label), desc ? h('span', { class: 'mp-desc' }, desc) : null);
     };
-    const group = (g: { id: string; label: string; cli: string }) => {
+    const group = (g: { id: string; label: string; cli: string; note?: string }) => {
       const mine = d.models.filter(m => (m.prov || d.groups[0]?.id) === g.id), old = mine.filter(m => m.more);
       const show = older.has(g.id) || old.some(m => m.id === cur.model), opt = (m: ModelOption) => row(m.id, m.label, m.desc);
-      return [h('div', { class: 'mp-h' }, `${g.label} · ${g.cli}`), ...mine.filter(m => !m.more).map(opt), ...(show ? old.map(opt) : []),
+      const via = g.cli && g.id !== 'claude' && g.cli === 'Claude Code' ? `${g.label} · via Claude Code` : `${g.label} · ${g.cli}`;
+      return [h('div', { class: 'mp-h' }, via), !mine.length && g.note ? h('div', { class: 'mp-note' }, g.note) : null, ...mine.filter(m => !m.more).map(opt), ...(show ? old.map(opt) : []),
         old.length && !show ? h('button', { type: 'button', class: 'mp-more', 'data-f': 'old:' + g.id, onclick: () => {
           const had = new Set([...el.querySelectorAll<HTMLElement>('.mp-row')].map(r => r.dataset.f));
           older.add(g.id); draw();
           [...el.querySelectorAll<HTMLElement>('.mp-row')].filter(r => !had.has(r.dataset.f)).forEach((r, i) => slideIn(r, Math.min(i, 8) * 40));
-        } }, `${old.length} older models`) : null];
+        } }, `${old.length} ${g.id === 'openrouter' ? 'more' : 'older'} models`) : null];
+    };
+    // OpenRouter: one key, pasted here, and every model it serves is in the list
+    const offer = () => (d.offer || []).includes('openrouter') ? [h('div', { class: 'mp-h' }, 'OpenRouter · via Claude Code'), connecting ? connectForm() : h('button', { type: 'button', class: 'mp-more', 'data-f': 'connect',
+      onclick: () => { connecting = true; draw(); el.querySelector<HTMLInputElement>('.mp-key')?.focus(); } }, 'Add an OpenRouter key')] : [];
+    const connectForm = () => {
+      const input = h('input', { class: 'mp-key', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'sk-or-…', 'aria-label': 'OpenRouter key',
+        onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); save(); } } }) as HTMLInputElement;
+      const save = async () => {
+        const key = input.value.trim();
+        if (!key) return input.focus();
+        connectMsg = '';
+        try { fresh = await api.connectOpenRouter(key, null); connecting = false; dispatchEvent(new Event('vz-models')); }
+        catch (e) { connectMsg = (e as Error).message; }
+        draw();
+      };
+      return h('div', { class: 'mp-connect' }, h('div', { class: 'mp-desc' }, 'Paste a key from openrouter.ai/keys. It stays on this computer; tasks on these models run in Claude Code against OpenRouter and are billed there.'),
+        h('div', { class: 'mp-keyrow' }, input, h('button', { type: 'button', class: 'mp-save', 'data-f': 'save', onclick: save }, 'Connect')),
+        connectMsg ? h('div', { class: 'mp-desc mp-err' }, connectMsg) : null);
     };
     const m = choiceModel(d, cur), cli = d.groups.find(g => g.id === m.prov)?.cli;
     el.replaceChildren(
-      h('div', { class: 'mp-list' }, row(null, projectLabel(d.project), 'What the project’s latest session ran on'), ...d.groups.flatMap(group)),
+      h('div', { class: 'mp-list' }, row(null, projectLabel(d.project), 'What the project’s latest session ran on'), ...d.groups.flatMap(group), ...offer()),
       h('div', { class: 'mp-foot' },
-        m.efforts.length ? effort(d, cli || 'the CLI') : h('div', { class: 'mp-desc' }, m.prov === 'gemini' ? 'Gemini CLI has no effort setting.' : `${m.label || 'This model'} has no effort setting.`)));
+        m.efforts.length ? effort(d, cli || 'the CLI') : h('div', { class: 'mp-desc' }, noEffortNote(m.prov, m.label))));
     el.querySelector('.mp-list')!.scrollTop = top;
     if (focus != null) el.querySelector<HTMLElement>(`[data-f="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
     place();

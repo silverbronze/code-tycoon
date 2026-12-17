@@ -23,11 +23,15 @@ import { catalog, findModel, refreshModels, clampEffort, builtInEfforts, readCod
 import { ATTACH_DIR, mentionsAttachment } from './attach.mjs';
 import { cliMode } from './permmodes.mjs';
 import { openRun, closeRun, waitedMs, permArgs } from './permrun.mjs';
+import { isGateway, gatewayOf, gatewaysHere, gatewayRun, gatewayCost, gatewayNote, refreshGateways } from './gateways.mjs';
 
-const isClaudeModel = m => /claude|opus|sonnet|haiku|fable|mythos/i.test(m || '');
-const isCodexModel = m => /^(gpt-|o\d|codex)/i.test(m || '');
-const isGeminiModel = m => /^(gemini-|gemma-|auto$)/i.test(m || '');
-const isModelOf = prov => prov === 'codex' ? isCodexModel : prov === 'gemini' ? isGeminiModel : isClaudeModel;
+// "anthropic/claude-…" is a model on OpenRouter, "gpt-oss:20b" one on Ollama: not the CLIs' own
+const isClaudeModel = m => /claude|opus|sonnet|haiku|fable|mythos/i.test(m || '') && !/^[\w.~-]+\//.test(m || '');
+const isCodexModel = m => /^(gpt-|o\d|codex)/i.test(m || '') && !/^gpt-oss|:/i.test(m || '');
+const isGeminiModel = m => /^(gemini-|gemma-|auto$)/i.test(m || '') && !/:/.test(m || '');
+const isModelOf = prov => isGateway(prov) ? m => gatewayOf(m) === prov : prov === 'codex' ? isCodexModel : prov === 'gemini' ? isGeminiModel : isClaudeModel;
+// Ollama and OpenRouter run on Claude Code (gateways.mjs)
+export const onClaude = prov => prov === 'claude' || isGateway(prov);
 
 // ------------------------------------------------------------------ which CLI
 function which(name) {
@@ -92,6 +96,7 @@ export function installedProviders() {
     if (claudeFound()) v.push('claude');
     if (findCodexCli()) v.push('codex');
     if (findGeminiCli()) v.push('gemini');
+    if (v.includes('claude')) v.push(...gatewaysHere());
     found = { at: Date.now(), v };
   }
   return [def, ...found.v.filter(p => p !== def)];
@@ -101,14 +106,18 @@ let asked = 0;
 export function refreshCatalogs() {
   if (Date.now() - asked < 60e3) return;
   asked = Date.now();
-  for (const p of installedProviders()) refreshModels(p, cliOf(p)).catch(() => {});
+  for (const p of installedProviders()) if (!isGateway(p)) refreshModels(p, cliOf(p)).catch(() => {});
+  refreshGateways();
 }
+// forget which CLIs and gateways are here (an OpenRouter key was just added or removed)
+export function providersChanged() { found = null; asked = 0; }
 const cliOf = prov => prov === 'codex' ? findCodexCli() : prov === 'gemini' ? findGeminiCli() : [findClaudeCli()];
-export const PROVIDERS = { claude: { label: 'Anthropic', cli: 'Claude Code' }, codex: { label: 'OpenAI', cli: 'Codex' }, gemini: { label: 'Google', cli: 'Gemini CLI' } };
+export const PROVIDERS = { claude: { label: 'Anthropic', cli: 'Claude Code' }, codex: { label: 'OpenAI', cli: 'Codex' }, gemini: { label: 'Google', cli: 'Gemini CLI' },
+  ollama: { label: 'Ollama', cli: 'Claude Code' }, openrouter: { label: 'OpenRouter', cli: 'Claude Code' } };
 // the provider whose CLI runs a model id (null: none of them)
 export function providerOf(m) {
   if (typeof m !== 'string') return null;
-  return isClaudeModel(m) ? 'claude' : isCodexModel(m) ? 'codex' : isGeminiModel(m) ? 'gemini' : null;
+  return gatewayOf(m) || (isClaudeModel(m) ? 'claude' : isCodexModel(m) ? 'codex' : isGeminiModel(m) ? 'gemini' : null);
 }
 
 // ------------------------------------------------------------------ models
@@ -144,6 +153,7 @@ const CLAUDE = { small: 'haiku', map: process.env.CODETYCOON_DOMAIN_MODEL || 'so
 // The model for a job on this provider. A model id that belongs to the other provider
 // (the project's latest session ran on Codex, the CLI is Claude Code) falls back to the default.
 export function modelFor(want, prov = provider()) {
+  if (isGateway(prov)) return isModelOf(prov)(want) ? want : catalog(prov)?.[0]?.id || null;
   if (prov === 'codex') return want in CODEX_ENV && want !== 'def' ? codexModel(want) : isCodexModel(want) && codexRuns(want) ? want : codexModel('def');
   const t = prov === 'gemini' ? GEMINI : CLAUDE;
   if (want === 'small' || want === 'map' || want === 'route') return t[want];
@@ -164,6 +174,7 @@ const CLAUDE_MODELS = ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5
 const GEMINI_MODELS = ['gemini-3.1-pro-preview', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 export function modelChoices(seen = [], prov = provider()) {
   const list = catalog(prov)?.filter(m => !m.hidden);
+  if (isGateway(prov)) return (list || []).map(m => ({ id: m.id, label: m.label || m.id, prov, desc: m.desc, efforts: m.efforts || [], effort: m.effort || null, more: !!m.more }));
   if (list?.length) return list.map(m => ({ id: m.id, label: m.label || prettyModel(m.as || m.id), prov, desc: m.desc, efforts: m.efforts, effort: m.effort, more: m.more }));
   const ok = isModelOf(prov);
   const base = prov === 'codex' ? ['gpt-6-astra', CODEX.def, CODEX.map, CODEX.small] : prov === 'gemini' ? GEMINI_MODELS : CLAUDE_MODELS;
@@ -176,7 +187,9 @@ export const effortFor = (effort, model, prov) => clampEffort(effort, effortsOf(
 // The same for every installed CLI, grouped by maker for the task box's nested picker:
 // models [{ id, label, prov }] in group order, groups [{ id, label, cli }].
 export function modelGroups(seen = [], provs = installedProviders()) {
-  return { models: provs.flatMap(p => modelChoices(seen, p)), groups: provs.map(id => ({ id, ...PROVIDERS[id] })) };
+  return { models: provs.flatMap(p => modelChoices(seen, p)), groups: provs.map(id => ({ id, ...PROVIDERS[id], ...(isGateway(id) && gatewayNote(id) ? { note: gatewayNote(id) } : {}) })),
+    // a gateway that can still be connected from the picker (it takes a key)
+    offer: provs.includes('claude') && !provs.includes('openrouter') ? ['openrouter'] : [] };
 }
 // a model a task may pick: a valid id run by an installed CLI
 export function isPickable(m, provs = installedProviders()) { return isModelFor(m, providerOf(m)) && provs.includes(providerOf(m)); }
@@ -204,7 +217,7 @@ export function effectiveModel(projectModelId, prov = provider()) {
   const about = { prov, efforts: effortsOf(m, prov), effort: findModel(prov, m)?.effort || null };
   return m ? { id: m, label: findModel(prov, m)?.label || prettyModel(m), ...about } : { id: null, label: prov === 'gemini' ? 'Gemini CLI default' : 'Claude Code default', ...about };
 }
-export function isModelFor(m, prov = provider()) { return typeof m === 'string' && m.length <= 80 && /^[\w.:\-\[\]]+$/.test(m) && isModelOf(prov)(m); }
+export function isModelFor(m, prov = provider()) { return typeof m === 'string' && m.length <= 90 && (isGateway(prov) ? /^[\w.:\-\/~]+$/ : /^[\w.:\-\[\]]+$/).test(m) && isModelOf(prov)(m); }
 
 // ------------------------------------------------------------------ run
 const firstJson = text => { const m = String(text || '').match(/\{[\s\S]*\}/); try { return m ? JSON.parse(m[0]) : {}; } catch { return {}; } };
@@ -219,25 +232,29 @@ export function runAgent(o) {
     const model = modelFor(o.want, 'claude');
     return runClaudeSdk({ ...o, effort: effortFor(o.effort, model, 'claude') }, model).then(r => ({ ...r, res: firstJson(r.text) }));
   }
+  if (isGateway(p)) return gatewayRun(p, modelFor(o.want, p)).then(g => runClaude({ ...o, gateway: { prov: p, ...g } }));
   return p === 'codex' ? runCodex(o) : p === 'gemini' ? runGemini(o) : runClaude(o);
 }
 
 // The flags that set a picked effort, as each CLI takes it (Gemini CLI has no such setting)
 export function effortArgs(prov, model, effort) {
   const e = effortFor(effort, model, prov);
-  return !e ? [] : prov === 'claude' ? ['--effort', e] : prov === 'codex' ? ['-c', `model_reasoning_effort="${e}"`] : [];
+  return !e ? [] : onClaude(prov) ? ['--effort', e] : prov === 'codex' ? ['-c', `model_reasoning_effort="${e}"`] : [];
 }
 
 // tools 'task' (the task board): every tool and the user's MCP servers, edits accepted; commands
 // need a rule in `allow` (or the user's settings) unless perm is 'full' (perm: permmodes.mjs). With
 // `asker` (whose run it is, permrun.mjs) what needs the user's OK is asked in Code Tycoon while it
 // runs, and waiting for the answer doesn't count against timeoutMs. Blocked calls come back as `denials`. `resume` continues an earlier session by id.
-function runClaude({ want, effort = null, tools = 'none', cwd, prompt, budgetUsd, timeoutMs = 120e3, persist = false, name, onSpawn, env, perm = 'ask', allow = [], resume = null, dirs = [], sessionId = null, asker = null }) {
-  const model = modelFor(want, 'claude');
+// gateway: an Ollama or OpenRouter model (gatewayRun()): its id, settings file and env
+function runClaude({ gateway = null, want, effort = null, tools = 'none', cwd, prompt, budgetUsd, timeoutMs = 120e3, persist = false, name, onSpawn, env, perm = 'ask', allow = [], resume = null, dirs = [], sessionId = null, asker = null }) {
+  const model = gateway ? gateway.model : modelFor(want, 'claude');
   const task = tools === 'task';
+  // Ollama costs nothing, and Claude Code would count it at its own prices
+  if (gateway?.prov === 'ollama') budgetUsd = null;
   const key = task ? openRun(asker, cwd, perm) : null;
   // dirs: more folders the session may read and edit (variadic, so a flag must follow)
-  const args = ['-p', ...(dirs.length ? ['--add-dir', ...dirs] : []), '--output-format', 'json', ...(model ? ['--model', model] : []), ...effortArgs('claude', model, effort), ...(task ? [] : ['--strict-mcp-config']),
+  const args = ['-p', ...(dirs.length ? ['--add-dir', ...dirs] : []), '--output-format', 'json', ...(model ? ['--model', model] : []), ...(gateway ? effortArgs(gateway.prov, gateway.prov + '/' + model, effort) : effortArgs('claude', model, effort)), ...(gateway ? ['--settings', gateway.settings] : []), ...(task ? [] : ['--strict-mcp-config']),
     ...(resume ? ['--resume', resume] : sessionId ? ['--session-id', sessionId] : []),
     ...(persist ? (name && !resume ? ['-n', name] : []) : ['--no-session-persistence', '--setting-sources', 'project']),
     ...(task ? [...(perm === 'full' ? ['--dangerously-skip-permissions'] : ['--permission-mode', cliMode(perm)]), ...permArgs(key)]
@@ -246,7 +263,7 @@ function runClaude({ want, effort = null, tools = 'none', cwd, prompt, budgetUsd
     // variadic: keep it last (the prompt goes on stdin)
     ...(task && perm !== 'full' && allow.length ? ['--allowedTools', ...allow] : [])];
   return new Promise((resolve, reject) => {
-    const p = spawn(findClaudeCli(), args, { cwd, windowsHide: true, env: { ...process.env, CODETYCOON_INTERNAL: persist ? '' : '1', VISUALIZER_INTERNAL: persist ? '' : '1', ...env } });
+    const p = spawn(findClaudeCli(), args, { cwd, windowsHide: true, env: { ...process.env, CODETYCOON_INTERNAL: persist ? '' : '1', VISUALIZER_INTERNAL: persist ? '' : '1', ...gateway?.env, ...env } });
     onSpawn?.(p);
     let out = '', err = '';
     const start = Date.now();
@@ -269,7 +286,8 @@ function runClaude({ want, effort = null, tools = 'none', cwd, prompt, budgetUsd
       try { j = JSON.parse(out); } catch { return reject(new Error(`claude exited ${code}: ${(err || out).slice(0, 300)}`)); }
       if (j.is_error) return reject(new Error(String(j.result || j.subtype || 'failed').slice(0, 300)));
       const text = String(j.result || '');
-      resolve({ res: firstJson(text), text, cost: j.total_cost_usd || 0, sid: j.session_id || null, model, denials: j.permission_denials || [] });
+      resolve({ res: firstJson(text), text, cost: gateway ? gatewayCost(gateway.prov, j) : j.total_cost_usd || 0, sid: j.session_id || null,
+        model: gateway ? gateway.prov + '/' + model : model, denials: j.permission_denials || [] });
     });
     p.stdin.end(prompt);
   });
