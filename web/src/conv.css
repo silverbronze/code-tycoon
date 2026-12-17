@@ -39,6 +39,7 @@
 .cv-still { color: var(--cv-quiet); }
 .cv-note { align-self: center; color: var(--cv-quiet); font-size: 12px; padding: 2px 10px; margin: 6px 0; }
 .cv-work { display: flex; align-items: center; color: var(--cv-quiet); padding: 8px 0 4px; min-width: 0; }
+.cv-stage { margin-left: 8px; }
 .cv-earlier { align-self: center; margin: 8px 0; cursor: pointer; }
 
 /* a step: its dot on the rail at the left */

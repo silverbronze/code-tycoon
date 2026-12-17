@@ -234,6 +234,28 @@
     return { bad: [...bad.values()], ms: Math.round(end) };
   }
 
+  // The words of work under way take turns: what stands after them (the time, the stage) and the line
+  // itself keep their place through a whole round.
+  function steady() {
+    const bad = new Map();
+    for (const th of document.querySelectorAll('.th')) {
+      if (!th.getClientRects().length || th.closest('[aria-hidden=true]')) continue;
+      const anims = th.getAnimations({ subtree: true }).filter(a => a.animationName === 'th-slot'), was = anims.map(a => a.startTime), line = th.parentElement, at = nameOf(th);
+      const look = () => { const r = th.nextElementSibling?.getBoundingClientRect(), l = line.getBoundingClientRect(); return { x: r?.left ?? th.getBoundingClientRect().right, y: r?.top ?? 0, h: l.height }; };
+      if (!anims.length) { bad.set(at, { rule: 'jump', at, say: 'its words do not take turns' }); continue; }
+      let first = null;
+      for (const a of anims) a.pause();
+      for (let t = 0; t < 12000; t += 100) {
+        for (const a of anims) a.currentTime = 12000 + t;
+        const p = look(); first ??= p;
+        const d = ['x', 'y', 'h'].find(k => Math.abs(p[k] - first[k]) > 0.5);
+        if (d) { bad.set(at, { rule: 'jump', at, say: `what stands after the changing words moves ${px(p[d] - first[d])} (${d}) when they change` }); break; }
+      }
+      anims.forEach((a, i) => { a.play(); a.startTime = was[i]; });
+    }
+    return [...bad.values()];
+  }
+
   // Another page: it slides in once, with all that is in it. Nothing in it may move by itself, and no
   // copy of the old page may hang over it (it looked as if the page loaded twice).
   async function turn(hash) {
@@ -334,5 +356,5 @@
     return el.contains(document.elementFromPoint(p.x, p.y)) ? p : null;
   }
 
-  window.uiGate = { buttons, looks, aim, turn, arrows, poppers, pop, popped, still, film, grow, rest, toggles, get, layout, scrollerOf, nameOf, pending: () => document.querySelectorAll('.vz-skel').length };
+  window.uiGate = { buttons, looks, aim, turn, steady, arrows, poppers, pop, popped, still, film, grow, rest, toggles, get, layout, scrollerOf, nameOf, pending: () => document.querySelectorAll('.vz-skel').length };
 })();

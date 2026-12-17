@@ -4,10 +4,9 @@
 .bd-text { width: 100%; border: 0; outline: 0; resize: vertical; min-height: 44px; max-height: min(60vh, 560px); overflow-y: auto; box-sizing: border-box; background: none; font: 14px/1.45 var(--ui); color: var(--text); }
 .bd-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 /* a sent prompt waiting for its answer (thinking.ts): the words, then the usual line */
-/* the gap and the dot between them are drawn here: a flex item drops a leading space in its text */
+/* the gap between them is drawn here: a flex item drops a leading space in its text */
 .bd-going { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .bd-going > .th { flex: none; }
-.bd-going > span:last-child:not(.th)::before { content: '·'; margin-right: 8px; }
 .bd-going > span:last-child:not(.th) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bd-sel { height: 30px; border: 1px solid var(--line); border-radius: 9px; padding: 0 30px 0 10px; font-size: 12.5px; max-width: 260px; cursor: pointer;
   appearance: none; -webkit-appearance: none; text-overflow: ellipsis;

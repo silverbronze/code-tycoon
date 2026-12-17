@@ -148,6 +148,7 @@ async function look({ scene, s, screen }) {
     ran++;
     await pic('rest');
     add(await page.evaluate(() => window.uiGate.still()));
+    add(await page.evaluate(() => window.uiGate.steady()));
 
     if (s.turns) {
       for (const hash of s.turns) { n++; presses++; add(await page.evaluate(h => window.uiGate.turn(h), hash)); await pic('turn' + n); }
