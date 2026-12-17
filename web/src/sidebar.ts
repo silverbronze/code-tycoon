@@ -9,7 +9,8 @@ import './sidebar.css';
 import { api, live, type BoardTask, type OpenSession, type PermRequest, type Reply } from './api';
 import { h, morph, heldBy, keepBelow, ago, every, skeleton } from './util';
 import { withPending, onSent } from './sending';
-import { sideList, type SideRow } from './sidelist';
+import { sideList, threads, type SideRow } from './sidelist';
+import type { Nested } from './nest';
 import { tabKey } from './tablist';
 import { chatHash } from './phonelist';
 import { taskHash } from './routes';
@@ -129,11 +130,14 @@ export class TaskSidebar {
     // the page on screen is read
     if (looking()) this.markRows(l.finished.filter(r => r.unread && r.href && tabKey(r.href) === this.current));
     const unread = l.finished.filter(r => r.unread).length;
-    const more = l.finished.length - this.shown;
+    // whole threads only: one never ends at "Show older"
+    const th = threads(l), fin: Nested<SideRow>[] = [];
+    for (const t of th.finished) { if (fin.length >= this.shown) break; fin.push(...t); }
+    const more = th.finished.reduce((n, t) => n + t.length, 0) - fin.length;
     morph(this.needEl, l.needs.length ? [this.head('Needs you', l.needs.length), h('div', { class: 'sd-needs', 'data-key': 'needs' }, ...l.needs.map(r => this.row(r, true)))] : null);
     keepBelow(this.list, () => morph(this.list,
-      l.working.length ? [this.head('Working', l.working.length), ...l.working.map(r => this.row(r))] : null,
-      l.finished.length ? [this.head('Finished', l.finished.length, unread ? readAllButton(unread, () => this.readAll(), 'sd-all') : null), ...l.finished.slice(0, this.shown).map(r => this.row(r))] : null,
+      l.working.length ? [this.head('Working', l.working.length), ...th.working.flat().map(n => this.row(n.row, false, n))] : null,
+      l.finished.length ? [this.head('Finished', l.finished.length, unread ? readAllButton(unread, () => this.readAll(), 'sd-all') : null), ...fin.map(n => this.row(n.row, false, n))] : null,
       more > 0 ? h('button', { class: 'chip sd-more', 'data-key': 'more', onclick: () => { this.shown += PAGE; this.draw(); } }, `Show older (${more})`) : null,
       l.needs.length + l.working.length + l.finished.length ? null : h('p', { class: 'sd-none', 'data-key': 'none' }, 'No tasks yet.')));
     this.place.back();
@@ -162,11 +166,14 @@ export class TaskSidebar {
   private readAll() { this.markRows([...this.rows.values()].filter(r => r.unread)); this.draw(); }
   private head(title: string, n: number, act: HTMLElement | null = null) { return h('h2', { class: 'sd-h', 'data-key': 'h:' + title }, title, h('span', {}, n), act); }
   // a plain link: Ctrl+click, copy address and the like work
-  private row(r: SideRow, need = false) {
-    return h(r.href ? 'a' : 'div', { class: 'sd-row ' + r.cls + (need ? ' need' : '') + (r.unread ? ' unread' : ''), 'data-key': r.key, href: r.href, 'aria-current': r.href && tabKey(r.href) === this.current ? 'page' : null,
+  // n: its place in a thread; one whose parent is not right above it names it
+  private row(r: SideRow, need = false, n: Nested<SideRow> | null = null) {
+    const depth = n?.depth || 0;
+    return h(r.href ? 'a' : 'div', { class: 'sd-row ' + r.cls + (need ? ' need' : '') + (r.unread ? ' unread' : '') + (depth ? ' nest' + (n!.more ? ' more' : '') : ''), style: depth ? `--nest: ${depth}` : null, 'data-key': r.key, href: r.href, 'aria-current': r.href && tabKey(r.href) === this.current ? 'page' : null,
       title: r.href ? r.full : r.full + '\nIts project is not tracked: answer it in its own window' },
       h('span', { class: 'sd-top' }, statePill([r.cls, r.label], r.land), h('span', { class: 'sd-proj' }, r.project), h('span', { class: 'sd-age' }, ago(r.at)), r.unread ? unreadDot() : null),
-      h('span', { class: 'sd-title' }, r.title));
+      h('span', { class: 'sd-title' }, r.title),
+      r.up && !depth ? h('span', { class: 'sd-from' }, 'Fresh session from “' + (r.from || 'an earlier one') + '”') : null);
   }
 
   // a desktop notification for what has just come to need the user, whatever page is open (a session

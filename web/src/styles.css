@@ -1047,9 +1047,9 @@ textarea.drop-on { outline: 2px dashed var(--text); outline-offset: -2px; }
 .send-tip { font: 12px/1 var(--ui); color: var(--dim); background: #f6f6f6; border-radius: 6px; padding: 5px 8px; white-space: nowrap; pointer-events: none; user-select: none; }
 .phone-board .bd-compose, .ph-add, .tp-bar { position: relative; }
 :is(.phone-board .bd-compose, .ph-add) > .send-tip { position: absolute; top: calc(100% + 7px); right: 0; }
-.tp-bar > .send-tip { position: absolute; right: 0; bottom: 5px; }
+.tp-under > .send-tip { flex: none; margin-left: auto; }
 .ch-cmeta > .send-tip { flex: none; }
-@media (pointer: fine) { .one-task .tp-bar { padding-bottom: 32px; } .ph-add { margin-bottom: 32px; } }
+@media (pointer: fine) { .ph-add { margin-bottom: 32px; } }
 @media (pointer: coarse) { .send-tip { display: none; } }
 
 /* the header of the city fits from 1280 px: turning it has the Q and E keys too */

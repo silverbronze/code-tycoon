@@ -74,8 +74,8 @@ async function route() {
   // the home and the project page are the same plain pages on every screen (phone.ts); the
   // numbers are in Analytics, and a project's city and maps have their own address (routes.ts)
   const key = r?.page === 'chat' ? 'chat' : r?.page === 'city' && !phone ? 'city' : pid ? PhoneProject : PhoneHome;
-  // on the desktop each session is a tab, with a page of its own
-  const id = key === 'chat' && !phone ? pid + '\n' + sid : pid;
+  // each session has a page of its own
+  const id = key === 'chat' ? pid + '\n' + sid : pid;
   if (id && id === viewPid && key === viewKind) { if (sid) view?.focusWhenReady?.(sid); return; }
   if (!pid && viewPid === null && key === viewKind && view) return;
   const my = ++seq;

@@ -14,6 +14,9 @@ import { permSwitch, permHint, permDefault, rememberPerm, type PermMode } from '
 import { modelPick, taskModelPick } from './modelpick';
 import { effortLabel, usualModel, type ModelData } from './modelchoice';
 import { chatHash, sessionOf, foldReply, phoneReply, showsAsWorking } from './phonelist';
+import { NextPick } from './nextmode';
+import { fillFoot } from './foot';
+import { kinKey, nestUnder } from './nest';
 import { barOf, nextOf, termOf, isOf, ofTask, STATE, canMerge, chipOf, dotOf, queuedLine, canDelete, canClose, shipBusy, shipNowTip, stuck, unmerged, waits, stopAsk, hasDetails, planShown, LAND, landOf, landOfAll, landOfReply } from './taskstate';
 import { askStop, recheckStop, stopButton } from './stopask';
 import { withoutSessions } from './sessiontasks';
@@ -146,6 +149,11 @@ export class BoardPanel {
   private barTop = h('div', { class: 'tp-sug' });
   private barOpts = h('div', { class: 'tp-opts' });
   private barStop = h('div', { class: 'tp-stop' });
+  private barHint = h('div', {});
+  private next: NextPick | null = null;
+  private nextAt = ''; // the turn `next` looked at
+  // finished and merged: only then can a fresh session go on from it (handoff.mjs)
+  private get goesOn() { const t = this.task; return !!t && t.state === 'done' && !!t.sid && !!t.pid && !unmerged(t) && !t.pending; }
   private barMerge = h('div', {}); // its work is not in the main folder, and why
   private icons = h('div', { class: 'box-icons' }); // mic, Attach, git: in one run, before the buttons
   private git: GitChip | null = null; // where its folder stands in git
@@ -200,8 +208,10 @@ export class BoardPanel {
     if (opts.task) {
       this.convEl.dataset.conv = opts.task;
       this.convEl.append(this.jumpBtn);
-      this.barEl.append(this.barAim, h('div', { class: 'tp-box' }, this.barMerge, this.text, this.barTop, h('div', { class: 'tp-row' }, this.barOpts, this.icons, h('div', { class: 'tp-acts' }, this.barStop), this.addBtn)), sendTip(), this.addErr);
-      this.text.rows = 1;
+      fillFoot(this.barEl, { aim: this.barAim, merge: this.barMerge, text: this.text, sug: this.barTop, opts: this.barOpts, icons: this.icons, acts: this.barStop, send: this.addBtn, hint: this.barHint, err: this.addErr });
+      // where its next turn goes: on in its session, or a fresh one as a task of its own
+      this.next = new NextPick(() => this.task?.sid || null, () => this.text.value, () => this.drawBar());
+      this.text.addEventListener('input', () => { if (this.goesOn) this.next!.typed(); });
       // Tab in the empty box takes the suggested follow-up
       this.text.addEventListener('keydown', e => {
         if (e.key !== 'Tab' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || this.text.value.trim() || !this.barSug) return;
@@ -368,7 +378,11 @@ export class BoardPanel {
     const t = this.task;
     if (!t) return;
     const to = this.asksHere.find(x => x.key === this.aim), b = this.bar(t), key = t.id + ':note', busy = this.busy.has(key), set = this.busy.has(t.id);
-    this.addBtn.textContent = b.sendText && promptOf(this.text) ? b.sendText : b.send;
+    const pick = b.kind === 'follow' && this.goesOn && this.next?.pv?.canFresh ? this.next : null;
+    if (this.goesOn && this.next && this.nextAt !== `${t.sid}:${t.runs.length}`) { this.nextAt = `${t.sid}:${t.runs.length}`; this.next.load(); }
+    this.addBtn.textContent = this.sendingNext ? 'Sending…' : pick?.to === 'fresh' ? 'Start fresh' : b.sendText && promptOf(this.text) ? b.sendText : b.send;
+    if (this.sendingNext) morph(this.barHint, thinking('send:' + t.id, pick?.to === 'continue' ? 'Sending your prompt' : 'Deciding where it goes'));
+    else morph(this.barHint, h('span', {}, pick ? pick.line(false).text : ''));
     // a stopped task goes on without a word too; everything else needs one
     this.addBtn.disabled = busy || b.kind === 'wait' || !(b.bare || b.kind === 'follow' && t.state !== 'done') && !promptOf(this.text) && !notReady(this.text);
     this.addErr.textContent = this.errors.get(key) || this.errors.get(t.id) || '';
@@ -389,6 +403,7 @@ export class BoardPanel {
     morph(this.barTop, promptOf(this.text) ? null : take);
     morph(this.barOpts, t.pending ? null : [
       permSwitch(t.mode, m => this.act(t, 'mode', { mode: m }), { disabled: set, scope: t.state === 'running' ? (t.live ? 'for this task, from now on' : 'for this task, from its next run') : 'for this task and its follow-ups' }),
+      pick ? pick.button(set || busy) : null,
       this.taskModel(t, set)]);
   }
   private bar(t: BoardTask) {
@@ -415,11 +430,31 @@ export class BoardPanel {
       if (text && this.errors.has(to.key)) this.giveBack(to.key, text);
       return;
     }
+    // Auto, or a fresh session: the server decides and says where it went
+    const pick = b.kind === 'follow' && this.goesOn && this.next?.pv?.canFresh ? this.next : null;
+    if (pick && !(pick.sure && pick.to === 'continue')) { await this.sendNext(t, pick, text, typed, key); return; }
     if (b.kind === 'say') await this.act(t, 'say', { text }, key); else await this.act(t, 'again', { note: text }, key);
     if (this.errors.has(key)) { if (this.disposed) stash(this.draftKey, typed); return; } // its tab was left meanwhile
     // what was typed while it was on its way stays
     this.text.value = this.text.value === typed ? '' : this.text.value.startsWith(typed) ? this.text.value.slice(typed.length).trimStart() : this.text.value;
     clearFiles(this.text); this.fitText(); this.drawBar();
+  }
+
+  private sendingNext = false;
+  private async sendNext(t: BoardTask, pick: NextPick, text: string, typed: string, key: string) {
+    this.busy.add(key); this.errors.delete(key); this.sendingNext = true; this.drawBar();
+    let to: string | null = null;
+    try {
+      const r = await api.sendNext(t.sid!, text, pick.mode, t.mode);
+      if (r.mode === 'fresh' && r.task) to = r.task;
+    } catch (e) { this.errors.set(key, (e as Error).message); }
+    this.busy.delete(key); this.sendingNext = false;
+    if (this.errors.has(key)) { if (this.disposed) stash(this.draftKey, typed); else this.drawBar(); return; }
+    this.text.value = this.text.value === typed ? '' : this.text.value.startsWith(typed) ? this.text.value.slice(typed.length).trimStart() : this.text.value;
+    clearFiles(this.text);
+    if (this.disposed) return; // its tab was left meanwhile: the sidebar shows what started
+    this.fitText(); this.drawBar();
+    if (to) location.hash = taskHash(to);
   }
 
   // what is typed and not sent, for when this page is built again (drafts.ts); never what is on its way
@@ -1190,11 +1225,17 @@ export class BoardPanel {
       const unread = this.marks ? done.flat().filter(taskUnread) : [], newReps = this.marks ? reps.filter(replyUnread) : [];
       // the home lists a task that waits on you under Needs you only
       const rows = this.opts.analytics ? active : active.filter(e => showsAsWorking(e.map(t => ({ waits: waits(t), finished: finished(t) }))));
-      return { rows: [...going, ...rows.map(show)], fin: n ? h('div', { class: 'ph-fin' + (this.showDone ? ' open' : ''), 'data-key': 'finished' },
+      // a fresh session's task under the one it went on from
+      const nested = (l: BoardTask[][]) => nestUnder(l, e => 't:' + e[0].id, e => kinKey(e[0].from)).flat().map(n => {
+        const el = show(n.row);
+        if (n.depth) { el.classList.add('nest'); if (n.more) el.classList.add('more'); el.style.setProperty('--nest', String(n.depth)); }
+        return el;
+      });
+      return { rows: [...going, ...nested(rows)], fin: n ? h('div', { class: 'ph-fin' + (this.showDone ? ' open' : ''), 'data-key': 'finished' },
         h('button', { class: 'ph-fin-h', 'aria-expanded': String(this.showDone), onclick: () => { this.showDone = !this.showDone; this.render(); } },
           'Finished', unread.length + newReps.length ? unreadDot() : null, h('span', { class: 'ph-fin-n' }, n), arrow(this.showDone)),
         this.showDone && unread.length + newReps.length ? h('div', { class: 'ph-fin-all' }, readAllButton(unread.length + newReps.length, () => this.see(unread, newReps))) : null,
-        ...(this.showDone ? [...reps.map(r => this.replyItem(r)), ...done.map(show)] : [])) : null };
+        ...(this.showDone ? [...reps.map(r => this.replyItem(r)), ...nested(done)] : [])) : null };
     }
     return { fin: null, rows: [
       ...going,
@@ -1477,7 +1518,7 @@ export class BoardPanel {
   }
 
   private offView: () => void;
-  dispose() { removeEventListener('vz-models', this.onModels); this.git?.dispose(); this.offDraft(); this.disposed = true; this.offSent(); this.off(); this.offView(); this.stopTick(); for (const c of this.convs.values()) c.dispose(); this.convs.clear(); this.el.remove(); }
+  dispose() { this.next?.dispose(); removeEventListener('vz-models', this.onModels); this.git?.dispose(); this.offDraft(); this.disposed = true; this.offSent(); this.off(); this.offView(); this.stopTick(); for (const c of this.convs.values()) c.dispose(); this.convs.clear(); this.el.remove(); }
 }
 
 function mergeLine(t: BoardTask) {

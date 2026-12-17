@@ -45,6 +45,7 @@ import { listProjects } from './indexer.mjs';
 import { runAgent, provider, codexBlocked, modelGroups, isPickable, providerOf, effectiveModel, modelFor, effortFor, refreshCatalogs, onClaude } from './llm.mjs';
 import { isEffort } from './models.mjs';
 import { toMode, isPrompt } from './permmodes.mjs';
+import { GOES_ON } from './boardprompt.mjs';
 import { projectModel } from './optimize.mjs';
 import { syncSoon } from './gitsync.mjs';
 import { repoOf, makeWorktree, dropWorktree, commitAll, ahead, followBase, mergedAlready, changedFiles, predict, mergeIntoBase, mergeBaseIn, unresolved, finishMerge, abortMerge, revertMerges } from './worktree.mjs';
@@ -102,7 +103,7 @@ function save(t, pub = true) {
 const liteView = t => ({ id: t.id, pid: t.pid, project: t.project, state: t.state, text: t.text.slice(0, 300), tldr: t.tldr || null,
   summary: t.summary ? t.summary.slice(0, 300) : null, error: t.error ? String(t.error).slice(0, 300) : null,
   created: t.created, updated: t.updated, open: openAsks(t).length, asks: [], runs: [], steps: [], wt: t.wt?.merge ? { merge: { state: t.wt.merge.state } } : null, ship: t.ship ? { state: t.ship.state, shas: (t.ship.shas || []).slice(-1), ...(t.ship.back?.ok ? { back: { ok: true } } : null), ...(t.ship.proof ? { proof: { at: t.ship.proof.at } } : null), ...(t.ship.wait ? { wait: t.ship.wait } : null) } : null,
-  group: t.group ? { id: t.group.id, i: t.group.i, n: t.group.n, fan: t.group.fan } : null, ran: t.runs.length > 0, seen: t.seen, ended: t.runs.at(-1)?.ended || null });
+  group: t.group ? { id: t.group.id, i: t.group.i, n: t.group.n, fan: t.group.fan } : null, from: t.from ? { task: t.from.task, sid: t.from.sid, title: t.from.title } : null, ran: t.runs.length > 0, seen: t.seen, ended: t.runs.at(-1)?.ended || null });
 // The user has looked at these finished tasks (or at these sessions of theirs): they are not unread any
 // more, on any screen. Not a change of the task, so `updated` (the order of the lists) stays.
 // Returns the ids that were unread; the caller tells the pages in one message.
@@ -142,8 +143,13 @@ export function searchTasks(brief = false) {
 // The models and effort levels a task can be started on, grouped by maker (groups), one group per
 // installed CLI and each as that CLI's own picker lists them (models.mjs). project: what a task in
 // `pid` runs on when none is picked (its latest session's model).
-export function taskModels(pid = null) {
+// sid: one session of the user's own: what it runs on, and only what can go on with it (Claude Code)
+export function taskModels(pid = null, sid = null) {
   refreshCatalogs();
+  if (sid) {
+    const all = taskModels(pid), groups = all.groups.filter(g => onClaude(g.id)), m = db.prepare('SELECT model FROM sessions WHERE id=?').get(sid)?.model;
+    return { ...all, groups, models: all.models.filter(x => onClaude(x.prov || all.groups[0]?.id)), project: { ...effectiveModel(m && isPickable(m) ? m : projectModel(pid)), session: true } };
+  }
   return { ...modelGroups(db.prepare('SELECT model FROM sessions WHERE model IS NOT NULL GROUP BY model ORDER BY MAX(last_ts) DESC LIMIT 20').all().map(r => r.model)),
     project: pid ? effectiveModel(projectModel(pid)) : null };
 }
@@ -403,7 +409,7 @@ ${t.group.source.slice(0, 6000)}
 This task builds on another task, done first in the project ${d.project} at ${d.root} (you can read that folder):
 - that task: ${d.text}
 - its report: ${d.summary || '(none)'}
-` : ''}
+` : ''}${t.from?.brief ? fromPart(t.from) : ''}
 Answer as you would in any session with the user: your reply is what they read, so put the whole result in it, the point first, and keep it short (they ask when they want more). What the board needs besides:
 - Leave for the user only a choice that changes the result, something only they have (a login, a key, a fact), a step outside this machine, and anything irreversible or outward-facing (${ships(t) ? '' : 'deploying, publishing, pushing, '}sending messages, deleting data, spending money). Do the rest first. A blocked command is shown to them by itself: don't work around it.
 - ${t.wt ? `You are in a git worktree of your own (branch ${t.wt.branch}, from ${t.wt.base}). The board commits and merges it when you finish: don't commit, switch branches or merge. Files git ignores are linked from ${t.wt.top} and shared with it.` : 'Do not commit unless the task says so.'}
@@ -415,6 +421,17 @@ After your reply, as the very last thing, add this JSON for the board (the user 
 {"status": "done" | "needs-you" | "failed", "tldr": "the result in 12 words at most", "summary": "what you did and what is left, 2 sentences at most", "answer": true if the task asked a question and this reply answers it, else false, "asks": [{"kind": "decision" | "secret" | "action" | "info" | "approval", "question": "one clear question", "why": "what it blocks", "options": ["short choice"]}]}
 "asks" is what you leave for the user, [] when nothing; with any, the status is "needs-you".`;
 }
+
+// A task that goes on from a finished one in a fresh session (handoff.mjs): what that one knew, short.
+// boardprompt.mjs takes it apart again for the conversation, so change the two together
+const fromPart = f => `
+${GOES_ON} "${String(f.title || '').replace(/"/g, "'")}" (${f.sid}). Its brief is below; its work is in the files already.${f.file ? ` The full transcript of that session is at:
+${f.file}
+It is JSONL. Search it (grep, don't read it whole) when you need a detail the brief doesn't give.` : ''}
+<brief>
+${f.brief}
+</brief>
+`;
 
 // ------------------------------------------------------------------ steps
 const STEP_WORD = { todo: 'not started', running: 'in progress', done: 'done', 'needs-you': 'waits for the user', failed: 'failed', stopped: 'stopped' };
@@ -600,6 +617,19 @@ const askerOf = t => attended(t) ? { kind: 'task', id: t.id } : null;
 
 function run(t, retry = true) {
   if (t.tree == null) t.tree = treeFor(t);
+  // a fresh session in place of an earlier one's next turn: first the brief of that one
+  if (t.from && t.from.brief == null && !t.runs.length) {
+    Object.assign(t, { state: 'running', error: null });
+    save(t);
+    planning.add(t.id);
+    import('./handoff.mjs').then(m => m.briefFor(t.from.sid)).then(b => Object.assign(t.from, { brief: b.brief.slice(0, 20e3), file: b.facts.transcripts[0] || null }),
+      e => { console.error('[board] brief:', e.message); t.from.brief = ''; })
+      .finally(() => {
+        if (!planning.delete(t.id)) return; // stopped meanwhile
+        if (tasks.has(t.id)) run(t, retry);
+      });
+    return;
+  }
   if (!t.runs.length && !t.steps.length && !t.planned && t.mode !== 'plan') {
     Object.assign(t, { state: 'running', error: null, planned: true });
     save(t);
@@ -1244,25 +1274,28 @@ const taskEffort = t => { const prov = taskProv(t); return effortFor(t.effort, m
 // device or an old page, so under another id. Same words for the same place, sent minutes ago and
 // not finished yet, is the task already here; a finished one can be given again on purpose.
 const TWICE_MS = 10 * 60e3, OVER = new Set(['done', 'failed', 'stopped']);
-function sentAlready({ text, pid, autoRun, scope }) {
-  return [...tasks.values()].find(t => (t.group?.source ?? t.text) === text && !t.group?.i
+function sentAlready({ text, pid, autoRun, scope, from }) {
+  return [...tasks.values()].find(t => (t.group?.source ?? t.text) === text && !t.group?.i && (t.from?.sid || null) === (from?.sid || null)
     && !OVER.has(t.state) && Date.now() - t.created < TWICE_MS && !!t.autoRun === !!autoRun
     && !!t.analytics === (scope === 'analytics')
     // a project picked by hand is the same place only when the first one went there; no pick = wherever it went
     && (scope === 'analytics' || !pid || (pid === '*' ? t.across : t.pid === pid)));
 }
 
-export function create({ id, text, pid, mode, autoRun, model, effort, scope, unit }) {
+// from: { task, sid, title }, the finished task this one goes on from (only handoff.mjs gives it: createFrom)
+export const createFrom = (from, o) => make({ ...o, from });
+export const create = ({ from, ...o } = {}) => make(o);
+function make({ id, text, pid, mode, autoRun, model, effort, scope, unit, from = null }) {
   text = String(text || '').trim();
   if (!text) return { error: 'write a task first' };
   if (text.length > 8000) return { error: 'task is too long (8000 characters at most)' };
   // the page sends again when the answer got lost on the way (sending.ts): still the one task
   const sent = tasks.get(id);
   if (sent && sent.text === text) return { task: view(sent) };
-  const twin = sentAlready({ text, pid, autoRun, scope });
+  const twin = sentAlready({ text, pid, autoRun, scope, from });
   if (twin) return { task: view(twin) };
   // tasks bypass permissions unless the user picks "ask me"
-  const t = { ...blank(), text, mode: toMode(mode), autoRun: !!autoRun, model: isPickable(model) ? model : null, effort: isEffort(effort) ? effort : null };
+  const t = { ...blank(), text, mode: toMode(mode), autoRun: !!autoRun, model: isPickable(model) ? model : null, effort: isEffort(effort) ? effort : null, ...(from ? { from } : null) };
   if (/^[0-9a-f]{10}$/.test(id || '') && !tasks.has(id)) t.id = id;
   tasks.set(t.id, t);
   if (scope === 'analytics') {
@@ -1392,10 +1425,17 @@ function answerOne(t, a, v) {
 // A prompt written on the page of a task's session (handoff.mjs) is the task's next turn, not a
 // run beside it: otherwise the task kept saying "Needs you" while its session worked. What it had
 // asked is closed, and the session is told so. null: no task's current session.
+// fresh: it can also go on in a new session, as a task of its own. Only once its work is in the main
+// folder: a new one starts from there and would not have it.
 export function taskTurn(sid) {
   const t = taskWith(sid);
-  return t && t.sid === sid && !t.across ? { id: t.id, mode: t.mode } : null;
+  return t && t.sid === sid && !t.across ? { id: t.id, mode: t.mode, pid: t.pid, text: t.text, model: t.model, effort: t.effort,
+    fresh: t.state === 'done' && !!t.pid && (!t.wt?.merge || MERGED.has(t.wt.merge.state)) } : null;
 }
+// the tasks that went on from this session in a fresh one
+export const tasksFrom = sid => [...tasks.values()].filter(t => t.from?.sid === sid).map(t => ({ task: t.id, sid: null, title: t.text.replace(/\s+/g, ' ').slice(0, 140), at: t.created }));
+// what a session's task came from, for its page
+export const taskFrom = sid => { const f = taskWith(sid)?.from; return f ? { task: f.task, sid: f.sid, title: f.title } : null; };
 export function tellTask(id, text, mode = null) {
   const t = get(id);
   if (!t) return { error: 'unknown task' };

@@ -19,6 +19,10 @@
 /* a copy that is closing (motion.ts) has no neighbours to join its line to */
 [data-side] > :is(.cv-text, .cv-step, .cv-kids) { background: linear-gradient(var(--cv-rail), var(--cv-rail)) 6px 0 / 1px 100% no-repeat; }
 /* where a task stands, after its last words */
+.cv-next { overflow-wrap: anywhere; color: var(--cv-quiet); }
+.cv-next a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.cv-none { align-self: center; padding: 24px 0; text-align: center; font-size: 14px; color: var(--cv-quiet); }
+.cv-again { margin-top: 12px; height: 40px; }
 .cv-state { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--cv-quiet); }
 .cv-state b { font-weight: 600; color: var(--text); }
 .cv-state.bad { color: var(--text); } /* a failure is the line to see first: its word in red, its reason in full black */

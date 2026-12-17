@@ -167,7 +167,8 @@ export function userTurn(out, ts, text) {
   if (ho) { out.push({ k: 'handoff', ts, ...ho }); return false; }
   const bt = boardTurn(text);
   if (!bt) { out.push({ k: 'user', ts, text }); return false; }
-  if (bt.text) out.push({ k: 'user', ts, text: bt.text });
+  if (bt.from) out.push({ k: 'handoff', ts, ...bt.from, text: bt.text || '' });
+  else if (bt.text) out.push({ k: 'user', ts, text: bt.text });
   for (const n of bt.notes) out.push({ k: 'note', ts, text: n });
   return true;
 }

@@ -205,3 +205,7 @@
 .bd-sugs :is(.bd-sug, .bd-sug-wait), .tp-sug > * { margin: 4px 0 6px; }
 .has-sug::placeholder { font-style: italic; }
 textarea.has-sug::placeholder, textarea.has-sug:focus::placeholder { color: var(--muted); opacity: 1; }
+
+/* a fresh session's task under the one it went on from (nest.ts), on the phone */
+.bd-task-row.nest { position: relative; margin-left: calc(var(--nest) * 18px); }
+.bd-task-row.nest::before { content: ''; position: absolute; left: -10px; top: -8px; width: 10px; height: 32px; border: solid var(--line-2); border-width: 0 0 1px 1px; border-bottom-left-radius: 8px; pointer-events: none; }

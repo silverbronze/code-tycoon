@@ -54,6 +54,8 @@ const { refreshProjectNames, create, start, answer, fanOut, boardAction, listBoa
 const { conversation } = await import('../server/conversation.mjs');
 const { CLAUDE_PROJECT_DIRS } = await import('../server/paths.mjs');
 const { promptFor } = await import('../server/suggest.mjs');
+const handoff = await import('../server/handoff.mjs');
+const { lineage } = await import('../server/lineage.mjs');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const task = id => listBoard().tasks.find(t => t.id === id);
@@ -671,4 +673,41 @@ test('the light list says how a task\'s merge and ship stand, and nothing more o
   const { proof, back } = full.ship;
   assert.deepEqual(l.ship, { state: full.ship.state, shas: full.ship.shas.slice(-1), ...(back?.ok ? { back: { ok: true } } : null), ...(proof ? { proof: { at: proof.at } } : null) });
   assert.equal(lite.length, listBoard().tasks.length); // no pid: every project's tasks
+});
+
+const agentFile = sid => { const file = path.join(scratch(), sid + '.jsonl'); write(path.dirname(file), { [sid + '.jsonl']: JSON.stringify({ type: 'user', timestamp: '2026-12-01T10:00:00Z', sessionId: sid, message: { role: 'user', content: 'x' } }) + '\n' }); return { file }; };
+// Fresh + brief on a task's page (handoff.mjs): a task of its own, kept with the one it came from
+test('a finished task goes on in a fresh task that gets a brief and stands under it', async () => {
+  agent.task('[t-first]', { status: 'done', summary: 'Made the list.' }, { status: 'done', summary: 'Once more.' });
+  const { task: a } = create({ text: '[t-first] make the list', pid: P.plainproj.pid, autoRun: true });
+  await until('first done', () => task(a.id)?.state === 'done');
+  const sid = task(a.id).sid;
+  db.prepare('INSERT OR IGNORE INTO sessions (id, project_id, title, cwd, last_ts) VALUES (?, ?, ?, ?, ?)').run(sid, P.plainproj.pid, 'Make the list', P.plainproj.root, Date.now());
+  agent.task('[t-second]', { status: 'done', summary: 'Made the cart.' });
+  const r = await handoff.send(sid, { prompt: '[t-second] now the cart', mode: 'fresh' });
+  assert.equal(r.mode, 'fresh');
+  assert.notEqual(r.task, a.id);
+  await until('second done', () => task(r.task)?.state === 'done');
+  const b = task(r.task);
+  assert.equal(b.from.task, a.id);
+  assert.equal(b.from.sid, sid);
+  assert.equal(b.pid, P.plainproj.pid);
+  const run = agent.runs('[t-second]').at(-1);
+  assert.equal(run.resume || null, null);
+  assert.match(run.prompt, /This task goes on from an earlier session:/);
+  assert.match(run.prompt, /<brief>/);
+  assert.equal(lineage(sid).next[0].task, b.id);
+  assert.equal(lineage(b.sid).from.task, a.id);
+  // and Continue is the task's own next turn
+  const { file } = agentFile(sid);
+  db.prepare('INSERT OR IGNORE INTO transcripts (file, project_id, session_id) VALUES (?, ?, ?)').run(file, P.plainproj.pid, sid);
+  const c = await handoff.send(sid, { prompt: '[t-first] once more', mode: 'continue' });
+  assert.equal(c.task, a.id, c.error);
+  await until('again', () => task(a.id)?.runs.length === 2 && task(a.id).state === 'done');
+});
+test('the page shows such a task’s first prompt as the user wrote it, with its brief folded', async () => {
+  const run = agent.runs('[t-second]').at(-1), { boardTurn } = await import('../server/boardprompt.mjs');
+  const t = boardTurn(run.prompt);
+  assert.equal(t.text, '[t-second] now the cart');
+  assert.ok(t.from);
 });

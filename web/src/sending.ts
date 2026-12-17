@@ -81,8 +81,8 @@ export function guess(t: BoardTask, action: string, b: Record<string, unknown>, 
 }
 
 // a sent prompt on its way to its session: what happens right now, in two or three words
-export function startStage(t: Pick<BoardTask, 'state' | 'pid' | 'runs' | 'pending' | 'ran' | 'analytics'>): string | null {
+export function startStage(t: Pick<BoardTask, 'state' | 'pid' | 'runs' | 'pending' | 'ran' | 'analytics'> & { from?: object | null }): string | null {
   if (t.state === 'routing') return t.pending && (t.pid || t.analytics) ? 'Starting' : 'Finding the project';
-  if (t.state === 'running' && !t.runs.length && !t.ran) return 'Planning the work';
+  if (t.state === 'running' && !t.runs.length && !t.ran) return t.from && !('brief' in t.from) ? 'Writing a brief of the earlier session' : 'Planning the work';
   return null;
 }

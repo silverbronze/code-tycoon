@@ -30,12 +30,13 @@ import { modelFor, providersChanged } from './llm.mjs';
 import { setOpenRouterKey } from './gateways.mjs';
 import { onDomain, domainView, domainModel, build as buildDomain, stop as stopDomain, brief, dropBrief, settleInterrupted, watchCommits, checkCommits, setAuto } from './domain.mjs';
 import { autostartSupported, autostartInstalled, setAutostart } from './autostart.mjs';
-import { onReplies, listReplies, seeReplies, okAll as okAllReplies, repliesAction, replyContext, sessionFolders } from './replies.mjs';
+import { onReplies, listReplies, seeReplies, okAll as okAllReplies, repliesAction, replyContext, sessionFolders, canStop } from './replies.mjs';
 import { onPerms, listPerms, onPermissionRequest, onPermTool, answerPerm, dropFor, dropRequest } from './perms.mjs';
 import { setPermBase } from './permrun.mjs';
 import { toMode } from './permmodes.mjs';
 import { onBoard, listBoard, seeTasks, taskModels, taskOfSession, asListed, pendingTask, taskSession, taskFolders, foldersOfSession, taskOfFolder, sessionRuns, refreshProjectNames, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
 import { suggestNext } from './suggest.mjs';
+import { lineage, withFrom } from './lineage.mjs';
 import { taskSaid } from './board.mjs';
 import { docsOf, findDoc, rawDoc, readDoc, wroteIn } from './docview.mjs';
 import { shotFile, headSha, SELF_ROOT } from './ship.mjs';
@@ -435,7 +436,7 @@ const server = http.createServer(async (req, res) => {
         const rows = listProjects(all).map(p => projectRow(p, open, u.searchParams.get('lite') !== '1'));
         const names = new Map(db.prepare('SELECT id, name FROM projects').all().map(r => [r.id, r.name]));
         return send(res, 200, { projects: rows, summarizer: summarizerStatus(), plan: planUsage(),
-          sessions: open.map(s => ({ ...asListed(s), task: taskOf(s), project: names.get(s.pid) || null, tracked: trackedSet().has(s.pid) })) }, req);
+          sessions: open.map(s => ({ ...withFrom(asListed(s)), task: taskOf(s), project: names.get(s.pid) || null, tracked: trackedSet().has(s.pid) })) }, req);
       }
       // the same top-line numbers on every page, plus how hard the machine is working
       // what one of those numbers is made of
@@ -514,9 +515,13 @@ const server = http.createServer(async (req, res) => {
       if (parts[1] === 'session' && parts[2] && parts[3] === 'conversation' && req.method === 'GET') {
         const sid = decodeURIComponent(parts[2]);
         const ver = u.searchParams.get('ver');
-        if (ver && ver === conversationVersion(sid)) return send(res, 200, { same: true }, req);
+        // what went on from it in a fresh session is news too, though no line of its own was written
+        const kin = lineage(sid), kv = kin.next.length ? '+' + kin.next.length : '';
+        if (ver && ver === conversationVersion(sid) + kv) return send(res, 200, { same: true }, req);
         const c = conversation(sid, { limit: Infinity, known: taskSession(sid) });
-        if (!c) { const p = pendingConversation(sid) || pendingTask(sid); return p ? send(res, 200, p, req) : send(res, 404, { error: 'not found' }, req); }
+        if (!c) { const p = pendingConversation(sid) || pendingTask(sid); return p ? send(res, 200, { ...p, ...kin, stop: canStop(sid) }, req) : send(res, 404, { error: 'not found' }, req); }
+        Object.assign(c, kin, { stop: canStop(sid) }); c.ver += kv;
+        c.session.title ||= withFrom({ id: sid }).title || null;
         c.state = openSessions(c.session.pid).find(x => x.id === sid)?.state || (sessionRuns(sid) ? 'working' : null);
         // at rest: the documents it wrote, over all of it, not only the part this page gets
         if (c.state !== 'working' && c.state !== 'needs-you') c.docs = await docsOf(c.messages, foldersOfSession(sid) || sessionFolders(sid), taskSaid(sid));
@@ -627,7 +632,7 @@ const server = http.createServer(async (req, res) => {
         if (req.method !== 'POST') return send(res, 200, await listReplies(), req);
         if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
         const b = JSON.parse(await readBody(req) || '{}');
-        const r = parts[2] === 'ok-all' ? okAllReplies() : await repliesAction(parts[2] || '', parts[3], b);
+        const r = parts[2] === 'ok-all' ? await okAllReplies() : await repliesAction(parts[2] || '', parts[3], b);
         return send(res, r.error === 'busy' ? 409 : r.error ? 400 : 200, r, req);
       }
       // finished tasks and sessions the user has looked at, or marked as read: { tasks: [id], sids: [sid] }
@@ -658,7 +663,7 @@ const server = http.createServer(async (req, res) => {
         }
         if (req.method !== 'POST' && parts[2] && parts[3] === 'output') { const r = taskOutput(parts[2]); return send(res, r.error ? 404 : 200, r, req); }
         // the model and effort picker (GET .../models?pid=)
-        if (req.method !== 'POST' && parts[2] === 'models') return send(res, 200, taskModels(u.searchParams.get('pid')), req);
+        if (req.method !== 'POST' && parts[2] === 'models') return send(res, 200, taskModels(u.searchParams.get('pid'), u.searchParams.get('sid')), req);
         // the OpenRouter key from the picker (gateways.mjs): POST .../models/openrouter { key } ('' forgets it); never sent back
         if (req.method === 'POST' && parts[2] === 'models' && parts[3] === 'openrouter') {
           if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
@@ -816,7 +821,7 @@ const server = http.createServer(async (req, res) => {
             : buildDomain(pid, city(pid), { update: parts[4] === 'update' });
           return send(res, r.error === 'busy' ? 409 : r.error ? 400 : 200, r, req);
         }
-        if (parts[3] === 'live') return send(res, 200, { sessions: openSessions(pid).map(s => ({ ...asListed(s), task: taskOf(s) })) }, req);
+        if (parts[3] === 'live') return send(res, 200, { sessions: openSessions(pid).map(s => ({ ...withFrom(asListed(s)), task: taskOf(s) })) }, req);
         if (parts[3] === 'task') return send(res, 200, taskDetail(parts[4]) || { error: 'not found' }, req);
         // every prompt of the project, any account / agent / machine (history.mjs); ?format=csv|md downloads it
         if (parts[3] === 'history') {
