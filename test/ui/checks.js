@@ -206,6 +206,32 @@
     return { bad: [...bad.values()], ms: Math.round(end), frames: shots.length, top0 };
   }
 
+  // A conversation that is being written: what comes is drawn by itself, nobody pressed anything.
+  // Waits for the next redraw of the list, then looks at each frame of it. hold: leaves it that many
+  // ms in, so the next one comes while this one still moves.
+  async function grow(list, { hold = null, each = null, next } = {}) {
+    const el = document.querySelector(list), bad = new Map(), at = 'a new step';
+    const add = (rule, say, t) => { if (!bad.has(rule)) bad.set(rule, { rule, at, say: `${say} (${t} ms after it came)` }); };
+    const came = new Promise(r => { const o = new MutationObserver(ms => { if (ms.some(m => [...m.addedNodes].some(n => n.nodeType === 1 && !n.matches('[aria-hidden=true]')))) { o.disconnect(); r(true); } }); o.observe(el, { childList: true }); setTimeout(() => { o.disconnect(); r(false); }, 8000); });
+    await next();
+    if (!await came) return { bad: [], none: true };
+    await tick();
+    const anims = playing(); for (const a of anims) a.pause();
+    const end = Math.max(0, ...anims.map(a => a.effect.getComputedTiming().endTime)), to = hold ?? end;
+    const work = () => el.querySelector(':scope > [data-key=working]')?.getBoundingClientRect().top ?? null;
+    let y = null;
+    for (let t = 0; t <= to; t += STEP) {
+      for (const a of anims) a.currentTime = Math.min(t, a.effect.getComputedTiming().endTime - 0.01);
+      const o = overlaps(words(document.body)), w = work();
+      if (o) add('text-over-text', `“${o.a.t}” is drawn over “${o.b.t}”`, t);
+      if (y != null && w != null && Math.abs(w - y) > (scrollerOf(el).clientHeight) * 0.3) add('jump', `the working line jumps ${px(w - y)} between two frames`, t);
+      y = w;
+      if (each) await each(t);
+    }
+    if (hold == null) await rest();
+    return { bad: [...bad.values()], ms: Math.round(end) };
+  }
+
   // Every control that opens something in place, by a name that finds it again after a redraw
   const OPENS = '[aria-expanded]:not([aria-haspopup]), .cv-io.more';
   function toggles(root = document) {
@@ -245,5 +271,5 @@
     return left ? [{ rule: 'stays-open', at: 'menu of ' + d.kind, say: 'Escape does not close it' }] : [];
   }
 
-  window.uiGate = { poppers, pop, popped, still, film, rest, toggles, get, layout, scrollerOf, nameOf, pending: () => document.querySelectorAll('.vz-skel').length };
+  window.uiGate = { poppers, pop, popped, still, film, grow, rest, toggles, get, layout, scrollerOf, nameOf, pending: () => document.querySelectorAll('.vz-skel').length };
 })();

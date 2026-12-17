@@ -43,7 +43,7 @@ export class ChatView {
   private replyMsg = '';
   private replyBusy = false;
   private replyAt = 0;
-  private list = h('div', { class: 'ch-list' });
+  private list = h('div', { class: 'ch-list', 'data-flow': '' });
   private scroller: HTMLElement;
   private data: Conversation | null = null;
   // a phone (often on a slow line through the relay) gets the last 80 messages first; "Show
