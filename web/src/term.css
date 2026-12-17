@@ -11,7 +11,7 @@
 /* what came back */
 .tm-out { position: relative; margin-top: 2px; padding-left: 18px; color: var(--cv-quiet); font-size: 12px; overflow-wrap: anywhere; }
 .tm-out::before { content: ''; position: absolute; left: 3px; top: 0; width: 9px; height: 0.75em; border: solid #b4b4b4; border-width: 0 0 1px 1px; border-bottom-left-radius: 5px; }
-.tm-out pre { margin: 0; font: 11.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tm-out pre { margin: 0; font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tm-out.err pre { color: var(--cv-del); }
 .tm-out pre span { display: block; min-height: 1.55em; padding: 0 8px; color: var(--text); }
 .tm-out pre span.add { background: #e4f3e7; }

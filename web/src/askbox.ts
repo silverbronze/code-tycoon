@@ -16,7 +16,8 @@ export class AskBox {
   board = new BoardPanel({ phone: true, analytics: true, onChange: () => { showEl(this.hints, !this.board.count, 'flex'); } });
 
   constructor() {
-    this.el = h('section', { class: 'an-ask' }, this.board.el, this.hints);
+    const open = () => this.el.classList.remove('fold');
+    this.el = h('section', { class: 'an-ask fold', onfocusin: open, ondrop: open }, this.board.el, this.hints);
   }
   dispose() { this.board.dispose(); }
 }

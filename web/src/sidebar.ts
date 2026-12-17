@@ -18,8 +18,12 @@ import { notify } from './notify';
 import { Place } from './place';
 import { ChatSearch } from './chatsearch';
 import { showEl } from './motion';
+import { looking, markRead, readAllButton, unreadDot } from './unread';
 
 const PAGE = 100; // finished rows at first, and how many "Show older" adds
+
+// past the sidebar with the keyboard; not a link: the address is the page (routes.ts)
+const toPage = () => { const el = document.querySelector<HTMLElement>('[role="main"]'); if (el) { el.tabIndex = -1; el.focus({ preventScroll: true }); } };
 
 export class TaskSidebar {
   private needEl = h('section', { class: 'sd-need', 'aria-label': 'Needs you' });
@@ -29,8 +33,9 @@ export class TaskSidebar {
   private search = new ChatSearch({ name: 'side', known: k => this.rows.get(k), current: () => this.hash, onDraw: () => this.name(),
     onToggle: on => { showEl(this.needEl, !on); showEl(this.list, !on); if (!on) this.place.again(); } });
   el = h('nav', { class: 'side', 'aria-label': 'Tasks and sessions' },
+    h('button', { class: 'skip', type: 'button', onclick: toPage }, 'Skip to the page'),
     h('div', { class: 'sd-head' }, h('b', {}, 'Tasks'),
-      h('a', { class: 'chip', href: '#/', title: 'Write a new task', onclick: (e: Event) => this.compose(e) }, 'New task')),
+      h('a', { class: 'chip', href: '#/', title: 'Write a new task' }, 'New task')),
     this.search.bar, this.search.list, this.needEl, this.list);
   private tasks: BoardTask[] | null = null;
   private sessions: OpenSession[] = [];
@@ -43,6 +48,7 @@ export class TaskSidebar {
   private info: TabInfo = new Map();
   private needed: Set<string> | null = null; // what needed the user at the last draw
   private soon = new Map<string, number>();
+  private read = new Map<string, number>(); // marked from here (row key -> its time), whatever a load already under way says
   // a new browser tab has a sidebar of its own: it starts where this one stands
   private place: Place;
 
@@ -54,8 +60,14 @@ export class TaskSidebar {
     this.place = new Place('side', this.list, { shared: true, state: () => ({ shown: this.shown }) });
     this.shown = Math.max(PAGE, Number(this.place.was?.s?.shown) || 0);
     live.on(m => {
-      if (m.type === 'connected') this.load();
-      if (m.type === 'board') { this.put(m.task as BoardTask); this.draw(); }
+      if (m.type === 'connected') { this.read.clear(); this.load(); }
+      if (m.type === 'seen') { // on another screen, or here
+        const ids = new Set(m.tasks as string[]), sids = new Set(m.sids as string[]);
+        this.tasks = this.tasks && this.tasks.map(t => ids.has(t.id) ? { ...t, seen: true } : t);
+        this.replies = this.replies.map(r => sids.has(r.sid) ? { ...r, seen: true } : r);
+        this.draw();
+      }
+      if (m.type === 'board') { this.read.delete('t:' + (m.task as BoardTask).id); this.put(m.task as BoardTask); this.draw(); }
       if (m.type === 'board-removed' && this.tasks) { this.tasks = this.tasks.filter(t => t.id !== m.id); this.draw(); }
       if (m.type === 'replies') this.later('replies', 300, () => this.loadReplies());
       if (m.type === 'perms') this.later('perms', 100, () => this.loadPerms());
@@ -72,6 +84,9 @@ export class TaskSidebar {
       if (e.key.toLowerCase() !== 'k' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || !this.host.classList.contains('with-side')) return;
       e.preventDefault(); this.search.input.focus(); this.search.input.select();
     });
+    // what finished on the open page while nobody looked is read once the user is back
+    const back = () => { if (looking()) this.draw(); };
+    addEventListener('focus', back); document.addEventListener('visibilitychange', back);
     // "5m ago", and what the live messages missed
     every(60e3, () => { this.loadReplies(); this.loadPerms(); this.loadSessions(); this.draw(); });
     this.load();
@@ -86,14 +101,6 @@ export class TaskSidebar {
     const current = tabKey(hash);
     this.hash = hash;
     if (this.current !== current) { this.current = current; this.draw(); this.search.draw(); }
-  }
-
-  // on the home already: the link goes nowhere, so the cursor goes to the task box
-  private compose(e: Event) {
-    const box = this.host.querySelector<HTMLTextAreaElement>('.phone.home textarea[data-k="new"]');
-    if (!box) return;
-    e.preventDefault();
-    box.focus();
   }
 
   private put(t: BoardTask) {
@@ -117,11 +124,15 @@ export class TaskSidebar {
     if (!this.tasks && !this.pending.size) return;
     if (heldBy(this.el, () => this.draw())) return;
     const l = sideList(withPending(this.tasks || [], this.pending.values()), this.sessions, this.replies, this.perms);
+    for (const r of l.finished) if (this.read.get(r.key) === r.at) r.unread = false;
+    // the page on screen is read
+    if (looking()) this.markRows(l.finished.filter(r => r.unread && r.href && tabKey(r.href) === this.current));
+    const unread = l.finished.filter(r => r.unread).length;
     const more = l.finished.length - this.shown;
     morph(this.needEl, l.needs.length ? [this.head('Needs you', l.needs.length), h('div', { class: 'sd-needs', 'data-key': 'needs' }, ...l.needs.map(r => this.row(r, true)))] : null);
     keepBelow(this.list, () => morph(this.list,
       l.working.length ? [this.head('Working', l.working.length), ...l.working.map(r => this.row(r))] : null,
-      l.finished.length ? [this.head('Finished', l.finished.length), ...l.finished.slice(0, this.shown).map(r => this.row(r))] : null,
+      l.finished.length ? [this.head('Finished', l.finished.length, unread ? readAllButton(unread, () => this.readAll(), 'sd-all') : null), ...l.finished.slice(0, this.shown).map(r => this.row(r))] : null,
       more > 0 ? h('button', { class: 'chip sd-more', 'data-key': 'more', onclick: () => { this.shown += PAGE; this.draw(); } }, `Show older (${more})`) : null,
       l.needs.length + l.working.length + l.finished.length ? null : h('p', { class: 'sd-none', 'data-key': 'none' }, 'No tasks yet.')));
     this.place.back();
@@ -140,12 +151,20 @@ export class TaskSidebar {
     }
     this.onRows(info);
   }
-  private head(title: string, n: number) { return h('h2', { class: 'sd-h', 'data-key': 'h:' + title }, title, h('span', {}, n)); }
+  private markRows(rows: SideRow[]) {
+    if (!rows.length) return;
+    for (const r of rows) { r.unread = false; this.read.set(r.key, r.at); }
+    const of = (p: string) => rows.filter(r => r.key.startsWith(p)).map(r => r.key.slice(2));
+    markRead(of('t:'), of('s:'));
+  }
+  // older ones that "Show older" still hides too
+  private readAll() { this.markRows([...this.rows.values()].filter(r => r.unread)); this.draw(); }
+  private head(title: string, n: number, act: HTMLElement | null = null) { return h('h2', { class: 'sd-h', 'data-key': 'h:' + title }, title, h('span', {}, n), act); }
   // a plain link: Ctrl+click, copy address and the like work
   private row(r: SideRow, need = false) {
-    return h(r.href ? 'a' : 'div', { class: 'sd-row ' + r.cls + (need ? ' need' : ''), 'data-key': r.key, href: r.href, 'aria-current': r.href && tabKey(r.href) === this.current ? 'page' : null,
+    return h(r.href ? 'a' : 'div', { class: 'sd-row ' + r.cls + (need ? ' need' : '') + (r.unread ? ' unread' : ''), 'data-key': r.key, href: r.href, 'aria-current': r.href && tabKey(r.href) === this.current ? 'page' : null,
       title: r.href ? r.full : r.full + '\nIts project is not tracked: answer it in its own window' },
-      h('span', { class: 'sd-top' }, h('span', { class: 'bd-state ' + r.cls }, r.label), h('span', { class: 'sd-proj' }, r.project), h('span', { class: 'sd-age' }, ago(r.at))),
+      h('span', { class: 'sd-top' }, h('span', { class: 'bd-state ' + r.cls }, r.label), h('span', { class: 'sd-proj' }, r.project), h('span', { class: 'sd-age' }, ago(r.at)), r.unread ? unreadDot() : null),
       h('span', { class: 'sd-title' }, r.title));
   }
 

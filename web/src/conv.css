@@ -3,7 +3,7 @@
    the dots and the +/- counts read as they do in VS Code. */
 .cv-list, .ch-list { --cv-ok: #2b9459; --cv-bad: #c74e39; --cv-warn: #b98a2f; --cv-add: #22713f; --cv-del: #a8321f; --cv-quiet: #6b6b6b; --cv-well: #f8f8f8; --cv-rail: #d9d9d9;
   --cv-ui: 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; --cv-bg: var(--bg);
-  isolation: isolate; display: flex; flex-direction: column; gap: 0; font: 13px/1.5 var(--cv-ui); color: var(--text); }
+  isolation: isolate; display: flex; flex-direction: column; gap: 0; font: 14px/1.5 var(--cv-ui); color: var(--text); }
 
 /* the rail: each step and each reply has a dot, and a thin line joins it to the next one. It is the
    item's background, so it needs no element of its own; it starts at the first dot after a prompt
@@ -20,6 +20,9 @@
 [data-side] > :is(.cv-text, .cv-step, .cv-kids) { background: linear-gradient(var(--cv-rail), var(--cv-rail)) 6px 0 / 1px 100% no-repeat; }
 /* where a task stands, after its last words */
 .cv-state { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--cv-quiet); }
+.cv-state b { font-weight: 600; color: var(--text); }
+.cv-state.bad { color: var(--text); } /* a failure is the line to see first: its word in red, its reason in full black */
+.cv-state.bad b { color: var(--red); }
 
 /* your prompt: pinned at the top while its turn scrolls by, the next one takes its place */
 .cv-user { position: sticky; top: 0; z-index: 2; padding: 10px 0; background: linear-gradient(var(--cv-bg) calc(100% - 10px), transparent); }
@@ -81,9 +84,9 @@
 .cv-well { border: 1px solid var(--line); border-radius: 8px; background: var(--cv-well); margin: 6px 0 4px; overflow: hidden; }
 .cv-row { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; min-width: 0; }
 .cv-row + .cv-row { border-top: 1px solid var(--line); }
-.cv-lbl { flex: none; font: 11.5px var(--mono); color: var(--cv-quiet); user-select: none; }
+.cv-lbl { flex: none; font: 12px var(--mono); color: var(--cv-quiet); user-select: none; }
 .cv-io { flex: 1 1 auto; min-width: 0; }
-.cv-io pre { margin: 0; font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cv-io pre { margin: 0; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* a few lines, the last one fading, until clicked */
 .cv-io:not(.open) pre { max-height: 6em; overflow: hidden; }
 .cv-io.err:not(.open) pre { max-height: 12em; }
@@ -134,7 +137,7 @@
 .ch-tblw table { border-collapse: collapse; }
 .ch-tblw th, .ch-tblw td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
 .ch-tblw th { font-weight: 600; }
-.ch-pre { font: 11.5px/1.5 var(--mono); background: #f8f8f8; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; overflow: auto; white-space: pre; max-height: 420px; }
+.ch-pre { font: 12px/1.5 var(--mono); background: #f8f8f8; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; overflow: auto; white-space: pre; max-height: 420px; }
 .ch-pre.diff .add { background: #e4f3e7; display: block; }
 .ch-pre.diff .del { background: #fbe5e2; display: block; }
 :is(.cv-text, .cv-thought, .cv-brief, .pm-plan) > :first-child { margin-top: 0; }
@@ -158,6 +161,6 @@
   .cv-box { padding: 0 10px 10px; max-height: 45vh; overscroll-behavior: auto; }
 }
 /* a conversation on its way: only a slow one shows a placeholder, a quick one comes with the page */
-.cv-wait, .ch-loading { animation: vz-late 0.3s 0.5s both; }
+.cv-wait, .ch-loading { animation: vz-late 0.4s 1.5s both; }
 .cv-wait { max-width: 560px; padding-top: 12px; }
 @keyframes vz-late { from { opacity: 0; } }

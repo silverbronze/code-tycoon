@@ -11,6 +11,8 @@ import { permSwitch, nextPerm, type PermMode } from './permswitch';
 import { api, live, type Reply, type Conversation, type NextMode, type NextPreview } from './api';
 import { h, morph, every, ago, autoGrow, keepPlace, heldBy } from './util';
 import { keepRead } from './convfold';
+import { keepConv, keptConv } from './convcache';
+import { looking, markRead } from './unread';
 import { isSend, sendTip, SEND_KEY } from './enter';
 import { keepDraft, stash, unstash } from './drafts';
 import { opening, showEl } from './motion';
@@ -74,14 +76,14 @@ export class ChatView {
     this.fit = new ResizeObserver(() => { if (this.atEnd) this.toEnd(); else this.scrolled(); });
     this.fit.observe(this.scroller);
     this.place = this.kept();
-    this.git = new GitChip(() => api.git({ sid: this.sid }));
+    this.git = new GitChip(trees => api.git({ sid: this.sid }, trees));
     this.composer = new Composer(this);
     this.root = h('div', { class: 'chat', role: 'main' }, this.phone ? h('div', { class: 'ch-head' }, this.head, h('span', { class: 'vc-slot' }), h('div', { class: 'ch-git' }, this.git.el)) : null, this.scroller, h('div', { class: 'ch-jump' }, h('div', {}, this.upBtn, this.downBtn)), this.replyEl, this.permEl, this.composer.el);
     this.ready = opening(this.root);
     parent.appendChild(this.root);
     this.waiting();
+    this.load(true); // asked first, so nothing else is ahead of it
     this.replyCame = this.loadReply();
-    this.load(true);
     this.offViewport = fitKeyboard(this.root);
     const tick = every(3000, () => { this.load(false); if (this.perm || this.sentAt || this.state === 'working' || this.state === 'needs-you') this.loadPerms(); });
     const off = live.on(m => {
@@ -107,8 +109,8 @@ export class ChatView {
     this.place = this.kept();
     this.ready(); this.ready = opening(this.root);
     this.waiting();
-    this.reply = null; this.replyMsg = ''; this.replyAt = 0; this.drawReply(); this.replyCame = this.loadReply();
-    this.busy = false; this.load(true); this.git.reset();
+    this.reply = null; this.replyMsg = ''; this.replyAt = 0; this.drawReply();
+    this.busy = false; this.load(true); this.replyCame = this.loadReply(); this.git.reset();
     this.perm = null; this.permEl.replaceChildren(); this.loadPerms();
   }
 
@@ -125,9 +127,17 @@ export class ChatView {
 
   // Until the conversation arrives: the header with its back button and a moving "loading" line,
   // never a blank page. A slow answer says so after a while and offers to try again.
+  // One that was open a moment ago is here at once, as it was; load() brings what is new.
   private waiting() {
     clearTimeout(this.slowTimer);
-    morph(this.head, this.back(), h('div', { class: 'ch-ttl' }, h('h1', {}, 'Session'), h('div', { class: 'ch-sub' }, 'Loading…')));
+    const kept = this.sentAt ? null : keptConv(this.sid, this.limit);
+    if (kept) {
+      this.data = kept; this.render(); this.composer.sync();
+      if (this.atEnd) this.toEnd(); else { this.place.back(); this.scrolled(); }
+      this.ready(this.list);
+      return;
+    }
+    morph(this.head, this.back(), h('div', { class: 'ch-ttl' }, h('h1', {}, 'Session'), h('div', { class: 'ch-sub' }, '\u00a0')));
     morph(this.list, h('div', { class: 'ch-working ch-loading', 'data-key': 'working' }, thinking(this.sid, this.sentAt ? 'Starting the new session' : 'Loading the conversation')));
     this.slowTimer = window.setTimeout(() => {
       if (this.data || this.disposed || this.sentAt) return;
@@ -141,22 +151,32 @@ export class ChatView {
   city() { return h('a', { class: 'chip', href: '#/p/' + encodeURIComponent(this.pid) + '/s/' + encodeURIComponent(this.sid), title: 'Follow this session on the project’s city map' }, 'Show in the city'); }
   sent() { this.sentAt = Date.now(); if (this.data) this.render(); this.toEnd(); }
 
+  // Read once it is on screen and has finished (unread.ts). The desktop's sidebar does it there.
+  private seenAt = '';
+  private see(state: string | null) {
+    if (state === 'working' || state === 'needs-you') { this.seenAt = ''; return; }
+    if (!this.phone || this.seenAt === this.sid || !looking()) return;
+    this.seenAt = this.sid; markRead([], [this.sid]);
+  }
+
   private async load(first: boolean) {
     if (this.busy || this.disposed) return;
     this.busy = true;
     const sid = this.sid;
     try {
-      const r = await api.conversation(sid, this.limit, first || !this.data ? '' : this.data.ver);
+      const r = await api.conversation(sid, this.limit, !this.data ? '' : this.data.ver);
       if (this.disposed || sid !== this.sid) return;
       clearTimeout(this.slowTimer);
+      this.see('same' in r ? this.data!.state : r.state);
       if ('same' in r) { if (this.sentAt && Date.now() - this.sentAt > 90e3) { this.sentAt = 0; this.render(); } return; }
       // what stands under the conversation comes with it, or its arrival pushes the last lines up
-      if (!this.data) { await Promise.race([this.replyCame, new Promise(res => setTimeout(res, 300))]); if (this.disposed || sid !== this.sid) return; }
+      if (!this.data) { await Promise.race([this.replyCame, new Promise(res => setTimeout(res, 120))]); if (this.disposed || sid !== this.sid) return; }
       if (!first && heldBy(this.root, () => this.load(false))) return; // being scrolled: asked again once it rests
       const atEnd = !this.place.coming && (first || this.atEnd);
       // reading further up: what is on screen stays, though the server now sends a later stretch
       const was = this.data?.state;
       this.data = atEnd || !this.data ? r : keepRead(this.data, r);
+      keepConv(sid, this.data, this.limit);
       if (was && was !== r.state) this.git.load();
       if (r.state === 'working' || Date.now() - this.sentAt > 90e3) this.sentAt = 0;
       if (atEnd) this.render(); else keepPlace(this.list, () => this.render());
@@ -252,7 +272,7 @@ export class ChatView {
     showEl(this.composer.el, !s.unindexed);
     const more = d.total - d.messages.length;
     morph(this.list,
-      more > 0 ? h('button', { class: 'chip ch-more', 'data-key': 'more', onclick: () => { this.limit += 1000; const keep = this.scroller.scrollHeight - this.scroller.scrollTop; this.load(true).then(() => { this.scroller.scrollTop = this.scroller.scrollHeight - keep; }); } },
+      more > 0 ? h('button', { class: 'chip ch-more', 'data-key': 'more', onclick: () => { this.limit += 1000; if (this.data) this.data.ver = ''; const keep = this.scroller.scrollHeight - this.scroller.scrollTop; this.load(true).then(() => { this.scroller.scrollTop = this.scroller.scrollHeight - keep; }); } },
         `Show ${Math.min(more, 1000)} earlier messages (${more} not shown)`) : null,
       s.source === 'index' ? h('div', { class: 'ch-note', 'data-key': 'src' }, 'This session’s file is gone, deleted before Code Tycoon could keep a copy: only your prompts and its tool calls are left.') : null,
       !d.messages.length ? h('div', { class: 'ch-empty' }, 'Nothing in this session yet.') : null,
@@ -311,7 +331,7 @@ class Composer {
   private get words() { return !!(promptOf(this.ta) || notReady(this.ta)); }
 
   constructor(private view: ChatView) {
-    this.ta = h('textarea', { class: 'ch-input', rows: 1, 'data-k': this.key, placeholder: 'Next prompt…' }) as HTMLTextAreaElement;
+    this.ta = h('textarea', { class: 'ch-input', rows: 1, 'data-k': this.key, placeholder: 'Next prompt…', 'aria-label': 'Next prompt' }) as HTMLTextAreaElement;
     this.sendBtn = h('button', { class: 'ch-send', onclick: () => this.send(), title: `Send (${SEND_KEY})` }, 'Send') as HTMLButtonElement;
     this.modes = h('div', { class: 'ch-modes', role: 'radiogroup', 'aria-label': 'How to send it' });
     this.hint = h('div', { class: 'ch-hint' });
@@ -407,7 +427,7 @@ class Composer {
     else this.hint.textContent = hint;
     this.hint.classList.toggle('warn', !!(blockContinue || (noResume && this.mode === 'continue')));
     this.sendBtn.disabled = this.sending || !(promptOf(this.ta) || notReady(this.ta)) || blockContinue || !!(noResume && this.mode === 'continue');
-    this.sendBtn.textContent = this.sending ? 'Sending…' : r ? (r === 'continue' ? 'Continue' : 'Start fresh') : 'Send';
+    this.sendBtn.textContent = this.sending ? 'Sending…' : r === 'fresh' ? 'Start fresh' : 'Send';
   }
 
   private async send() {

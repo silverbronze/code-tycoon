@@ -4,6 +4,9 @@
 .pm-path { font-family: var(--mono); }
 .pm-why { color: var(--muted); font-size: 12.5px; margin-top: 2px; overflow-wrap: anywhere; }
 .pm-code { display: block; width: 100%; box-sizing: border-box; margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #f6f6f6; color: var(--text); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; resize: vertical; }
+textarea.pm-code { field-sizing: content; } /* the whole command in sight: half of one must not be allowed */
+.pm-esc:has(+ :not(:empty))::after { content: ' ·'; }
+@media (pointer: coarse) { .pm-esc { display: none; } } /* no Esc key there */
 .pm-diff span { display: block; }
 .pm-diff .add { background: #e6f4e6; }
 .pm-diff .del { background: #fbe6e6; }
@@ -35,7 +38,7 @@
 .pm-opt[aria-checked=true] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
 .ch-perm { flex: none; border-top: 1px solid var(--line); background: var(--panel-solid); max-height: 70%; overflow: auto; }
 .ch-perm:empty { display: none; }
-.ch-perm > * { max-width: 860px; margin: 0 auto; padding: 12px 20px; box-sizing: border-box; }
+.ch-perm > * { max-width: 800px; margin: 0 auto; padding: 12px 20px; box-sizing: border-box; }
 /* the mode menu (permswitch.ts), on <body> */
 .perm-menu { position: fixed; z-index: 1000; width: min(330px, calc(100vw - 16px)); box-sizing: border-box; padding: 5px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18); }
 .perm-menu button { display: block; width: 100%; padding: 8px 10px; border: 0; border-radius: 7px; background: none; color: var(--text); font: 600 13px var(--ui); text-align: left; cursor: pointer; }

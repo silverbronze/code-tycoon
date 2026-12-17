@@ -14,9 +14,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db } from './db.mjs';
-import { CLAUDE_DIRS, agentFiles, slugFor, formerSlugs, key } from './paths.mjs';
+import { CLAUDE_DIRS, slugFor, formerSlugs, key } from './paths.mjs';
 import { accountLimits } from './limits.mjs';
 import { costOf } from './prices.mjs';
+import { scanFolders } from './scan.mjs';
 
 const isWin = process.platform === 'win32';
 const WEEK = 7 * 86400e3;
@@ -34,25 +35,16 @@ function limitDir() {
 // The week's calls of untracked folders, read where each transcript file left off.
 async function scanUntracked(dir, start, tracked) {
   const slugPid = new Map(db.prepare('SELECT id, root FROM projects WHERE root IS NOT NULL').all().flatMap(r => [slugFor(r.root).toLowerCase(), ...formerSlugs(r.root)].map(s => [s, r.id])));
-  let folders = [];
-  try { folders = fs.readdirSync(dir.projects, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name); } catch { return; }
-  for (const name of folders) {
+  for (const { base, name, files: list } of await scanFolders(EVERY)) {
+    if (key(base) !== key(dir.projects)) continue;
     const pid = slugPid.get(name.toLowerCase()) || 'folder:' + name;
     if (tracked.has(pid)) continue;
-    const base = path.join(dir.projects, name), list = [];
-    try {
-      for (const e of fs.readdirSync(base, { withFileTypes: true })) {
-        if (e.isFile() && e.name.endsWith('.jsonl')) list.push(path.join(base, e.name));
-        else if (e.isDirectory()) list.push(...agentFiles(path.join(base, e.name, 'subagents')));
-      }
-    } catch { continue; }
-    for (const f of list) {
-      let st; try { st = fs.statSync(f); } catch { continue; }
-      if (st.mtimeMs < start) continue;
+    for (const { file: f, size, mtime } of list) {
+      if (mtime < start) continue;
       const seen = files.get(f) || { off: 0 };
-      if (st.size < seen.off) seen.off = 0;
-      if (st.size === seen.off) continue;
-      await readFrom(f, seen, st.size, pid, start);
+      if (size < seen.off) seen.off = 0;
+      if (size === seen.off) continue;
+      await readFrom(f, seen, size, pid, start);
       files.set(f, seen);
     }
   }

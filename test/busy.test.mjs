@@ -2,7 +2,7 @@
 // when its spinner shows, clears and reports a failure. The DOM part is not loaded here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-const { Tracker, CLAIM_MS, SHOW_AFTER, READ_SHOW_AFTER } = await import('../web/src/busy.ts');
+const { opensPage, Tracker, CLAIM_MS, SHOW_AFTER, READ_SHOW_AFTER } = await import('../web/src/busy.ts');
 
 function setup() {
   let t = 0;
@@ -17,6 +17,12 @@ test('a request started right after a click belongs to that control; a later one
   at(1000); tr.clicked('save');
   at(1000 + CLAIM_MS); assert.equal(tr.claim(), 'save');
   at(1001 + CLAIM_MS); assert.equal(tr.claim(), null, 'a timer poll long after the click is not the click');
+});
+
+// regression: a light swept over the row of a task just opened, while its page was reading
+test('a link to a page that opens at once gets no working sweep; the ones that load first do', () => {
+  for (const x of ['#/', '#', '#/task/ab12', '#/p/c%3A%2Fx/chat/s1']) assert.equal(opensPage(x), true, x);
+  for (const x of ['#/analytics', '#/p/c%3A%2Fx/city', 'https://x.dev', null]) assert.equal(opensPage(x), false, String(x));
 });
 
 test('quick work shows nothing; slow work shows a spinner until every request of the click settles', () => {

@@ -36,7 +36,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { db } from './db.mjs';
+import { db, kvGet, kvSet } from './db.mjs';
 import { redact } from './transcript.mjs';
 import { digest, analyticsNote } from './askanalytics.mjs';
 import { SUMMARIZER_CWD, OWN_DIR_RE, findTranscript, DATA_DIR } from './paths.mjs';
@@ -90,9 +90,10 @@ function onActivity(t, ev) {
   }, 1000));
 }
 function endActivity(id) { activity.delete(id); clearTimeout(livePush.get(id)); livePush.delete(id); }
+const store = t => db.prepare('INSERT INTO board(id, created, v) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET v=excluded.v').run(t.id, t.created, JSON.stringify(t));
 function save(t, pub = true) {
   t.updated = Date.now();
-  db.prepare('INSERT INTO board(id, created, v) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET v=excluded.v').run(t.id, t.created, JSON.stringify(t));
+  store(t);
   if (pub) for (const l of listeners) l({ type: 'board', task: view(t) });
 }
 
@@ -101,7 +102,18 @@ function save(t, pub = true) {
 const liteView = t => ({ id: t.id, pid: t.pid, project: t.project, state: t.state, text: t.text.slice(0, 300), tldr: t.tldr || null,
   summary: t.summary ? t.summary.slice(0, 300) : null, error: t.error ? String(t.error).slice(0, 300) : null,
   created: t.created, updated: t.updated, open: openAsks(t).length, asks: [], runs: [], steps: [], wt: t.wt?.merge ? { merge: { state: t.wt.merge.state } } : null, ship: t.ship ? { state: t.ship.state, ...(t.ship.wait ? { wait: t.ship.wait } : null) } : null,
-  group: t.group ? { id: t.group.id, i: t.group.i, n: t.group.n, fan: t.group.fan } : null, ran: t.runs.length > 0, ended: t.runs.at(-1)?.ended || null });
+  group: t.group ? { id: t.group.id, i: t.group.i, n: t.group.n, fan: t.group.fan } : null, ran: t.runs.length > 0, seen: t.seen, ended: t.runs.at(-1)?.ended || null });
+// The user has looked at these finished tasks (or at these sessions of theirs): they are not unread any
+// more, on any screen. Not a change of the task, so `updated` (the order of the lists) stays.
+// Returns the ids that were unread; the caller tells the pages in one message.
+export function seeTasks(ids = [], sids = []) {
+  const want = new Set(ids), of = new Set(sids), out = [];
+  for (const t of tasks.values()) {
+    if (t.seen !== false || !(want.has(t.id) || t.sid && of.has(t.sid) || of.has(t.runs.at(-1)?.sid))) continue;
+    t.seen = true; store(t); out.push(t.id);
+  }
+  return out;
+}
 // the sessions the board ran: their finished turns are on the board already, not in replies.mjs
 export function boardSids() {
   const s = new Set();
@@ -711,8 +723,8 @@ function run(t, retry = true) {
       endActivity(t.id);
       // on to the next step, in the same session, keeping the project
       if (goOn && tasks.has(t.id)) { save(t, false); return run(t, false); }
-      // finished: its TL;DR waits in the to-do until the user has seen it
-      t.seen = t.state !== 'done';
+      // finished: unread until the user has looked at it (a stop is the user's own doing)
+      t.seen = t.state !== 'done' && t.state !== 'failed';
       save(t);
       next(t.pid);
       if (t.state === 'done') {
@@ -1499,9 +1511,17 @@ export function taskOfSession(sid, cwd = null) {
 }
 // the folders a task works in, the likeliest first: its worktree (gone once merged), its project (gitstatus.mjs)
 export const taskFolders = id => { const t = tasks.get(id); return t ? [t.wt?.cwd, t.root].filter(Boolean) : null; };
+// the task whose worktree a folder is, for the list of worktrees
+export function taskOfFolder(dir) {
+  const id = /[\\/]task-([\w-]+)$/.exec(dir)?.[1], t = id && tasks.get(id);
+  return t ? { task: t.id, title: t.text.replace(/\s+/g, ' ').slice(0, 120) } : null;
+}
 export const foldersOfSession = sid => { const t = taskWith(sid); return t ? taskFolders(t.id) : null; };
 // A session of a board task, as conversation.mjs describes one, or null. The newest task wins.
 const taskWith = sid => sid ? [...tasks.values()].reverse().find(x => x.sid === sid || x.runs.some(r => r.sid === sid)) : null;
+// an open session as the lists show it: one the board runs is known by its task's own words, its
+// first prompt opens with the board's instructions
+export const asListed = s => { const t = taskWith(s.id), words = t?.text.replace(/\s+/g, ' ').trim().slice(0, 120); return words ? { ...s, title: words, prompt: words } : s; };
 export const sessionRuns = sid => { const t = taskWith(sid); return !!t && t.state === 'running' && t.runs.at(-1)?.sid === sid; };
 export function taskSession(sid) {
   const t = taskWith(sid);
@@ -1541,7 +1561,7 @@ export function close(id) {
   if (!t) return { error: 'unknown task' };
   if (t.state === 'running') return { error: 'stop it first' };
   for (const a of openAsks(t)) Object.assign(a, { answer: '(closed)', answeredAt: Date.now() });
-  t.state = 'done';
+  Object.assign(t, { state: 'done', seen: true }); // the user has just dealt with it
   save(t);
   if (t.wt) integrate(t).finally(() => settled(t));
   else settled(t);
@@ -1614,7 +1634,7 @@ export function boardAction(id, action, b = {}) {
     case 'merge': return mergeNow(id);
     case 'ship': return shipNow(id);
     case 'join': return join(id);
-    case 'seen': { const t = get(id); if (!t) return { error: 'unknown task' }; t.seen = true; save(t); return { task: view(t) }; }
+    case 'seen': { const t = get(id); if (!t) return { error: 'unknown task' }; t.seen = true; store(t); for (const l of listeners) l({ type: 'board', task: view(t) }); return { task: view(t) }; }
     case 'delete': return remove(id);
     default: return { error: 'unknown action' };
   }
@@ -1644,6 +1664,11 @@ for (const t of tasks.values()) {
   for (const s of t.steps) if (s.state === 'running') s.state = 'stopped';
   if (!t.runs.length) t.planned = false; // cut off while planning: plan again
   save(t, false);
+}
+// unread tasks came on 2026-12-17: what had finished before then counts as read (replies.mjs reads the same date)
+if (!kvGet('unread-since')) {
+  for (const t of tasks.values()) if (t.seen === false && !t.analytics) { t.seen = true; store(t); }
+  kvSet('unread-since', Date.now());
 }
 // every question answered, yet still under Needs you: the answer had not reached the session
 for (const t of tasks.values()) if (t.state === 'needs-you' && !openAsks(t).length) {

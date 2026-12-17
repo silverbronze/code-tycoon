@@ -128,8 +128,8 @@
     const ws = words(document.body), o = overlaps(ws.filter(w => !w.el.closest('.cityview')));
     if (o) add('text-over-text', o.a.el, `“${o.a.t}” and “${o.b.t}” share ${px(o.h)}`);
     const small = new Map();
-    for (const w of ws) { const s = parseFloat(getComputedStyle(w.el).fontSize); if (s < (/mono/i.test(getComputedStyle(w.el).fontFamily) ? 11.5 : 12) && !w.el.closest('.cityview, svg')) { const k = `${w.el.tagName.toLowerCase()}.${w.el.classList[0] || w.el.parentElement.classList[0] || ''}`; if (!small.has(k)) small.set(k, s); } }
-    for (const [k, s] of small) add('small-text', k, `${s}px, the floor is 12px (11.5 for code)`);
+    for (const w of ws) { const s = parseFloat(getComputedStyle(w.el).fontSize); if (s < 12 && !w.el.closest('.cityview, svg')) { const k = `${w.el.tagName.toLowerCase()}.${w.el.classList[0] || w.el.parentElement.classList[0] || ''}`; if (!small.has(k)) small.set(k, s); } }
+    for (const [k, s] of small) add('small-text', k, `${s}px, the floor is 12px`);
     for (const el of document.querySelectorAll('button, a[href]')) if (el.getClientRects().length && !clean(el.textContent) && !el.getAttribute('aria-label') && !el.title && !el.querySelector('img[alt]:not([alt=""])')) add('no-name', el, 'a control a screen reader cannot name');
     return bad;
   }
@@ -201,7 +201,7 @@
     if (opts.fold && c && !/^open/.test(at)) {
       const r = c.getBoundingClientRect(), x = Math.min(r.left + 12, r.right - 2), hit = document.elementFromPoint(x, r.top + Math.min(10, r.height / 2));
       if (r.bottom < v.top || r.top > v.bottom) add('lost', `the line that was closed is off the screen (at ${px(r.top)}, the view is ${px(v.top)} to ${px(v.bottom)}, it was at ${px(y0)}, scrolled ${px(top0)} then ${px(after.top)})`, Math.round(end));
-      else if (hit && !c.contains(hit) && !hit.contains(c)) add('lost', `the line that was closed ends up under ${nameOf(hit)}`, Math.round(end));
+      else if (hit && !c.contains(hit) && !hit.contains(c)) add('lost', `the line that was closed ends up under ${nameOf(hit)} (at ${px(r.top)}, it was at ${px(y0)}, scrolled ${px(top0)} then ${px(after.top)} of ${px(after.max)}, the view is ${px(v.top)} to ${px(v.bottom)})`, Math.round(end));
     }
     return { bad: [...bad.values()], ms: Math.round(end), frames: shots.length, top0 };
   }

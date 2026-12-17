@@ -89,7 +89,7 @@
 .dm-body h2 { font: 600 18px/1.25 var(--ui); margin: 2px 0 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dm-body h2.sm { font-size: 15px; line-height: 1.35; }
 .dm-body p { margin: 0 0 8px; line-height: 1.5; } .dm-body .dim { color: var(--muted); }
-.dm-help { color: var(--muted); font-size: 12.5px; }
+.dm-help { color: var(--muted); font-size: 14px; }
 .dm-sum { font-size: 13.5px; }
 .dm-kicker { font: 600 12px/1 var(--ui); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); margin-top: 6px; }
 .dm-back { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 6px 0; font-size: 12.5px; }

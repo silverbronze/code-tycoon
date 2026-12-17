@@ -4,7 +4,9 @@ import type { BoardTask } from './api';
 import { waitsOnYou } from './phonelist';
 import type { AnswerBar } from './answer';
 
-export const STATE: Record<BoardTask['state'], string> = { routing: 'Finding project', unrouted: 'Pick project', targets: 'Pick projects', ready: 'Ready', queued: 'Queued', running: 'Running',
+// a task of several steps shows its plan on its page until it is finished
+export const planShown = (t: Pick<BoardTask, 'steps' | 'state'>) => (t.steps?.length || 0) > 1 && t.state !== 'done';
+export const STATE: Record<BoardTask['state'], string> = { routing: 'Finding project', unrouted: 'Pick project', targets: 'Pick projects', ready: 'Ready', queued: 'Queued', running: 'Working',
   'needs-you': 'Needs you', done: 'Done', failed: 'Failed', stopped: 'Stopped' };
 
 // a task's own branch (git projects): where its merge into the main folder stands
@@ -38,7 +40,8 @@ export function shipNowTip(t: BoardTask): string | null {
 // that ships or waits to ship (the user, 2026-12-17)
 export const stopAsk = (t: BoardTask): { title: string; text: string } | null =>
   t.state === 'running' ? { title: 'Stop this task?', text: 'Claude stops where it is. You can continue it later.' } : null;
-// a task's Details wait until it has stopped working (the user, 2026-12-16)
+export const canClose = (t: Pick<BoardTask, 'state' | 'pending'>) => !t.pending && t.state !== 'running' && t.state !== 'done';
+// an open row's Details wait until it has stopped working (the user, 2026-12-16); a task's page has none
 export const hasDetails = (t: Pick<BoardTask, 'state' | 'pending'>) => !t.pending && t.state !== 'running';
 // what a ship in line waits for, in words
 export function queuedLine(t: BoardTask) {

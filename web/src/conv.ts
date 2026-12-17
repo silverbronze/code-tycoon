@@ -17,6 +17,7 @@ import { thinking } from './thinking';
 import { Follow } from './follow';
 import { Place } from './place';
 import type { Term } from './taskstate';
+import { keepConv, keptConv } from './convcache';
 import { keepRead, endOf, endWords, foldTurns, keyOf, thoughtWords, callArg, cutRows, resultWords, elapsed, type Ended, type Fold, type Step, type ToolMsg } from './convfold';
 
 type Opts = { from: number; live: boolean; pid: string | null; term?: boolean };
@@ -214,8 +215,11 @@ const diff = (s: string) => h('pre', {}, ...s.split('\n').map(l => h('span', { c
 // An open task's conversation on the board. The board redraws its rows whole on every message, so
 // this element lives outside that: the row only holds an empty slot, and mount() puts it back
 // there with its scroll position after a redraw (data-side: morph() never looks at it).
-export type BoxTask = { sid: string | null; pid: string | null; text: string; live: boolean; stage: string | null; term?: Term | null;
+export type BoxTask = { sid: string | null; pid: string | null; text: string; live: boolean; stage: string | null; fresh?: boolean; term?: Term | null;
   end?: { dot: string; text: string } | null }; // where it stands now that it does not work: the last line
+// "Failed · why": the state stands out from its reason
+const endLine = (s: string) => { const i = s.indexOf(' · '); return i < 0 ? [h('b', {}, s)] : [h('b', {}, s.slice(0, i)), s.slice(i)]; };
+
 export class ConvBox {
   private list = h('div', { class: 'cv-list' });
   private conv = new ConvList(this.list, () => {
@@ -241,7 +245,7 @@ export class ConvBox {
   private place: Place;
   // id: its task, for its place after a reload
   constructor(id: string, t: BoxTask, private onFollow: (on: boolean) => void = () => {}, private onReady: () => void = () => {}) {
-    this.t = t; this.loading = !!t.sid;
+    this.t = t;
     this.el.addEventListener('scroll', () => this.scrolled(), { passive: true });
     // a taller prompt box or a picture that loaded: the last line stays in view
     this.ro = new ResizeObserver(() => {
@@ -253,6 +257,8 @@ export class ConvBox {
     this.place = new Place('conv:' + id, this.el, { end: () => this.follow.on, state: () => ({ limit: this.limit, open: this.conv.opened }) });
     const was = this.place.was?.s;
     if (was) { this.conv.reopen(was.open); this.limit = Math.max(this.limit, Number(was.limit) || 0); }
+    // a run that has just begun has its prompt and nothing else yet: no wait to show
+    this.data = keptConv(t.sid, this.limit); this.loading = !!t.sid && !this.data && !t.fresh;
     if (this.place.was && !this.place.was.end) this.follow.on = false; // it was being read further up
     this.stop = every(1500, () => { if (this.t.live && (this.t.term || (this.beat = !this.beat))) this.load(); });
     // the terminal's clock, by itself: no redraw a second
@@ -301,7 +307,7 @@ export class ConvBox {
       this.gone = false;
       const first = this.loading; this.loading = false;
       // reading further up: what is on screen stays, though the server sends a later stretch
-      if (!('same' in r)) { this.data = this.follow.on || !this.data ? r : keepRead(this.data, r); this.draw(); }
+      if (!('same' in r)) { this.data = this.follow.on || !this.data ? r : keepRead(this.data, r); keepConv(sid, this.data, this.limit); this.draw(); }
       if (first) this.onReady();
     } catch (e: any) {
       if (sid !== this.t.sid || this.data) return;
@@ -331,7 +337,7 @@ export class ConvBox {
       ...(d?.messages.length ? this.conv.nodes(d.messages, { from: more, live: this.t.live, pid: this.t.pid, term }) : [term ? this.conv.you('first', this.t.text) : this.conv.prompt('first', this.t.text, null)]),
       term ? h('div', { class: 'cv-work', 'data-key': 'working' }, thinking(this.t.sid || this.t.text.slice(0, 40), this.t.stage || 'Claude is working on it'), h('span', { class: 'tm-meta' }, this.meta())) :
       this.t.live ? h('div', { class: 'cv-work', 'data-key': 'working' }, thinking(this.t.sid || this.t.text.slice(0, 40), this.t.stage || 'Claude is working on it'), this.t.stage ? h('span', {}, ' · ' + this.t.stage) : null) :
-      this.t.end ? h('div', { class: 'cv-step cv-state ' + this.t.end.dot, 'data-key': 'state' }, this.t.end.text) : null);
+      this.t.end ? h('div', { class: 'cv-step cv-state ' + this.t.end.dot, 'data-key': 'state' }, ...endLine(this.t.end.text)) : null);
     this.conv.measure();
     if (end && this.el.isConnected) this.el.scrollTop = this.el.scrollHeight;
   }

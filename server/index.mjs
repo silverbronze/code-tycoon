@@ -30,11 +30,11 @@ import { modelFor, providersChanged } from './llm.mjs';
 import { setOpenRouterKey } from './gateways.mjs';
 import { onDomain, domainView, domainModel, build as buildDomain, stop as stopDomain, brief, dropBrief, settleInterrupted, watchCommits, checkCommits, setAuto } from './domain.mjs';
 import { autostartSupported, autostartInstalled, setAutostart } from './autostart.mjs';
-import { onReplies, listReplies, okAll as okAllReplies, repliesAction, replyContext, sessionFolders } from './replies.mjs';
+import { onReplies, listReplies, seeReplies, okAll as okAllReplies, repliesAction, replyContext, sessionFolders } from './replies.mjs';
 import { onPerms, listPerms, onPermissionRequest, onPermTool, answerPerm, dropFor, dropRequest } from './perms.mjs';
 import { setPermBase } from './permrun.mjs';
 import { toMode } from './permmodes.mjs';
-import { onBoard, listBoard, taskModels, taskOfSession, pendingTask, taskSession, taskFolders, foldersOfSession, sessionRuns, refreshProjectNames, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
+import { onBoard, listBoard, seeTasks, taskModels, taskOfSession, asListed, pendingTask, taskSession, taskFolders, foldersOfSession, taskOfFolder, sessionRuns, refreshProjectNames, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
 import { suggestNext } from './suggest.mjs';
 import { shotFile, headSha, SELF_ROOT } from './ship.mjs';
 import { voiceStatus, voiceCommand } from './voice.mjs';
@@ -49,7 +49,8 @@ import { askRestart } from './restart.mjs';
 import { history, exportHistory } from './history.mjs';
 import { search, startSearch } from './search.mjs';
 import { conversation, conversationVersion } from './conversation.mjs';
-import { gitStatusOf } from './gitstatus.mjs';
+import { scanFolders } from './scan.mjs';
+import { gitStatusOf, gitTreesOf } from './gitstatus.mjs';
 import { preview as previewHandoff, warm as warmHandoff, send as sendNext, pendingConversation } from './handoff.mjs';
 
 // Shared secret the hook sends, so no web page can post fake activity to /hook.
@@ -73,6 +74,10 @@ const VERSION = { sha: headSha(SELF_ROOT), started: Date.now() };
 // CODETYCOON_DIST: another build (the UI gate's own, scripts/ui.mjs)
 const DIST = process.env.CODETYCOON_DIST ? path.resolve(process.env.CODETYCOON_DIST) : path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 let discovered = discover();
+// look again for session files, without holding up the pages (the listing is made in a thread)
+let rescanning = null;
+const rescan = () => rescanning ||= scanFolders().then(l => { discovered = discover(l); }).catch(e => console.warn('[scan]', e.message)).finally(() => { rescanning = null; });
+const pidOfSlug = slug => [...discovered].find(([, p]) => p.slugs.has(slug))?.[0];
 const cities = new Map(); // pid -> city (with resolveTarget)
 const indexing = new Map(); // pid -> progress
 const setupAudit = { running: false, result: null, error: null };
@@ -112,7 +117,7 @@ const clients = new Set();
 // Pages without a map (the overview, both phone views) subscribe `quiet`: they get what changes
 // a list (sessions, alerts, the board, git sync) but not the stream of map events (one message
 // per tool call in every project), which on a phone through the relay was most of the traffic.
-const QUIET_OK = new Set(['session', 'alert', 'alert-resolved', 'alerts-dismissed', 'board', 'board-removed', 'ship', 'indexed', 'sync', 'replies', 'perms', 'prefs']);
+const QUIET_OK = new Set(['session', 'alert', 'alert-resolved', 'alerts-dismissed', 'board', 'board-removed', 'ship', 'indexed', 'sync', 'replies', 'perms', 'prefs', 'seen']);
 function broadcast(msg, pid) {
   const s = JSON.stringify(msg);
   for (const c of clients) if (c.readyState === 1 && (!pid || !c.pid || c.pid === pid) && (!c.quiet || QUIET_OK.has(msg.type))) c.send(s);
@@ -197,7 +202,8 @@ function onTranscriptChange(file) {
       : isGeminiFile(file) ? geminiCwd(file) && geminiSlug(geminiCwd(file)) : transcriptSlug(file);
     if (!slug) return;
     let pid = db.prepare('SELECT project_id FROM transcripts WHERE slug=? LIMIT 1').get(slug)?.project_id;
-    if (!pid) { discovered = discover(); pid = [...discovered].find(([, p]) => p.slugs.has(slug))?.[0]; }
+    if (!pid) pid = pidOfSlug(slug);
+    if (!pid) { rescan().then(() => { if (pidOfSlug(slug)) onTranscriptChange(file); }); return; } // a new folder
     if (!pid || !trackedSet().has(pid) || indexing.has(pid)) return;
     const all = indexFile(pid, file, slug);
     // a turn can end on a line with no items (a Gemini reply without tool calls): the state still changes
@@ -250,9 +256,10 @@ setInterval(() => {
   }
   // new transcript files (a full rescan of ~/.claude/projects, so less often)
   if (polls++ % 6) return;
-  const before = new Set(db.prepare('SELECT file FROM transcripts').all().map(r => r.file));
-  discovered = discover();
-  for (const pid of trackedSet()) for (const f of discovered.get(pid)?.files || []) if (!before.has(f.file)) onTranscriptChange(f.file);
+  rescan().then(() => {
+    const have = new Set(db.prepare('SELECT file FROM transcripts').all().map(r => r.file));
+    for (const pid of trackedSet()) for (const f of discovered.get(pid)?.files || []) if (!have.has(f.file)) onTranscriptChange(f.file);
+  });
 }, 5000).unref();
 
 let pumpTimer = null;
@@ -426,7 +433,7 @@ const server = http.createServer(async (req, res) => {
         const rows = listProjects(all).map(p => projectRow(p, open, u.searchParams.get('lite') !== '1'));
         const names = new Map(db.prepare('SELECT id, name FROM projects').all().map(r => [r.id, r.name]));
         return send(res, 200, { projects: rows, summarizer: summarizerStatus(), plan: planUsage(),
-          sessions: open.map(s => ({ ...s, task: taskOf(s), project: names.get(s.pid) || null, tracked: trackedSet().has(s.pid) })) }, req);
+          sessions: open.map(s => ({ ...asListed(s), task: taskOf(s), project: names.get(s.pid) || null, tracked: trackedSet().has(s.pid) })) }, req);
       }
       // the same top-line numbers on every page, plus how hard the machine is working
       // what one of those numbers is made of
@@ -511,11 +518,12 @@ const server = http.createServer(async (req, res) => {
         c.state = openSessions(c.session.pid).find(x => x.id === sid)?.state || (sessionRuns(sid) ? 'working' : null);
         return send(res, 200, c, req);
       }
-      // where the folder of a session (?sid=) or a board task (?task=) stands in git (gitstatus.mjs)
+      // where the folder of a session (?sid=) or a board task (?task=) stands in git (gitstatus.mjs);
+      // &trees=1: with the files its work touches and the repo's worktrees
       if (parts[1] === 'git' && req.method === 'GET') {
         const sid = u.searchParams.get('sid'), task = u.searchParams.get('task');
         const dirs = task ? taskFolders(task) : sid ? foldersOfSession(sid) || sessionFolders(sid) : null;
-        return dirs ? send(res, 200, await gitStatusOf(dirs), req) : send(res, 404, { error: 'not found' }, req);
+        return dirs ? send(res, 200, await (u.searchParams.get('trees') ? gitTreesOf(dirs, taskOfFolder) : gitStatusOf(dirs)), req) : send(res, 404, { error: 'not found' }, req);
       }
       // the next prompt from a session's page (handoff.mjs): GET = what Auto would do (?warm=1 starts
       // the brief), POST { prompt, mode: auto | continue | fresh } = send it
@@ -596,11 +604,21 @@ const server = http.createServer(async (req, res) => {
         return send(res, r.error ? 502 : 200, r, req);
       }
       if (parts[1] === 'replies') {
-        if (req.method !== 'POST') return send(res, 200, listReplies(), req);
+        if (req.method !== 'POST') return send(res, 200, await listReplies(), req);
         if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
         const b = JSON.parse(await readBody(req) || '{}');
-        const r = parts[2] === 'ok-all' ? okAllReplies() : repliesAction(parts[2] || '', parts[3], b);
+        const r = parts[2] === 'ok-all' ? okAllReplies() : await repliesAction(parts[2] || '', parts[3], b);
         return send(res, r.error === 'busy' ? 409 : r.error ? 400 : 200, r, req);
+      }
+      // finished tasks and sessions the user has looked at, or marked as read: { tasks: [id], sids: [sid] }
+      if (parts[1] === 'seen') {
+        if (req.method !== 'POST') return send(res, 405, { error: 'POST only' }, req);
+        if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
+        const b = JSON.parse(await readBody(req) || '{}'), list = v => Array.isArray(v) ? v.filter(x => typeof x === 'string').slice(0, 5000) : [];
+        const sids = list(b.sids), tasks = seeTasks(list(b.tasks), sids);
+        seeReplies(sids);
+        if (tasks.length || sids.length) broadcast({ type: 'seen', tasks, sids });
+        return send(res, 200, { ok: true }, req);
       }
       if (parts[1] === 'board') {
         // a project's ship recipe (ship.mjs): GET it, POST {recipe, confirmed, off}, POST .../detect
@@ -778,7 +796,7 @@ const server = http.createServer(async (req, res) => {
             : buildDomain(pid, city(pid), { update: parts[4] === 'update' });
           return send(res, r.error === 'busy' ? 409 : r.error ? 400 : 200, r, req);
         }
-        if (parts[3] === 'live') return send(res, 200, { sessions: openSessions(pid).map(s => ({ ...s, task: taskOf(s) })) }, req);
+        if (parts[3] === 'live') return send(res, 200, { sessions: openSessions(pid).map(s => ({ ...asListed(s), task: taskOf(s) })) }, req);
         if (parts[3] === 'task') return send(res, 200, taskDetail(parts[4]) || { error: 'not found' }, req);
         // every prompt of the project, any account / agent / machine (history.mjs); ?format=csv|md downloads it
         if (parts[3] === 'history') {

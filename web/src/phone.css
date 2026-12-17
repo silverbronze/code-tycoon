@@ -40,7 +40,7 @@
 .ph-facts { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 13px; color: var(--muted); }
 .ph-facts b { color: var(--text); }
 .ph-prompt { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line-2); font-size: 13px; line-height: 1.45; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
-.ph-tstate { font: 600 12px/1 var(--ui); padding: 4px 7px; border-radius: 6px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); background: rgba(0, 0, 0, 0.06); }
+.ph-tstate { font: 600 12px/1 var(--ui); padding: 4px 8px; border-radius: 999px; white-space: nowrap; color: var(--muted); background: rgba(0, 0, 0, 0.06); }
 .ph-tstate.running { color: #fff; background: var(--text); }
 .ph-tstate.needs-you, .ph-tstate.failed { color: #fff; background: var(--red); }
 .ph-task.needs-you, .ph-task.link { cursor: pointer; }
@@ -143,6 +143,13 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .ph-fin { margin-top: 18px; display: flex; flex-direction: column; gap: 8px; }
 .ph-fin-h { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-solid); font: 600 16px var(--ui); color: var(--text); text-align: left; cursor: pointer; }
 .ph-fin-h:active { background: rgba(0, 0, 0, 0.05); }
+.ph-fin-all { display: flex; justify-content: flex-end; }
+/* the desktop's home opens with the cursor in its box: the hint stays until something is typed */
+.phone.home .bd-compose .bd-text:focus::placeholder { color: var(--muted); }
+/* finished, not opened yet (unread.ts) */
+.phone-board :is(.bd-task-row, .bd-item.folded).unread { background: #f1f1f1; }
+.bd-proj > .un-dot { margin-left: 7px; vertical-align: 1px; }
+.un-dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text); }
 .ph-fin-arrow { width: 14px; color: var(--muted); }
 .ph-fin-n { margin-left: auto; font: 13px var(--mono); color: var(--dim); }
 /* home: a plan limit nearly used up (the only number a phone shows) */
@@ -157,6 +164,10 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .phone.desk .ph-logo { height: 28px; }
 .ph-analytics { height: 40px; padding: 0 16px; font-size: 14px; text-decoration: none; }
 .phone.desk .setup { margin: 18px 0 0; }
+/* the task box is what this page is for: it outweighs the cards around it */
+.phone.home.desk .bd-compose { border-color: #8a8a8a; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.07); }
+.phone.home.desk .bd-compose:focus-within { border-color: var(--text); }
+.phone.home.desk .bd-compose .chip.go { padding: 0 22px; font-size: 15px; }
 /* attached files (attach.ts) sit inside the text box, at its top, like Gemini: the tray lies over the box and the text starts under it */
 .phone-board .bd-compose > .att-tray { grid-row: 1; grid-column: 1 / -1; align-self: start; z-index: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 10px 12px 8px; }
 .phone-board .bd-compose > .att-tray + .bd-text { padding-top: 84px; min-height: 150px; }

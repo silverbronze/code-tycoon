@@ -9,8 +9,8 @@ import { db } from './db.mjs';
 import { findTranscript } from './paths.mjs';
 import { withoutTwins } from './gemini.mjs';
 import { readable } from './sessioncopy.mjs';
-import { codexConversation, geminiConversation } from './foreignconv.mjs';
-import { parseConversation, one } from './convparse.mjs';
+import { readMessages } from './convcache.mjs';
+import { one } from './convparse.mjs';
 export { MARK, parseHandoff, toolView, parseConversation } from './convparse.mjs';
 
 // What the indexer kept (prompts and tool calls), no replies.
@@ -37,15 +37,12 @@ function filesOf(sid) {
   const f = findTranscript(sid);
   return f ? [{ file: f, agent: 'claude' }] : [];
 }
-function messagesOf({ file, agent }, cwd) {
-  const text = fs.readFileSync(file, 'utf8');
-  return agent === 'gemini' ? geminiConversation(text, cwd) : (agent === 'codex' ? codexConversation : parseConversation)(text.split('\n'), cwd);
-}
 
 // changes whenever a file of the session grows: the page asks with it and gets { same: true } back
-export function conversationVersion(sid) {
+export const conversationVersion = sid => versionOf(filesOf(sid));
+function versionOf(files) {
   let v = 0;
-  for (const f of filesOf(sid)) { try { const s = fs.statSync(f.file); v += s.size + Math.floor(s.mtimeMs); } catch {} }
+  for (const f of files) { try { const s = fs.statSync(f.file); v += s.size + Math.floor(s.mtimeMs); } catch {} }
   return String(v);
 }
 
@@ -54,24 +51,25 @@ export function conversationVersion(sid) {
 export function conversation(sid, { limit = 400, known = null } = {}) {
   const s = db.prepare('SELECT s.*, p.name project, p.root FROM sessions s LEFT JOIN projects p ON p.id = s.project_id WHERE s.id=?').get(sid);
   if (!s && !known) return null;
-  const files = filesOf(sid);
+  // the version first: a line written while the file is read is then asked for again, not missed
+  const files = filesOf(sid), ver = versionOf(files);
   if (!s) {
     if (!files.length) return null;
     let msgs = [];
-    try { msgs = messagesOf(files[0], known.cwd); } catch {}
+    try { msgs = readMessages(files[0], known.cwd); } catch {}
     if (!msgs.length) return null; // just created: no line of it yet
-    return { session: { ...known, last: msgs.at(-1).ts || known.last, unindexed: true }, total: msgs.length, messages: msgs.slice(-limit), ver: conversationVersion(sid) };
+    return { session: { ...known, last: msgs.at(-1).ts || known.last, unindexed: true }, total: msgs.length, messages: msgs.slice(-limit), ver };
   }
   let msgs;
   if (files.length) {
     msgs = [];
-    for (const f of files) try { msgs.push(...messagesOf(f, s.cwd)); } catch {}
+    for (const f of files) try { msgs = msgs.concat(readMessages(f, s.cwd)); } catch {}
     if (files.length > 1) msgs.sort((a, b) => (a.ts || 0) - (b.ts || 0));
   } else msgs = fromDb(sid);
   const total = msgs.length;
   return {
     session: { id: s.id, pid: s.project_id, project: s.project || (s.root ? path.basename(s.root) : null), title: s.title, cwd: s.cwd, branch: s.branch,
       model: s.model, entrypoint: s.entrypoint, first: s.first_ts, last: s.last_ts, source: files.length ? 'transcript' : 'index' },
-    total, messages: msgs.slice(Math.max(0, total - limit)), ver: conversationVersion(sid),
+    total, messages: msgs.slice(Math.max(0, total - limit)), ver,
   };
 }

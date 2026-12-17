@@ -119,14 +119,14 @@ export class CityView {
   }
 
   private async load() {
-    this.root.appendChild(h('div', { class: 'loading' }, h('div', { class: 'spinner' }), 'Building the city…'));
+    this.root.appendChild(h('div', { class: 'loading' }, h('div', { class: 'map-wait' }, skeleton(4, 'Building the city'), h('p', {}, 'Building the city…'))));
     let city: City, data: Timeline, liveRes: { sessions: LiveSession[] };
     try {
       [city, data, liveRes] = await Promise.all([api.city(this.pid), api.timeline(this.pid, Date.now() - FIRST_LOAD), api.live(this.pid)]);
     } catch (e: any) {
       if (e.status === 409) { // still indexing or untracked
         this.root.innerHTML = '';
-        this.root.appendChild(h('div', { class: 'loading' }, h('div', { class: 'spinner' }), e.body?.indexing ? `Indexing transcripts… ${e.body.indexing.done}/${e.body.indexing.total}` : 'Starting to track this project…'));
+        this.root.appendChild(h('div', { class: 'loading' }, h('div', { class: 'map-wait' }, skeleton(4, 'Reading the project'), h('p', {}, e.body?.indexing ? `Indexing transcripts… ${e.body.indexing.done}/${e.body.indexing.total}` : 'Starting to track this project…'))));
         if (e.body?.untracked) await api.track(this.pid);
         setTimeout(() => { if (!this.disposed) { this.root.innerHTML = ''; this.load(); } }, 1500);
         return;
@@ -304,7 +304,7 @@ export class CityView {
     e.log = h('div', { class: 'list' });
     e.inspect = h('div', { class: 'list' });
     e.digest = h('div', { class: 'list' });
-    e.search = h('input', { class: 'search', placeholder: 'Search tasks, prompts…', oninput: (ev: Event) => { this.logQuery = (ev.target as HTMLInputElement).value.toLowerCase(); this.renderLog(); } }) as HTMLInputElement;
+    e.search = h('input', { class: 'search', placeholder: 'Search tasks, prompts…', 'aria-label': 'Search tasks and prompts', oninput: (ev: Event) => { this.logQuery = (ev.target as HTMLInputElement).value.toLowerCase(); this.renderLog(); } }) as HTMLInputElement;
     e.tabLog = h('button', { class: 'tab on', onclick: () => this.tab('log') }, 'Task log');
     e.tabInspect = h('button', { class: 'tab', onclick: () => this.tab('inspect') }, 'Inspect');
     e.tabDigest = h('button', { class: 'tab', onclick: () => { this.tab('digest'); this.loadDigest(); } }, 'Digest');

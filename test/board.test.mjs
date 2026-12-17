@@ -50,7 +50,7 @@ db.prepare('INSERT INTO board(id, created, v) VALUES(?,?,?)').run('old-answered'
 
 const board = await import('../server/board.mjs');
 await new Promise(r => setImmediate(r)); // the module re-routes saved tasks right after load
-const { refreshProjectNames, create, start, answer, fanOut, boardAction, listBoard, denialAsks, taskOfSession, pendingTask, taskSession, sessionRuns } = board;
+const { refreshProjectNames, create, start, answer, fanOut, boardAction, listBoard, denialAsks, taskOfSession, pendingTask, taskSession, sessionRuns, seeTasks } = board;
 const { conversation } = await import('../server/conversation.mjs');
 const { CLAUDE_PROJECT_DIRS } = await import('../server/paths.mjs');
 const { promptFor } = await import('../server/suggest.mjs');
@@ -71,6 +71,15 @@ const settle = (id, states = ['done', 'failed', 'needs-you', 'stopped']) => unti
 const pn = (o, name) => 'p' + /(?:^|\n)p(\d+): (\S+) /g[Symbol.matchAll](o.prompt).find(m => m[2] === name)?.[1];
 
 // ---------------------------------------------------------------- creating and routing
+// regression: a board task's session was listed in Analytics by the board's instructions, "You are ..."
+test('a session the board runs is listed by its task\'s words', () => {
+  const own = board.asListed({ id: 'sid-oldans', title: null, prompt: 'You are working on one task from a board' });
+  assert.equal(own.title, '[t-oldans] paint it');
+  assert.equal(own.prompt, own.title);
+  const other = { id: 'not-the-boards', title: 'Mine', prompt: 'hello' };
+  assert.equal(board.asListed(other), other);
+});
+
 test('the picked model and effort run the task, and can change before its next run', async () => {
   agent.task('[t-effort]', {}, {});
   const { task: t } = create({ text: '[t-effort] tidy up', pid: P.alpha.pid, model: 'claude-opus-5-5', effort: 'high', autoRun: true });
@@ -612,6 +621,20 @@ test('a report after code with braces is still found', async () => {
   assert.equal(d.state, 'done');
   assert.equal(d.summary, 'Fixed with braces around.');
   assert.equal(d.tldr, 'Fixed.');
+});
+
+test('a finished task is unread until it is looked at, and reading it does not move it in the lists', async () => {
+  agent.task('[t-unread]', {});
+  const { task: t } = create({ text: '[t-unread] tidy', pid: P.plainproj.pid, autoRun: true });
+  await settle(t.id);
+  const lite = () => listBoard({ lite: true }).tasks.find(x => x.id === t.id), was = lite();
+  assert.equal(was.seen, false);
+  await sleep(5);
+  assert.deepEqual(seeTasks([t.id, 'nope']), [t.id]);
+  assert.equal(lite().seen, true);
+  assert.equal(lite().updated, was.updated);
+  assert.equal(JSON.parse(db.prepare('SELECT v FROM board WHERE id=?').get(t.id).v).seen, true);
+  assert.deepEqual(seeTasks([t.id]), []); // read already
 });
 
 // regression: another task merged while the session was resolving, so the result conflicted
