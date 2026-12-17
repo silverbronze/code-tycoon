@@ -154,6 +154,12 @@ async function look({ scene, s, screen }) {
     await pic('rest');
     add(await page.evaluate(() => window.uiGate.still()));
     add(await page.evaluate(() => window.uiGate.steady()));
+    if (!s.turns && !s.grow && !s.send) {
+      add(await page.evaluate(() => window.uiGate.pins()));
+      // pictures of one prompt pinned, and of the next one pushing it out
+      if (shots) for (const off of [200, 60, 30]) if (await page.evaluate(o => window.uiGate.handOff(o), off)) await pic('prompt-' + off);
+      if (shots) await page.evaluate(() => window.uiGate.handOff(null));
+    }
 
     if (s.turns) {
       for (const hash of s.turns) { n++; presses++; add(await page.evaluate(h => window.uiGate.turn(h), hash)); await pic('turn' + n); }

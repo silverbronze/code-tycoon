@@ -243,6 +243,21 @@ function nextLinks(next: Kin[] | undefined, pid: string | null): Child[] {
   return (next || []).map(k => h('div', { class: 'cv-step cv-next none', 'data-key': 'next:' + (k.task || k.sid) }, 'Went on in a fresh session: ', h('a', { href: kinHash(k, pid) }, '“' + (k.title || 'Session') + '”')));
 }
 
+// Each prompt and what came of it stand in a box of their own (.cv-turn): the pinned prompt ends with
+// its turn, so the next one pushes it up and out. In one flat list every prompt stayed pinned at the
+// top, and a long one stuck out under the short one that had taken its place. The box is there for
+// CSS only: morph() redraws what is in it piece by piece (data-turn) and motion.ts looks through it.
+export function turns(...items: Child[]): Child[] {
+  const out: Child[] = [];
+  let turn: HTMLElement | null = null;
+  for (const n of items) {
+    if (n == null || n === false) continue;
+    if (n instanceof HTMLElement && n.matches('.cv-user, .tm-you, .cv-hand')) out.push(turn = h('div', { class: 'cv-turn', 'data-turn': n.dataset.key }));
+    if (turn) turn.append(n); else out.push(n);
+  }
+  return out;
+}
+
 const pre = (s: string) => h('pre', {}, s);
 const diff = (s: string) => h('pre', {}, ...s.split('\n').map(l => h('span', { class: l.startsWith('+ ') || l === '+' ? 'add' : l.startsWith('- ') || l === '-' ? 'del' : l === '…' ? 'gap' : '' }, l + '\n')));
 
@@ -393,13 +408,13 @@ export class ConvBox {
         this.load().then(() => { this.el.scrollTop = this.el.scrollHeight - keep; });
       } }, `Show earlier messages (${more})`) : null,
       d?.session.source === 'index' ? h('div', { class: 'cv-none', 'data-key': 'src' }, 'This session’s file is gone, deleted before Code Tycoon could keep a copy: only your prompts and its tool calls are left.') : null,
-      ...(d?.messages.length ? this.conv.nodes(d.messages, { from: more, live: this.t.live, pid: this.t.pid, sid: this.t.sid, term, kin: d.from })
+      ...turns(...(d?.messages.length ? this.conv.nodes(d.messages, { from: more, live: this.t.live, pid: this.t.pid, sid: this.t.sid, term, kin: d.from })
         : !this.t.text ? [h('div', { class: 'cv-none', 'data-key': 'none' }, 'Nothing in this session yet.')] : [term ? this.conv.you('first', this.t.text) : this.conv.prompt('first', this.t.text, null)]),
       this.t.live ? null : docCards(this.t.sid, d?.docs),
       ...nextLinks(d?.next, this.t.pid),
       term ? h('div', { class: 'cv-work', 'data-key': 'working' }, thinking(this.t.sid || this.t.text.slice(0, 40), this.t.stage || 'Claude is working on it'), h('span', { class: 'tm-meta' }, this.meta())) :
       this.t.live ? h('div', { class: 'cv-work', 'data-key': 'working' }, thinking(this.t.sid || this.t.text.slice(0, 40), this.t.stage || 'Claude is working on it'), this.t.stage ? h('span', { class: 'cv-stage' }, this.t.stage) : null) :
-      this.t.end ? h('div', { class: 'cv-step cv-state ' + this.t.end.dot, 'data-key': 'state' }, ...endLine(this.t.end.text)) : null);
+      this.t.end ? h('div', { class: 'cv-step cv-state ' + this.t.end.dot, 'data-key': 'state' }, ...endLine(this.t.end.text)) : null));
     this.conv.measure();
     if (end && this.el.isConnected) this.el.scrollTop = this.el.scrollHeight;
   }

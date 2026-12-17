@@ -83,6 +83,7 @@ export class Overview {
       const slot = () => h('div', { class: 'ov-slot' });
       this.slots = { head: slot(), usage: slot(), sessions: slot(), llm: slot(), projects: slot() };
       put(this.root, h('span', { class: 'vc-slot' }), this.slots.head, this.ask.el, this.pulse.el, this.slots.usage, this.slots.sessions, this.slots.llm, this.coach.el, this.slots.projects, this.setupAudit.el);
+      dispatchEvent(new Event('vz-view')); // the mic's slot is here only now: until it docked it lay over the page (voice.ts)
       // the header goes in before keepPlace: filled inside it, it pushed what was on screen down
       // and the page opened scrolled past the header (and its Home button)
       morph(this.slots.head, this.head());

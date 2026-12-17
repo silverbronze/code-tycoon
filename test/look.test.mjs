@@ -79,3 +79,9 @@ test('the icons by a prompt box are bare and stand together, the buttons after t
   assert.match(read('foot.ts'), /p\.opts, p\.icons, h\('div', \{ class: 'tp-acts' \}, p\.acts\), p\.send/);
   for (const f of ['board.ts', 'chat.ts']) assert.match(read(f), /fillFoot\(/); // a task's page and a session's: one box
 });
+
+// regression: Analytics draws the mic's slot once its data is here, after the page was announced; the
+// mic floated over the "30 days" button for up to a second
+test('Analytics calls the mic once its slot is there', () => {
+  assert.match(read('overview.ts'), /'vc-slot'[^\n]*\n\s*dispatchEvent\(new Event\('vz-view'\)\)/);
+});
