@@ -55,7 +55,7 @@ test('no card has a red edge', () => {
   const bad = [];
   for (const f of ['board.css', 'phone.css', 'styles.css', 'permcard.css', 'taskpage.css'])
     for (const m of read(f).matchAll(/([^{}]+)\{([^{}]*)\}/g))
-      if (/\.(bd-item|ph-card|ph-task|task\.live|toast\.needs-you)(?![\w-])[^ ]*\s*(,|$)/.test(m[1].trim()) && /(border[\w-]*|box-shadow):[^;]*--red/.test(m[2])) bad.push(f + ' ' + m[1].trim());
+      if (/\.(bd-item|ls-one|task\.live|toast\.needs-you)(?![\w-])[^ ]*\s*(,|$)/.test(m[1].trim()) && /(border[\w-]*|box-shadow):[^;]*--red/.test(m[2])) bad.push(f + ' ' + m[1].trim());
   assert.deepEqual(bad, []);
 });
 
@@ -84,4 +84,19 @@ test('the icons by a prompt box are bare and stand together, the buttons after t
 // mic floated over the "30 days" button for up to a second
 test('Analytics calls the mic once its slot is there', () => {
   assert.match(read('overview.ts'), /'vc-slot'[^\n]*\n\s*dispatchEvent\(new Event\('vz-view'\)\)/);
+});
+
+// regression: on the phone a line of the list had its state and project over the words, as far from its
+// own as from the next one's, and a big "Open session" button; the words were the first line only
+// ("For code tycoon:"), cut at the edge. The user, 2026-12-17: which words belong to which session?
+test('a phone\'s list is lines that are links: the words first, then where it stands', () => {
+  const row = read('listrow.ts');
+  assert.ok(row.indexOf("class: 'ls-title'") < row.indexOf("class: 'ls-meta'"));
+  assert.match(row, /l\.href \? arrow\('right'/);
+  assert.match(read('listrow.css'), /:not\(:first-child[^{]*\{ border-top: 1px solid/);
+  assert.match(read('listrow.css'), /\.ls-title \{[^}]*-webkit-line-clamp: 2/);
+  const board = read('board.ts'), lean = board.slice(board.indexOf('private row('), board.indexOf('// phone: an open task'));
+  assert.match(lean, /lineRow\(\{ title: name \|\| titleOf\(t\)[\s\S]*href: t\.pending \? null : taskHash\(t\.id\)/);
+  assert.doesNotMatch(lean.slice(lean.indexOf('!isOpen')), /openBtn/);
+  for (const f of ['board.ts', 'phone.ts']) assert.match(read(f), /lineRow\(/, f);
 });

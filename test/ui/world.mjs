@@ -100,6 +100,10 @@ export async function makeWorld({ root, dist }) {
     // how far finished work got: live, committed, not shipped, stopped (landmark.ts)
     task('uilive', 'Show the delivery date in the cart', { sid: SIDS.task, runs: [run], tldr: 'The cart shows the date.', wt: { dir: '', branch: 'task/uilive', base: 'main', top: proj, merge: { state: 'merged', into: 'main' } }, ship: { state: 'live', tries: 0, shas: ['abc1234'], files: [], at: now, proof: { why: 'answers with the new commit', url: null, sha: 'abc1234', shot: false, checked: true, at: now } } }),
     task('uicommit', 'Write down how the cart counts', { sid: SIDS.task, runs: [run], tldr: 'It is written down.', seen: false, wt: { dir: '', branch: 'task/uicommit', base: 'main', top: proj, merge: { state: 'merged', into: 'main' } }, ship: { state: 'off', tries: 0, shas: ['abc1235'], files: [], at: now } }),
+    // its first line says nothing, and one change in two projects
+    task('uilong', 'For the demo shop:\nthe list of orders is hard to read on a phone, show the customer first and the number of the order under it', { sid: SIDS.task, runs: [run], seen: false, tldr: 'The customer stands first.' }),
+    task('uifan1', 'Add the new footer to every shop', { sid: SIDS.task, runs: [run], group: { id: 'uifan', i: 0, n: 2, fan: true, source: 'Add the new footer to every shop' } }),
+    task('uifan2', 'Add the new footer to every shop', { project: 'demo-blog', sid: SIDS.task, runs: [run], group: { id: 'uifan', i: 1, n: 2, fan: true, source: 'Add the new footer to every shop' } }),
     task('uistop', 'Try another font for the prices', { state: 'stopped', sid: SIDS.task, runs: [run] }),
     task('uifail', 'Move the images to the new bucket', { state: 'failed', sid: SIDS.task, runs: [run], error: 'The bucket refused the upload: access denied.' }),
   ];
