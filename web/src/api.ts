@@ -7,6 +7,7 @@ export interface Project {
   kind?: 'project' | 'folder'; why?: string;
 }
 // Share of the plan's weekly limit (server/planshare.mjs). mode 'api': no plan login, show dollars.
+import { BEAT, GRACE, Pulse, WRITE_GRACE, cut } from './line';
 import type { ModelData, ModelGroup, ModelOption, ProjectModel } from './modelchoice';
 export interface PlanUsage {
   mode: 'plan' | 'api' | 'unknown'; plan?: string | null; percent?: number; start?: number; resets?: number; cost?: number;
@@ -550,24 +551,47 @@ export class Live {
   private pid: string | null = null;
   private quiet = false;
   private retry = 500;
+  // a socket can be dead and say it is open (line.ts): no answer, and a new one takes its place, with
+  // everything that waited on the old line asked again
+  private pulse = new Pulse(() => this.send({ type: 'ping' }), () => { cut(Date.now()); this.renew(); });
+  private hid = 0;
   constructor() {
     this.connect();
-    // a phone suspends the page in the background and the socket usually dies with it: on the
-    // way back, reconnect at once instead of waiting out the backoff
+    // a phone suspends the page in the background and its connections usually die with it
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && this.ws && this.ws.readyState > 1) { this.retry = 500; clearTimeout(this.again); this.connect(); }
+      if (document.visibilityState !== 'visible') { this.hid = Date.now(); return; }
+      this.woke(this.hid ? Date.now() - this.hid : 0);
     });
+    addEventListener('online', () => this.woke(60e3)); // another network: the old connections are gone
+    setInterval(() => { if (document.visibilityState === 'visible' && this.ws?.readyState === 1) this.pulse.ask(); }, BEAT);
   }
+  // back on screen after `ms`
+  private woke(ms: number) {
+    // reconnect at once instead of waiting out the backoff
+    if (this.ws && this.ws.readyState > 1) this.renew();
+    else if (this.ws?.readyState === 1) this.pulse.ask(GRACE);
+    if (ms < 3000) return;
+    const at = Date.now();
+    setTimeout(() => cut(at), GRACE);
+    if (ms >= 30e3) setTimeout(() => cut(at, true), WRITE_GRACE);
+  }
+  private renew() { this.retry = 500; clearTimeout(this.again); this.connect(); }
+  private send(o: unknown) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(o)); }
   private again = 0;
   private connect() {
+    const old = this.ws;
     const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
     this.ws = ws;
-    ws.onopen = () => { this.retry = 500; this.subscribe(this.pid, this.quiet); this.handlers.forEach(h => h({ type: 'connected' })); };
-    ws.onmessage = e => { const m = JSON.parse(e.data); this.handlers.forEach(h => h(m)); };
-    ws.onclose = () => { if (this.ws !== ws) return; this.handlers.forEach(h => h({ type: 'disconnected' })); this.again = window.setTimeout(() => this.connect(), this.retry = Math.min(this.retry * 2, 8000)); };
+    this.pulse.stop();
+    if (old && old.readyState <= 1) old.close(); // its handlers see that it is not the one any more
+    // an attempt made while there was no network can hang as well
+    const slow = setTimeout(() => { if (this.ws === ws && ws.readyState === 0) this.connect(); }, 20e3);
+    ws.onopen = () => { clearTimeout(slow); if (this.ws !== ws) return; this.retry = 500; this.subscribe(this.pid, this.quiet); this.send({ type: 'ping' }); this.handlers.forEach(h => h({ type: 'connected' })); };
+    ws.onmessage = e => { if (this.ws !== ws) return; const m = JSON.parse(e.data); this.pulse.heard(m.type === 'pong'); if (m.type !== 'pong') this.handlers.forEach(h => h(m)); };
+    ws.onclose = () => { clearTimeout(slow); if (this.ws !== ws) return; this.pulse.stop(); this.handlers.forEach(h => h({ type: 'disconnected' })); this.again = window.setTimeout(() => this.connect(), this.retry = Math.min(this.retry * 2, 8000)); };
   }
   // quiet: a page without a map, which needs no map events (server/index.mjs QUIET_OK)
-  subscribe(pid: string | null, quiet = false) { this.pid = pid; this.quiet = quiet; if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ type: 'subscribe', pid, quiet })); }
+  subscribe(pid: string | null, quiet = false) { this.pid = pid; this.quiet = quiet; this.send({ type: 'subscribe', pid, quiet }); }
   on(h: Handler) { this.handlers.push(h); return () => { this.handlers = this.handlers.filter(x => x !== h); }; }
 }
 export const live = new Live();

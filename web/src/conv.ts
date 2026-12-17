@@ -320,12 +320,13 @@ export class ConvBox {
     // a run that has just begun has its prompt and nothing else yet: no wait to show
     this.data = keptConv(t.sid, this.limit); this.loading = !!t.sid && !this.data && !t.fresh;
     if (this.place.was && !this.place.was.end) this.follow.on = false; // it was being read further up
-    this.stop = every(1500, () => { if ((this.t.live || this.t.own) && (this.t.term || (this.beat = !this.beat))) this.load(); });
+    this.stop = every(1500, () => { if ((this.t.live || this.t.own || this.lost) && (this.t.term || (this.beat = !this.beat))) this.load(); });
     // the terminal's clock, by itself: no redraw a second
     this.tock = every(1000, () => { const m = this.t.term && this.list.querySelector('.tm-meta'); if (m) m.textContent = this.meta(); });
     this.draw(); this.load();
     if (this.data) queueMicrotask(() => { if (this.data) this.onData(this.data); });
   }
+  private lost = false; // the first answer did not come (a dead line, a busy server): asked again
   private beat = false; // folded, it asks every other time
   private meta() {
     const m = this.t.term;
@@ -372,13 +373,14 @@ export class ConvBox {
     try {
       const r = await api.conversation(sid, this.limit, this.data?.ver || '');
       if (sid !== this.t.sid) return;
-      this.gone = false; this.failed = null;
+      this.gone = false; this.failed = null; this.lost = false;
       const first = this.loading; this.loading = false;
       // reading further up: what is on screen stays, though the server sends a later stretch
       if (!('same' in r)) { this.data = this.follow.on || !this.data ? r : keepRead(this.data, r); keepConv(sid, this.data, this.limit); this.onData(this.data); this.draw(); }
       if (first) this.onReady();
     } catch (e: any) {
       if (sid !== this.t.sid || this.data) return;
+      this.lost = e.status !== 404;
       const first = this.loading; this.loading = false;
       if (this.t.own && this.t.fresh && e.status === 404) return; // it has only just been started
       if (e.status === 404) this.gone = true;
