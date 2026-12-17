@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, tx, kvGet, kvSet } from './db.mjs';
-import { TRANSCRIPT_DIRS, SUMMARIZER_CWD, agentFiles, claudeIds, slugFor, norm, key, projectId, baseName, isTempPath } from './paths.mjs';
+import { SUMMARIZER_CWD, transcriptFolders, claudeIds, slugFor, norm, key, projectId, baseName, isTempPath } from './paths.mjs';
 import { quickSkip, parseRecord, redact, toolResults, resultText, clipResult, checkKind } from './transcript.mjs';
 import { isCodexFile, codexFiles, codexCwd, codexSlug, codexSessionId, codexQuickSkip, codexLegacy, parseCodexRecord } from './codex.mjs';
 import { isGeminiFile, geminiFiles, geminiCwd, geminiSlug, geminiIds, geminiQuickSkip, setGeminiRoots, isOldGemini, geminiLines, parseGeminiRecord } from './gemini.mjs';
@@ -25,7 +25,9 @@ if (!kvGet('redacted-v1')) {
 const CHUNK = 8 * 1024 * 1024;
 
 // Read the cwd a transcript folder belongs to from the head of its first file.
+const folderCwds = new Map(); // folder -> cwd, once found: it never changes
 function folderCwd(dir, files) {
+  if (folderCwds.has(dir)) return folderCwds.get(dir);
   for (const f of files.slice(0, 5)) {
     let fd;
     try {
@@ -33,28 +35,20 @@ function folderCwd(dir, files) {
       const buf = Buffer.alloc(256 * 1024);
       const n = fs.readSync(fd, buf, 0, buf.length, 0);
       const m = /"cwd":"((?:[^"\\]|\\.)+)"/.exec(buf.toString('utf8', 0, n));
-      if (m) return norm(JSON.parse('"' + m[1] + '"'));
+      if (m) { const cwd = norm(JSON.parse('"' + m[1] + '"')); folderCwds.set(dir, cwd); return cwd; }
     } catch {} finally { if (fd !== undefined) fs.closeSync(fd); }
   }
   return null;
 }
 
 // Map every transcript folder to a project and refresh project byte totals.
-export function discover() {
+// folders: the listing when the caller has it (the server's, from the scan thread: scan.mjs).
+export function discover(folders = transcriptFolders()) {
   const known = new Map(db.prepare('SELECT slug, project_id FROM transcripts GROUP BY slug').all().map(r => [r.slug, r.project_id]));
   const out = new Map(); // projectId -> {root, files:[]}
-  const dirs = [];
-  for (const base of TRANSCRIPT_DIRS) {
-    try { for (const d of fs.readdirSync(base, { withFileTypes: true })) if (d.isDirectory()) dirs.push({ name: d.name, dir: path.join(base, d.name) }); } catch {}
-  }
-  for (const d of dirs) {
+  for (const d of folders) {
     if (d.name.toLowerCase() === SUMMARIZER_SLUG) continue;
-    const dir = d.dir;
-    const files = [];
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (e.isFile() && e.name.endsWith('.jsonl')) files.push(path.join(dir, e.name));
-      else if (e.isDirectory()) files.push(...agentFiles(path.join(dir, e.name, 'subagents')));
-    }
+    const dir = d.dir, files = d.files.map(f => f.file);
     if (!files.length) continue;
     let pid = known.get(d.name), root = null;
     if (!pid) { root = folderCwd(dir, files.filter(f => path.dirname(f) === dir)); if (!root) continue; pid = projectId(root); }
@@ -63,7 +57,7 @@ export function discover() {
     if (!out.has(pid)) out.set(pid, { root: root || db.prepare('SELECT root FROM projects WHERE id=?').get(pid)?.root || folderCwd(dir, files.filter(f => path.dirname(f) === dir)) || null, slugs: new Set(), files: [] });
     const p = out.get(pid);
     p.slugs.add(d.name);
-    for (const f of files) p.files.push({ file: f, slug: d.name });
+    for (const f of d.files) p.files.push({ file: f.file, slug: d.name, size: f.size });
   }
   // Codex keeps its sessions by date, not by project: each rollout names its cwd.
   // Gemini keeps them per project folder, named in tmp/<project>/.project_root.
@@ -82,7 +76,7 @@ export function discover() {
   tx(() => {
     for (const [pid, p] of out) {
       let bytes = 0;
-      for (const f of p.files) { try { f.size = fs.statSync(f.file).size; bytes += f.size; } catch { f.size = 0; } }
+      for (const f of p.files) { try { f.size ??= fs.statSync(f.file).size; bytes += f.size; } catch { f.size = 0; } }
       up.run(pid, p.root, baseName(p.root || pid), bytes);
     }
   });
