@@ -214,13 +214,13 @@
   async function grow(list, { hold = null, each = null, next } = {}) {
     const el = document.querySelector(list), bad = new Map(), at = 'a new step';
     const add = (rule, say, t) => { if (!bad.has(rule)) bad.set(rule, { rule, at, say: `${say} (${t} ms after it came)` }); };
-    const came = new Promise(r => { const o = new MutationObserver(ms => { if (ms.some(m => [...m.addedNodes].some(n => n.nodeType === 1 && !n.matches('[aria-hidden=true]')))) { o.disconnect(); r(true); } }); o.observe(el, { childList: true }); setTimeout(() => { o.disconnect(); r(false); }, 8000); });
+    const came = new Promise(r => { const o = new MutationObserver(ms => { if (ms.some(m => [...m.addedNodes].some(n => n.nodeType === 1 && !n.matches('[aria-hidden=true]')))) { o.disconnect(); r(true); } }); o.observe(el, { childList: true, subtree: true }); setTimeout(() => { o.disconnect(); r(false); }, 8000); });
     await next();
     if (!await came) return { bad: [], none: true };
     await tick();
     const anims = playing(); for (const a of anims) a.pause();
     const end = Math.max(0, ...anims.map(a => a.effect.getComputedTiming().endTime)), to = hold ?? end;
-    const work = () => el.querySelector(':scope > [data-key=working]')?.getBoundingClientRect().top ?? null;
+    const work = () => el.querySelector('[data-key=working]')?.getBoundingClientRect().top ?? null;
     let y = null;
     for (let t = 0; t <= to; t += STEP) {
       for (const a of anims) a.currentTime = Math.min(t, a.effect.getComputedTiming().endTime - 0.01);
@@ -232,6 +232,32 @@
     }
     if (hold == null) await rest();
     return { bad: [...bad.values()], ms: Math.round(end) };
+  }
+
+  // Read past each prompt: one prompt is pinned at a time. The next one pushes it up, none shows under
+  // or behind another (a long one stuck out under the short one that had taken its place).
+  async function pins() {
+    const bad = new Map(), first = document.querySelector('.cv-user'); if (!first) return [];
+    const sc = scrollerOf(first), was = sc.scrollTop;
+    sc.scrollTop = 0;
+    const box = sc === document.scrollingElement ? 0 : sc.getBoundingClientRect().top, ends = [...sc.querySelectorAll('.cv-user')].slice(1, 6).map(e => e.getBoundingClientRect().top - box);
+    for (const y of ends.flatMap(e => [e - 60, e - 20, e + 1, e + 40])) {
+      sc.scrollTop = y;
+      const all = [...sc.querySelectorAll('.cv-user')].filter(e => !e.closest('[aria-hidden=true]')).map(e => ({ e, r: e.getBoundingClientRect() }));
+      for (let i = 1; i < all.length; i++) { const a = all[i - 1], b = all[i], at = nameOf(a.e), over = a.r.bottom - b.r.top; if (over > 1 && !bad.has(at)) bad.set(at, { rule: 'prompts-stack', at, say: `${px(over)} of it lie behind the next prompt, scrolled to ${px(y)}` }); }
+    }
+    sc.scrollTop = was; await rest();
+    return [...bad.values()];
+  }
+
+  // for a picture: the second prompt stands that far under the top (null: back to where it was)
+  let before = null;
+  function handOff(off) {
+    const p = document.querySelectorAll('.cv-user')[1]; if (!p) return false;
+    const sc = scrollerOf(p); before ??= sc.scrollTop;
+    if (off == null) { sc.scrollTop = before; before = null; return true; }
+    sc.scrollTop = 0; sc.scrollTop = p.getBoundingClientRect().top - sc.getBoundingClientRect().top - off;
+    return true;
   }
 
   // The words of work under way take turns: what stands after them (the time, the stage) and the line
@@ -356,5 +382,5 @@
     return el.contains(document.elementFromPoint(p.x, p.y)) ? p : null;
   }
 
-  window.uiGate = { buttons, looks, aim, turn, steady, arrows, poppers, pop, popped, still, film, grow, rest, toggles, get, layout, scrollerOf, nameOf, pending: () => document.querySelectorAll('.vz-skel').length };
+  window.uiGate = { pins, handOff, buttons, looks, aim, turn, steady, arrows, poppers, pop, popped, still, film, grow, rest, toggles, get, layout, scrollerOf, nameOf, pending: () => document.querySelectorAll('.vz-skel').length };
 })();

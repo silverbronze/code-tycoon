@@ -18,7 +18,7 @@ import { titleTab } from './tabs';
 import { keepDraft, stash, unstash } from './drafts';
 import { moving, opening, showEl } from './motion';
 import { GitChip } from './gitchip';
-import { ConvList, docCards } from './conv';
+import { ConvList, docCards, turns } from './conv';
 import { Place } from './place';
 import { goBack } from './nav';
 import { isPhone } from './phonemq';
@@ -278,9 +278,9 @@ export class ChatView {
         `Show ${Math.min(more, 1000)} earlier messages (${more} not shown)`) : null,
       s.source === 'index' ? h('div', { class: 'ch-note', 'data-key': 'src' }, 'This session’s file is gone, deleted before Code Tycoon could keep a copy: only your prompts and its tool calls are left.') : null,
       !d.messages.length ? h('div', { class: 'ch-empty' }, 'Nothing in this session yet.') : null,
-      ...this.conv.nodes(d.messages, { from: more, live: d.state === 'working' || d.state === 'needs-you', pid: this.pid, sid: this.sid }),
+      ...turns(...this.conv.nodes(d.messages, { from: more, live: d.state === 'working' || d.state === 'needs-you', pid: this.pid, sid: this.sid }),
       docCards(this.sid, d.docs),
-      d.state === 'working' || this.sentAt ? h('div', { class: 'ch-working', 'data-key': 'working' }, thinking(this.sid, 'Claude is working on it')) : null);
+      d.state === 'working' || this.sentAt ? h('div', { class: 'ch-working', 'data-key': 'working' }, thinking(this.sid, 'Claude is working on it')) : null));
     this.conv.measure();
   }
 }

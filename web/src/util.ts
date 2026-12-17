@@ -26,7 +26,8 @@ export function morph(el: Element, ...children: Child[]) {
   patch(el, fresh);
   return el;
 }
-const keyOf = (n: Node) => n instanceof Element ? n.getAttribute('data-key') : null;
+// data-turn: a box around keyed items that is no item itself (a turn of a conversation, conv.ts)
+const keyOf = (n: Node) => n instanceof Element ? n.getAttribute('data-key') ?? n.getAttribute('data-turn') : null;
 // data-side: an element another module put next to a morphed one (the attachment tray in front
 // of its prompt box, attach.ts). morph never compares it, removes it or counts it.
 const SIDE = '[data-side]';
@@ -72,8 +73,8 @@ function patchKids(el: Element, fresh: Node[]) {
     if (!o || n.isConnected) { changed = true; return { n, how: 'new' }; }
     if (sig(o) === sig(n)) { if (o !== old[i]) changed = true; return { n, o, how: 'keep' }; }
     changed = true;
-    // a drawer (data-fold) is keyed, but only a box around keyed items: the ones in it are kept too
-    if ((k == null || n instanceof Element && n.hasAttribute('data-fold')) && o instanceof Element && n instanceof Element && plain(o, n)) return { n, o, how: 'patch' };
+    // a drawer (data-fold) or a turn is keyed, but only a box around keyed items: the ones in it are kept too
+    if ((k == null || n instanceof Element && n.matches('[data-fold], [data-turn]')) && o instanceof Element && n instanceof Element && plain(o, n)) return { n, o, how: 'patch' };
     return { n, how: 'new' };
   });
   if (changed) for (const s of steps) if (s.o && s.o !== s.n && keyOf(s.n) == null && loose(s.o)) { s.how = 'new'; s.o = undefined; }
