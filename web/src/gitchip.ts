@@ -14,7 +14,7 @@ const icon = () => { const s = h('i', { class: 'git-i', 'aria-hidden': 'true' })
 
 export class GitChip {
   private count = h('b', {});
-  el = h('button', { class: 'chip git-chip', type: 'button', hidden: true, 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: () => this.pop ? this.close() : this.open() }, icon(), this.count);
+  el = h('button', { class: 'icon-btn git-chip', type: 'button', hidden: true, 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: () => this.pop ? this.close() : this.open() }, icon(), this.count);
   private g: GitStatus | null = null;
   private pop: HTMLElement | null = null;
   private stop: () => void;

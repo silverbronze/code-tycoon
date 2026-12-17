@@ -1,6 +1,5 @@
 /* the git chip of a session or a task (gitchip.ts) */
-.chip.git-chip { display: inline-flex; align-items: center; gap: 6px; flex: none; cursor: pointer; color: var(--text); }
-.chip.git-chip[hidden] { display: none; }
+.git-chip[hidden] { display: none; }
 .git-i { display: inline-flex; flex: none; }
 .git-chip b { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .git-chip.warn, .git-chip.warn b { color: var(--red); }

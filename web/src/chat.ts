@@ -341,11 +341,11 @@ class Composer {
     this.modes = h('div', { class: 'ch-modes', role: 'radiogroup', 'aria-label': 'How to send it' });
     this.hint = h('div', { class: 'ch-hint' });
     this.modeBtn = h('button', { class: 'ch-modebtn', 'aria-haspopup': 'true', 'aria-expanded': 'false', title: 'How to send it', onclick: () => this.showModes(!this.modesOpen) }, this.modeName, arrow('up')) as HTMLButtonElement; // they open above it
-    this.meta = h('div', { class: 'ch-cmeta' }, this.permBox, this.modeBtn, this.modes, this.hint, view.phone ? null : view.git.el, this.cityBox, sendTip());
+    this.meta = h('div', { class: 'ch-cmeta' }, this.permBox, this.modeBtn, this.modes, this.hint, this.cityBox, sendTip());
     this.ta.addEventListener('keydown', e => { if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); this.setPerm(nextPerm(this.perm || 'full')); } });
     this.setPerm(null);
     this.el = h('div', { class: 'ch-compose' }, h('div', { class: 'ch-ccol' }, this.aimEl,
-      h('div', { class: 'ch-cbox' }, this.ta, view.phone ? null : h('span', { class: 'vc-slot' }), attachButton(() => this.ta, 'ch-attach'), this.sendBtn), this.meta));
+      h('div', { class: 'ch-cbox' }, this.ta, h('div', { class: 'box-icons' }, view.phone ? null : h('span', { class: 'vc-slot' }), attachButton(() => this.ta), view.phone ? null : view.git.el), this.sendBtn), this.meta));
     attachable(this.el);
     autoGrow(this.ta);
     this.ta.addEventListener('keydown', e => {
