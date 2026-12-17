@@ -8,7 +8,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { readMessages } from '../server/convcache.mjs';
 import { parseConversation } from '../server/convparse.mjs';
-import { transcriptFolders } from '../server/paths.mjs';
+import { norm, transcriptFolders } from '../server/paths.mjs';
 import { scanFolders } from '../server/scan.mjs';
 import { discover } from '../server/indexer.mjs';
 import { db } from '../server/db.mjs';
@@ -93,6 +93,14 @@ test('the replies say what Merge would do, in the main folder and in a worktree'
   assert.deepEqual(by['s-main'].merge, { kind: 'main', branch: base, files: [], count: 0, can: false });
   assert.deepEqual(by['s-side'].merge, { kind: 'worktree', branch: 'side', base, dirty: 1, ahead: 1, can: true });
   assert.equal(by['s-side'].text, 'Done.');
+  // what it wrote is in git, with nothing of it left open: its work is committed
+  commit(top, { 'Src/Done.ts': 'x\n' });
+  add('s-landed', top); add('s-outside', top);
+  const wrote = (sid, file) => db.prepare("INSERT INTO events(session_id, project_id, ts, kind, path) VALUES(?,?,?,'write',?)").run(sid, 'p-open', Date.now(), norm(file));
+  wrote('s-landed', path.join(top, 'Src', 'Done.ts')); wrote('s-outside', path.join(path.dirname(top), 'notes.md'));
+  const now = Object.fromEntries((await listReplies()).replies.map(r => [r.sid, r.merge]));
+  assert.equal(now['s-landed'].landed, true);
+  assert.equal(now['s-outside'].landed, undefined);
   const r = await repliesAction('s-side', 'merge');
   assert.match(r.done || r.error, /^Merged side into /);
   assert.ok(fs.existsSync(path.join(top, 'b.txt')) && fs.existsSync(path.join(top, 'c.txt')));

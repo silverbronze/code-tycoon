@@ -342,8 +342,8 @@ async function get<T>(url: string): Promise<T> {
 }
 // The last reply of a finished turn in one of your own sessions (server/replies.mjs)
 export type ReplyMerge =
-  | { kind: 'worktree'; branch: string; base: string; dirty: number; ahead: number; can: boolean }
-  | { kind: 'main'; branch: string; files: string[]; count: number; can: boolean }
+  | { kind: 'worktree'; branch: string; base: string; dirty: number; ahead: number; can: boolean; landed?: boolean } // landed: what it wrote is in the main branch
+  | { kind: 'main'; branch: string; files: string[]; count: number; can: boolean; landed?: boolean }
   | { kind: 'none'; why: string; can: false };
 export type Reply = {
   sid: string; pid: string; project: string; title: string | null; prompt: string; at: number;

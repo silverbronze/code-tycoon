@@ -1,10 +1,10 @@
 // Click feedback for every button in the app, without touching each one.
 //
-// A click (or a send key in a box, or a changed select/checkbox) opens a short claim window. Any
+// A click (or Enter in a one-line field, or a changed select/checkbox) opens a short claim window. Any
 // fetch() started inside it, and any promise handed to busyWhile() (a lazy page load), belongs
 // to that control: if the work is still running after SHOW_AFTER ms, a soft light sweeps across
 // the control (the app is working on it, no spinner, no page bar) until all of it settles, then
-// a ✓ (or a red ✕ when a response failed) pops on it. Every press also gets an instant ripple
+// a ✓ (or a red ✕ when the change failed) pops on it. Every press also gets an instant ripple
 // from the finger/pointer (press()), so a tap answers before any network does.
 //
 // Only work that changes something (a POST/PUT/PATCH/DELETE) gets the ✓ / ✕. Reads (GETs, lazy
@@ -47,10 +47,12 @@ export class Tracker<T> {
     for (const j of this.jobs.values()) if (!j.shown && this.now() - j.started >= (j.write ? SHOW_AFTER : READ_SHOW_AFTER)) { j.shown = true; this.hooks.show(j.owner); }
     this.hooks.idle(this.shownCount() > 0);
   }
-  end(owner: T, ok: boolean) {
+  // write: what ended was a change. A read that failed beside it (a poll of the page) is not the
+  // click's failure: a sent prompt got a red ✕ for it
+  end(owner: T, ok: boolean, write = false) {
     const j = this.jobs.get(owner);
     if (!j) return;
-    if (!ok) j.failed = true;
+    if (!ok && write) j.failed = true;
     if (--j.n > 0) return;
     this.jobs.delete(owner);
     // a read just clears (null): only a change of state earns a ✓ / ✕
@@ -63,6 +65,11 @@ export class Tracker<T> {
 // The home, a task and a session open the moment they are clicked: the page is the answer, and what it
 // reads for itself is not the link's work (a sweep ran over the row just left).
 export const opensPage = (href: string | null) => !!href && /^#(\/?$|\/task\/|\/doc\/|\/p\/[^/]+\/chat\/)/.test(href);
+
+// The buttons that send a prompt box (the key that does is enter.ts). The page itself shows a prompt on
+// its way (the box is held, the conversation goes on) and says in words when it did not go out, so
+// nothing is drawn over the box: a sweep there looked like another text field flashing in its place.
+export const SENDS = '.bd-send, .ch-send, .tp-row > .chip.go';
 
 // ---- DOM glue ----
 
@@ -202,7 +209,7 @@ function own<T>(p: Promise<T>, okOf: (v: T) => boolean = () => true, write = fal
   t.begin(owner, write);
   setTimeout(() => t.tick(), SHOW_AFTER + 5);
   setTimeout(() => t.tick(), READ_SHOW_AFTER + 5);
-  p.then(v => t.end(owner, okOf(v)), () => t.end(owner, false));
+  p.then(v => t.end(owner, okOf(v), write), () => t.end(owner, false, write));
   return p;
 }
 
@@ -219,16 +226,17 @@ export function installBusy() {
   const t = tracker;
   const note = (target: EventTarget | null) => {
     const el = target instanceof Element ? target.closest(CONTROL) : null;
-    if (el && opensPage(el.getAttribute('href'))) { t.release(); return; }
+    if (el && (el.matches(SENDS) || opensPage(el.getAttribute('href')))) { t.release(); return; }
     if (el && !(el as HTMLButtonElement).disabled) t.clicked(spotOf(el));
   };
   addEventListener('pointerdown', press, true);
   addEventListener('click', e => note(e.target), true);
   addEventListener('change', e => note(e.target), true);
-  // Ctrl+Enter in a prompt box (enter.ts), or Enter in a one-line field, sends it: the box is the control
+  // Enter in a one-line field sends it: the field is the control. A prompt box shows its own send (SENDS)
   addEventListener('keydown', e => {
     if (e.key !== 'Enter' || !(e.target instanceof HTMLElement)) return;
-    if (e.target.matches('input') || e.target.matches('textarea') && isSend(e)) t.clicked(spotOf(e.target));
+    if (e.target.matches('textarea') && isSend(e)) t.release();
+    else if (e.target.matches('input')) t.clicked(spotOf(e.target));
   }, true);
   const orig = window.fetch.bind(window);
   const writes = (a: Parameters<typeof fetch>) => !/^(GET|HEAD)$/i.test(a[1]?.method ?? (a[0] instanceof Request ? a[0].method : 'GET'));

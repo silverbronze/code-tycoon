@@ -21,6 +21,8 @@
 .sd-row:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .sd-top { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; color: var(--muted); }
 .sd-top .bd-state { flex: none; padding: 3px 7px; font-size: 12px; }
+/* a narrow sidebar keeps the room for the project's name: the icon alone says it */
+@media (max-width: 1100px) { .sd-top .bd-state.done.land { padding: 3px 5px; } .sd-top .bd-state.done.land > .ld-w { display: none; } }
 .sd-proj { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sd-age { flex: none; color: var(--dim); white-space: nowrap; }
 .sd-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 5px; line-height: 1.35; overflow-wrap: anywhere; }

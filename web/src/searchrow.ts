@@ -3,7 +3,7 @@
 import type { FoundChat, SearchResult } from './api';
 import { chatHash } from './phonelist';
 import { taskHash } from './routes';
-import { STATE } from './taskstate';
+import { STATE, type Land } from './taskstate';
 
 // a text cut at its marks: [piece, is it one of the typed words]
 export function pieces(text: string, hits: [number, number][]): [string, boolean][] {
@@ -20,14 +20,14 @@ export function pieces(text: string, hits: [number, number][]): [string, boolean
 }
 
 // the row a list on the same page has for it (sidelist.ts): its state is the fresher one
-export type Known = { cls: string; label: string };
-export type FoundRow = { key: string; href: string | null; cls: string; label: string; project: string; title: [string, boolean][]; name: string; at: number | null; more: number;
+export type Known = { cls: string; label: string; land?: Land | null };
+export type FoundRow = { key: string; href: string | null; cls: string; label: string; land: Land | null; project: string; title: [string, boolean][]; name: string; at: number | null; more: number;
   previews: { who: string; mine: boolean; text: [string, boolean][] }[] };
 export function foundRow(r: FoundChat, known?: (key: string) => Known | undefined, max = 2): FoundRow {
   const key = r.task ? 't:' + r.task : 's:' + r.s, k = known?.(key);
   const name = r.title || 'Session ' + String(r.s || '').slice(0, 8), shown = r.previews.slice(0, max);
   return { key, href: r.task ? taskHash(r.task) : r.pid && r.s ? chatHash(r.pid, r.s) : null,
-    cls: k?.cls || r.state || 'done', label: k?.label || (r.state ? STATE[r.state] : 'Finished'), project: r.project || '', name, title: r.title ? pieces(r.title, r.titleHits) : [[name, false]], at: r.ts,
+    cls: k?.cls || r.state || 'done', label: k?.label || (r.state ? STATE[r.state] : 'Finished'), land: k?.land || null, project: r.project || '', name, title: r.title ? pieces(r.title, r.titleHits) : [[name, false]], at: r.ts,
     more: Math.max(0, r.hits - shown.length),
     previews: shown.map(p => ({ who: p.role === 'user' ? 'You' : 'Reply', mine: p.role === 'user', text: pieces(p.text, p.hits) })) };
 }

@@ -14,7 +14,7 @@ import { permSwitch, permHint, permDefault, rememberPerm, type PermMode } from '
 import { modelPick, taskModelPick } from './modelpick';
 import { effortLabel, usualModel, type ModelData } from './modelchoice';
 import { chatHash, sessionOf, foldReply, phoneReply, showsAsWorking } from './phonelist';
-import { barOf, nextOf, termOf, isOf, ofTask, STATE, canMerge, chipOf, dotOf, queuedLine, canDelete, canClose, shipBusy, shipNowTip, stuck, unmerged, waits, stopAsk, hasDetails, planShown } from './taskstate';
+import { barOf, nextOf, termOf, isOf, ofTask, STATE, canMerge, chipOf, dotOf, queuedLine, canDelete, canClose, shipBusy, shipNowTip, stuck, unmerged, waits, stopAsk, hasDetails, planShown, LAND, landOf, landOfAll, landOfReply } from './taskstate';
 import { askStop, recheckStop, stopButton } from './stopask';
 import { withoutSessions } from './sessiontasks';
 import { pickAuto, sugBox, type SugCand } from './autosug';
@@ -27,8 +27,9 @@ import { arrived, notSent } from './opentask';
 import { ConvBox } from './conv';
 import { md } from './md';
 import { GitChip } from './gitchip';
-import { finishedCount } from './phonelist';
+import { finishedCount, needsAnswer } from './phonelist';
 import { isFinished } from './taskstate';
+import { landIcon, statePill } from './landmark';
 import { looking, markRead, readAllButton, replyUnread, taskUnread, unreadDot } from './unread';
 import { isPhone } from './phonemq';
 import { glide, showEl, swap } from './motion';
@@ -709,12 +710,13 @@ export class BoardPanel {
     const sug = r.canFollow && !running && r.text ? this.suggestable(note, key, 'reply', r.sid, `${r.at}:${r.follow?.at || 0}`, FOLLOW_HINT, !asks.length) : null;
     const send = async () => { const v = this.said(note, 'reply:' + r.sid); if (v == null) return; await this.replyAct(r, 'follow', { note: v }); this.sent(note, 'reply:' + r.sid); };
     const open = () => { location.hash = '#/p/' + encodeURIComponent(r.pid) + '/chat/' + encodeURIComponent(r.sid); };
+    const land = needsAnswer(r.text) ? null : landOfReply(r);
     // phone: the title only (the project and what you asked); a tap unfolds the reply and its buttons
     const phone = !!this.opts.phone;
     if (phone && foldReply({ asks: asks.length, running, failed: !!r.follow?.error, draft: !!this.drafts.get(key)?.trim(), error: this.errors.has(key) }, this.unfolded.has(key)))
       return h('div', { class: 'bd-item reply folded' + (this.marks && !running && replyUnread(r) ? ' unread' : ''), 'data-key': key },
         h('button', { class: 'bd-fold', 'aria-expanded': 'false', title: 'Show the whole reply, OK, Commit and a follow-up', onclick: () => { this.unfolded.add(key); this.render(); } },
-          h('span', { class: 'bd-proj' }, r.project, this.marks && !running && replyUnread(r) ? unreadDot() : null), h('span', { class: 'bd-fask' }, short(r.prompt, 140))),
+          h('span', { class: 'bd-proj' }, land ? statePill(['done', LAND[land.at]], land) : null, r.project, this.marks && !running && replyUnread(r) ? unreadDot() : null), h('span', { class: 'bd-fask' }, short(r.prompt, 140))),
         this.err(key));
     return h('div', { class: 'bd-item reply' + (running ? ' running' : ''), 'data-key': key },
       h('div', { class: 'bd-ihead' }, h('span', { class: 'bd-tag' + (asks.length ? ' alarm' : '') }, running ? 'Working' : asks.length ? 'Allow?' : 'Reply'), h('span', { class: 'bd-proj' }, r.project),
@@ -1223,15 +1225,15 @@ export class BoardPanel {
     const going = this.opts.phone && !this.opts.analytics ? ts.filter(t => !waits(t)) : ts;
     const st = ORDER.find(s => going.some(t => t.state === s)) || ts[0].state;
     const counts = ORDER.map(s => [s, ts.filter(t => t.state === s).length] as const).filter(([, n]) => n);
-    const merged = ts.filter(t => t.wt?.merge?.state === 'merged').length;
+    const merged = ts.filter(t => t.wt?.merge?.state === 'merged').length, land = landOfAll(ts);
     const line = counts.map(([s, n]) => `${n} ${STATE[s].toLowerCase()}`).join(' · ') + (merged ? ` · ${merged} merged` : '');
     const cost = ts.reduce((a, t) => a + (t.cost || 0), 0);
     const acts = this.fanActs(ts, key, busy), fresh = this.marks && ts.every(isFinished) && ts.some(taskUnread);
     const strip = h('div', { class: 'bd-fan-strip' }, ...ts.map(t => h('span', { class: 'bd-fan-p ' + t.state,
-      title: `${t.project}: ${STATE[t.state]}${t.tldr ? '. ' + t.tldr : t.error ? '. ' + t.error : ''}` }, t.project || '?')));
+      title: `${t.project}: ${STATE[t.state]}${t.tldr ? '. ' + t.tldr : t.error ? '. ' + t.error : ''}` }, landIcon(landOf(t)), t.project || '?')));
     return h('div', { class: 'bd-task-row bd-fan ' + st + (isOpen ? ' open' : '') + (fresh ? ' unread' : ''), 'data-key': key },
       h('div', { class: 'bd-main', onclick: () => { if (isOpen) this.open.delete(key); else this.open.add(key); this.render(); } },
-        h('span', { class: 'bd-state ' + st }, STATE[st]),
+        statePill([st, st === 'done' && land && land.at !== 'none' ? LAND[land.at] : STATE[st]], land),
         h('span', { class: 'bd-proj' }, `${ts.length} projects`, fresh ? unreadDot() : null),
         h('div', { class: 'bd-body' }, h('div', { class: 'bd-text-1' }, short(ts[0].text, 160)), h('div', { class: 'bd-line' }, line), strip),
         h('span', { class: 'bd-meta' }, cost ? spend(cost) : '', h('i', {}, ago(Math.max(...ts.map(t => t.updated))))),
@@ -1327,7 +1329,7 @@ export class BoardPanel {
     // phone: the state, project and title only; a tap opens the rest (status line, buttons, details)
     if (this.opts.phone && !isOpen) return h('div', { class: 'bd-task-row lean ' + t.state + fresh + (unread ? ' unread' : ''), 'data-key': 'row:' + t.id },
       h('div', { class: 'bd-main', 'aria-expanded': 'false', onclick: toggle },
-        h('span', { class: 'bd-state ' + chipOf(t)[0] }, chipOf(t)[1]),
+        statePill(chipOf(t), landOf(t)),
         h('span', { class: 'bd-proj' }, t.project || '—', unread ? unreadDot() : null),
         h('div', { class: 'bd-body' }, h('div', { class: 'bd-text-1' }, short(t.text.split('\n')[0], 120)),
           // until its session starts: what is happening to it right now
@@ -1345,7 +1347,7 @@ export class BoardPanel {
     return h('div', { class: 'bd-task-row ' + t.state + fresh + (isOpen ? ' open' : ''), 'data-key': 'row:' + t.id },
       this.opts.phone && isOpen && toggle ? h('button', { class: 'bd-shut', onclick: shut }, 'Close', arrow('up')) : null,
       h('div', { class: 'bd-main', onclick: toggle },
-        h('span', { class: 'bd-state ' + chipOf(t)[0], title: stuck(t) ? mergeLine(t) || '' : null }, chipOf(t)[1]),
+        statePill(chipOf(t), landOf(t), stuck(t) ? mergeLine(t) : null),
         h('span', { class: 'bd-proj' }, t.project || '—'),
         h('div', { class: 'bd-body' }, h('div', { class: 'bd-text-1' },
           t.group && !t.group.fan ? h('span', { class: 'bd-part', title: 'Split from: ' + short(t.group.source, 300) }, `${t.group.i + 1}/${t.group.n}`) : null, short(t.text, 160)), working(t) ? h('div', { class: 'bd-line bd-going' }, thinking(t.id + ':' + t.runs.length, t.state === 'routing' ? 'Finding the project' : 'Claude is working on it'), line ? h('span', {}, short(line, 220)) : null)

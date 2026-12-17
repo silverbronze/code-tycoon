@@ -1,6 +1,6 @@
 // What state a board task is in, in words (pure: tested in test/tasklist.test.mjs). The board's
 // rows and the desktop sidebar (sidebar.ts) read the same rules, so they never disagree.
-import type { BoardTask } from './api';
+import type { BoardTask, Reply } from './api';
 import { waitsOnYou } from './phonelist';
 import type { AnswerBar } from './answer';
 
@@ -28,6 +28,41 @@ export const shipBusy = (t: BoardTask) => !!t.ship && SHIP_BUSY.includes(t.ship.
 // desktop's sidebar and the phone's home count by this one rule, each task on its own.
 export const taskNeeds = (t: BoardTask) => !t.pending && (waits(t) || t.open > 0 || t.state === 'done' && t.ship?.state === 'unconfirmed');
 export const isFinished = (t: BoardTask) => !taskNeeds(t) && (t.state === 'failed' || t.state === 'stopped' || t.state === 'done' && !shipBusy(t));
+// How far the work of something finished got, drawn as one small icon in its state label (landmark.ts):
+// live: in use; committed: in the project's main branch, not known to be live; none: not in use yet.
+// null: nothing to say (not finished, changed nothing, or no git to tell by)
+export type Land = { at: 'live' | 'committed' | 'none'; tip: string };
+const LIVE = 'Live: committed and in use';
+export function landOf(t: BoardTask): Land | null {
+  if (!isFinished(t) || !t.pid) return null;
+  const s = t.ship, m = t.wt?.merge?.state;
+  if (t.state !== 'done') return t.ran || t.runs.length ? { at: 'none', tip: 'Not live: its last run did not finish' } : null;
+  if (m && m !== 'merged' && m !== 'nothing') return { at: 'none', tip: 'Not live: not merged into the main branch yet' };
+  // a follow-up that changed nothing leaves what went out before as it was
+  if (s?.state === 'live' || s?.state === 'nothing' && s.proof) return { at: 'live', tip: LIVE };
+  if (s?.back?.ok) return { at: 'none', tip: 'Not live: the change was taken back out' };
+  const failed = s?.state === 'failed' || s?.state === 'stopped';
+  if (m === 'merged' || s?.shas?.length) return { at: 'committed', tip: failed ? 'Committed, not live: shipping did not finish' : s?.state === 'off' ? 'Committed, not live: shipping is off for this project' : 'Committed, not shipped from here' };
+  return failed ? { at: 'none', tip: 'Not live: shipping did not finish' } : null;
+}
+// the same for a finished session of the user's own: nothing ships it, so whether it is live is not known
+export function landOfReply(r: Pick<Reply, 'merge' | 'follow'>): Land | null {
+  const m = r.merge;
+  if (!m || m.kind === 'none' || r.follow?.state === 'running') return null;
+  const n = m.kind === 'main' ? m.count : m.dirty;
+  if (n) return { at: 'none', tip: `Not committed: ${n} file${n === 1 ? '' : 's'}` };
+  if (m.kind === 'worktree' && m.ahead) return { at: 'committed', tip: `Committed on its own branch, not merged into ${m.base}` };
+  return m.landed ? { at: 'committed', tip: 'Committed. It was not shipped from here, so Code Tycoon can’t tell if it is live' } : null;
+}
+export const LAND: Record<Land['at'], string> = { live: 'Live', committed: 'Committed', none: 'Uncommitted' };
+// several projects in one card: as far as the one that is furthest behind
+const FAR: Land['at'][] = ['none', 'committed', 'live'];
+export function landOfAll(ts: BoardTask[]): Land | null {
+  const all = ts.map(landOf).filter(l => !!l).sort((a, b) => FAR.indexOf(a.at) - FAR.indexOf(b.at));
+  if (!all.length || !ts.every(isFinished)) return null;
+  const n = all.filter(l => l.at === 'live').length;
+  return { at: all[0].at, tip: n === all.length ? LIVE : `Live in ${n} of ${all.length} projects` };
+}
 // nothing of it runs: it stands in line, or waits for the running tasks before a restart
 export const shipWaits = (t: BoardTask) => t.ship?.state === 'queued' || t.ship?.state === 'restarting' && !!t.ship.wait;
 // what "Ship now" does to a waiting ship (server: shipNow() in board.mjs); null: it does not wait, or was told already
@@ -52,13 +87,13 @@ export function queuedLine(t: BoardTask) {
 export function stateOf(t: BoardTask): [string, string] {
   const s = t.ship?.state;
   if (t.pending && (t.pid || t.analytics)) return ['routing', 'Starting'];
-  if (t.state !== 'done' || !s) return [t.state, STATE[t.state]];
-  if (s === 'live') return ['done', 'Live'];
+  if (t.state !== 'done') return [t.state, STATE[t.state]];
   if (shipWaits(t)) return ['queued', 'Waits to ship']; // not working yet: its label stays still
-  if (SHIP_BUSY.includes(s)) return ['running', 'Shipping'];
+  if (s && SHIP_BUSY.includes(s)) return ['running', 'Shipping'];
   if (s === 'unconfirmed') return ['unconfirmed', 'Not shipped'];
   if (s === 'failed' || s === 'stopped') return ['failed', 'Not shipped'];
-  return ['done', 'Done'];
+  const at = landOf(t)?.at;
+  return ['done', at && at !== 'none' ? LAND[at] : STATE.done];
 }
 // the chip with the one state stateOf() leaves to its callers: done, but its branch did not merge
 export const chipOf = (t: BoardTask): [string, string] => stuck(t) ? ['needs-you', 'Not merged'] : stateOf(t);
