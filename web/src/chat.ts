@@ -74,7 +74,7 @@ export class ChatView {
     this.fit = new ResizeObserver(() => { if (this.atEnd) this.toEnd(); else this.scrolled(); });
     this.fit.observe(this.scroller);
     this.place = this.kept();
-    this.git = new GitChip(() => api.git({ sid: this.sid }));
+    this.git = new GitChip(trees => api.git({ sid: this.sid }, trees));
     this.composer = new Composer(this);
     this.root = h('div', { class: 'chat', role: 'main' }, this.phone ? h('div', { class: 'ch-head' }, this.head, h('span', { class: 'vc-slot' }), h('div', { class: 'ch-git' }, this.git.el)) : null, this.scroller, h('div', { class: 'ch-jump' }, h('div', {}, this.upBtn, this.downBtn)), this.replyEl, this.permEl, this.composer.el);
     this.ready = opening(this.root);

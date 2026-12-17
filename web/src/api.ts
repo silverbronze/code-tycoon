@@ -402,7 +402,8 @@ export const api = {
   },
   conversation: (sid: string, limit = 400, ver = '') => get<Conversation | { same: true }>(`/api/session/${enc(sid)}/conversation?limit=${limit}${ver ? '&ver=' + enc(ver) : ''}`),
   // where the folder of a session or a task stands in git (gitchip.ts)
-  git: (of: { sid: string } | { task: string }) => get<import('./gitwords').GitStatus>('/api/git?' + ('task' in of ? 'task=' + enc(of.task) : 'sid=' + enc(of.sid))),
+  // trees: with the files its work touches and the repo's worktrees (the popup)
+  git: (of: { sid: string } | { task: string }, trees = false) => get<import('./gitwords').GitStatus>('/api/git?' + ('task' in of ? 'task=' + enc(of.task) : 'sid=' + enc(of.sid)) + (trees ? '&trees=1' : '')),
   projects: (all = false, lite = false) => get<{ projects: Project[]; sessions: OpenSession[]; summarizer: { enabled: boolean; running: boolean; total: number; done: number }; plan?: PlanUsage | null }>(`/api/projects${all ? '?all=1' : lite ? '?lite=1' : ''}`),
   // one project's card (phone project page)
   project: (id: string) => get<{ project: Project }>(`/api/projects/${enc(id)}`),

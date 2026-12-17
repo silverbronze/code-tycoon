@@ -3,7 +3,7 @@
 // the board's panel (board.ts, `task`) draws the task with all it needs (its questions, its
 // conversation, the plan, follow-ups, merge and ship), the same code the lists use.
 // Nothing stands above the conversation, in any state: no header, no facts (the user asked twice).
-// Where the task stands is the conversation's last line, its buttons and details are at the foot.
+// Where the task stands is the conversation's last line, its buttons are at the foot.
 // The sidebar is the way out; a phone has none, so it keeps its header.
 import './phone.css';
 import './taskpage.css';

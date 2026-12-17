@@ -64,7 +64,7 @@
   .ch-cmeta .ch-hint { flex-basis: 120px; }
   .ch-cmeta .git-chip, .ch-cmeta .ch-city { order: 2; }
 }
-.ch-cmeta .git-chip { flex: 0 1 auto; height: 26px; font-size: 12px; }
+.ch-cmeta .git-chip { height: 26px; font-size: 12px; }
 
 @media (max-width: 640px) {
   .ch-col { padding: 12px 12px 40px; }
