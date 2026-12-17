@@ -348,6 +348,13 @@ which are illustrations. The © line is 12 px. The marquee stops under reduced m
 | S-02 | The directory badges are an even grid in grey, in colour under the pointer |
 | S-03 | The product mock-ups' words are 12 px. The logo links keep their images' alt text as names, and the strip still fades at its edges: on a second look neither needed a change |
 
+The session page and the city's loading screen were looked at afterwards, which found five more
+things, fixed on the same day: an older session's tab read "Session" instead of its name; the line
+that says where a prompt goes was cut off after a few words (on the desktop it has a line of its own now); the
+city's loading screen had no way back; a city that failed to load showed the request's address and
+nothing to press (now the reason, and "Try again"); its placeholder was lines of text (now a row of
+houses, kept in place while the numbers count). The UI gate has both screens as scenes.
+
 Found on the way: git's icon was a filled blob at 16 px; it is now a line-drawn branch, like the
 other icons.
 

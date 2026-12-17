@@ -46,6 +46,12 @@ const SCENES = w => {
     'task-answer': { hash: '#/task/uianswer', ready: '.bd-reply', open: 0 }, // its folds are task-asks' own
     'task-failed': { hash: '#/task/uifail', ready: '.cv-fold' },
     'task-working': { hash: '#/task/uidone', ready: '.tm-cmd', open: 2, task: { state: 'running', finished: null, tldr: null, summary: null } },
+    // written while you look: one step at a time comes in (grow: the list they come into)
+    'session-writing': { hash: `${p}/chat/${w.sids.short}`, ready: '.ch-working .th', grow: '.ch-list' },
+    'task-writing': { hash: '#/task/uidone', ready: '.cv-work .th', grow: '.cv-list', task: { state: 'running', finished: null, tldr: null, summary: null } },
+    // the city itself is not looked at, but what stands there before it is, and when it fails
+    'city-wait': { hash: p + '/city', ready: '.map-wait', not: 'phone', city: 'wait' },
+    'city-fails': { hash: p + '/city', ready: '.map-wait [role=alert]', not: 'phone', city: 'fails' },
     'analytics-usage': { hash: '#/analytics/usage', ready: 'textarea', not: 'phone' },
     'analytics-sessions': { hash: '#/analytics/sessions', ready: 'textarea', not: 'phone' },
     'analytics-projects': { hash: '#/analytics/projects', ready: 'textarea', not: 'phone' },
@@ -93,7 +99,7 @@ async function look({ scene, s, screen }) {
   const add = list => { for (const f of list) if (!found.some(x => x.scene === scene && x.screen === screen && x.rule === f.rule && x.at === f.at)) found.push({ scene, screen, ...f }); };
   page.setDefaultTimeout(30e3);
   page.on('pageerror', e => add([{ rule: 'script-error', at: e.message.slice(0, 80), say: (e.stack || '').split('\n')[1]?.trim() || '' }]));
-  page.on('console', m => { if (m.type() === 'error') add([{ rule: 'console-error', at: m.text().replace(/\d{4,}/g, '#').slice(0, 100), say: m.location().url || '' }]); });
+  page.on('console', m => { if (m.type() === 'error' && !(s.city === 'fails' && /status of 500/.test(m.text()))) add([{ rule: 'console-error', at: m.text().replace(/\d{4,}/g, '#').slice(0, 100), say: m.location().url || '' }]); });
   // only this server: a page must not wait for, or tell, anyone else
   await ctx.route(u => !u.href.startsWith(world.base) && !/^(data|blob):/.test(u.href), r => r.abort());
   await ctx.route(u => /^\/api\/board/.test(u.pathname), async r => {
@@ -104,8 +110,20 @@ async function look({ scene, s, screen }) {
     if (j?.groups) { Object.assign(j, MODELS); if ('project' in j) j.project = PROJECT_MODEL; for (const p of j.projects || []) p.model = PROJECT_MODEL; }
     return r.fulfill({ response: res, json: j });
   });
+  if (s.city) await ctx.route(u => /^\/api\/projects\/[^/]+\/city$/.test(u.pathname), r => s.city === 'fails' ? r.fulfill({ status: 500, json: { error: 'database is locked' } }) : null);
   // a suggested follow-up is a model call: here there is none
   await ctx.route(u => u.pathname.startsWith('/api/suggest'), r => r.fulfill({ json: { text: 'Run the tests once more and tell me what is left.' } }));
+  // a conversation that is being written: the session as it stood after each step
+  let at = 2, steps = 99;
+  if (s.grow) await ctx.route(u => /^\/api\/session\/[^/]+\/conversation$/.test(u.pathname), async r => {
+    const u = new URL(r.request().url()); u.searchParams.delete('ver');
+    const j = await (await r.fetch({ url: u.href })).json(), all = [];
+    // a call is there twice: while it runs, then with what came back
+    j.messages.forEach((m, i) => { const was = j.messages.slice(0, i); if (m.k === 'tool') all.push([...was, { ...m, out: null, rows: null }]); all.push([...was, m]); });
+    steps = all.length;
+    const messages = all[Math.min(at, steps) - 1];
+    return r.fulfill({ json: { ...j, messages, total: messages.length, state: 'working', ver: 'step' + at } });
+  });
   let n = 0;
   const pic = async name => { if (shots) { fs.mkdirSync(path.join(shots, scene), { recursive: true }); await page.screenshot({ path: path.join(shots, scene, `${screen}-${name}.png`) }); } };
   try {
@@ -113,7 +131,7 @@ async function look({ scene, s, screen }) {
     await page.exposeFunction('uiShot', t => pic(`press${n}-${String(t).padStart(4, '0')}`));
     await page.goto(world.base + '/' + s.hash, { waitUntil: 'load' });
     await page.waitForSelector(s.ready);
-    await page.waitForFunction(() => !window.uiGate.pending(), null, { timeout: 15e3 }).catch(() => add([{ rule: 'never-loads', at: 'page', say: 'a placeholder is still there after 15 s' }]));
+    if (s.city !== 'wait') await page.waitForFunction(() => !window.uiGate.pending(), null, { timeout: 15e3 }).catch(() => add([{ rule: 'never-loads', at: 'page', say: 'a placeholder is still there after 15 s' }]));
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(400);
     await page.evaluate(() => window.uiGate.rest());
@@ -121,6 +139,19 @@ async function look({ scene, s, screen }) {
     await pic('rest');
     add(await page.evaluate(() => window.uiGate.still()));
 
+    if (s.grow) {
+      await page.exposeFunction('uiNext', () => { at += n % 3 ? 1 : 3; });
+      // in turns: one that the next one interrupts half-way, one alone, three steps at once
+      let drawn = 0;
+      for (; at < steps && n < 14; presses++) {
+        n++;
+        const r = (await page.evaluate(([list, hold, pics]) => window.uiGate.grow(list, { hold, next: window.uiNext, each: pics ? t => window.uiShot(t) : null }), [s.grow, n % 3 === 1 ? 120 : null, !!shots]));
+        add(r.bad); if (!r.none) drawn++;
+      }
+      if (drawn < 5) add([{ rule: 'never-comes', at: 'a new step', say: `the page drew ${drawn} of ${n} steps` }]);
+      await pic('end');
+      return await ctx.close();
+    }
     const done = new Set();
     // press one thing open, look inside it, press it closed
     const press = async (d, depth) => {

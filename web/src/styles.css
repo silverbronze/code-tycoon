@@ -226,7 +226,6 @@ select.ctl { background: var(--panel-solid); flex: none; }
 @keyframes tin { from { opacity: 0; transform: translateY(-14px) scale(0.97); } }
 
 .loading { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; color: var(--muted); }
-.spinner { width: 42px; height: 42px; border-radius: 50%; border: 2px solid rgba(0, 0, 0, 0.15); border-top-color: var(--cyan); animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ---------------- overview ---------------- */
@@ -1025,5 +1024,13 @@ textarea.drop-on { outline: 2px dashed var(--text); outline-offset: -2px; }
   opacity: 0; pointer-events: none; transform: translateY(-120%); transition: transform .15s ease-out, opacity .15s; }
 .skip:focus { opacity: 1; pointer-events: auto; transform: none; }
 [role='main']:focus { outline: none; }
-.map-wait { position: absolute; left: 50%; top: 50%; width: min(420px, 80vw); transform: translate(-50%, -50%); }
-.map-wait p { margin: 12px 0 0; text-align: center; font-size: 14px; color: var(--muted); }
+.map-wait { position: absolute; left: 50%; top: 50%; width: min(420px, 80vw); transform: translate(-50%, -50%); display: grid; justify-items: center; }
+.map-wait p { margin: 16px 0 0; text-align: center; font-size: 14px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.map-wait p[role='alert'] { font-size: 16px; color: var(--text); }
+.map-wait .chip.go { margin-top: 16px; height: 40px; padding: 0 20px; font-size: 14px; }
+.map-back { position: absolute; top: 24px; left: 24px; height: 36px; padding: 0 14px; font-size: 14px; color: var(--text); text-decoration: none; }
+/* the placeholder's bars stand up as a row of houses */
+.map-wait .vz-skel { flex-direction: row; align-items: flex-end; gap: 6px; height: 104px; padding: 0 10px; border-bottom: 1px solid var(--line-2); }
+.map-wait .vz-skel i { width: 30px !important; height: 46%; border-radius: 4px 4px 0 0; }
+.map-wait .vz-skel i:nth-child(2) { height: 78%; } .map-wait .vz-skel i:nth-child(3) { height: 58%; } .map-wait .vz-skel i:nth-child(4) { height: 100%; }
+.map-wait .vz-skel i:nth-child(5) { height: 68%; } .map-wait .vz-skel i:nth-child(6) { height: 84%; } .map-wait .vz-skel i:nth-child(7) { height: 38%; }

@@ -114,3 +114,38 @@ test('a page that opens stands still until its content is drawn', () => {
   // and what is not there yet is not drawn as if it were all there is
   assert.match(fs.readFileSync(new URL('../web/src/conv.ts', import.meta.url), 'utf8'), /if \(this\.loading\) \{ morph\(this\.list, h\('div', \{ class: 'cv-wait'/);
 });
+
+// regression: while Claude works, each new step was drawn across the moving "working" line and the
+// text beside it. The edges of two neighbours must keep their order in every frame
+const col = (y, h, o = {}) => ({ ...box(y, h), flow: 1, ...o });
+// where each item shows (top, foot) when its way is done by p
+function edges(m, after, p) {
+  return [...after].map(([id, b]) => {
+    const x = of(m, id), mix = (a, c) => a + (c - a) * p;
+    if (!x) return [id, b.y, b.y + b.h];
+    if (x.kind === 'open') return [id, Math.max(b.y + mix(x.dy, 0), mix(x.from[0], x.to[0])), Math.min(b.y + b.h + mix(x.dy, 0), mix(x.from[1], x.to[1]))];
+    return [id, b.y + mix(x.dy, 0), b.y + b.h + mix(x.dy, 0) - mix(Math.max(0, x.grow), 0)];
+  }).filter(([, a, b]) => b - a > 0.5);
+}
+function apart(before, after) {
+  const m = plan(before, after, V);
+  for (let p = 0; p <= 1; p += 0.05) { const e = edges(m, after, p); for (let i = 1; i < e.length; i++) assert.ok(e[i][1] >= e[i - 1][2] - 0.5, `${e[i - 1]} over ${e[i]} at ${p.toFixed(2)}`); }
+  return m;
+}
+test('a step that comes above the working line is never drawn over it', () => {
+  // the list is shorter than the page: the working line makes room
+  apart(new Map([['a', col(0, 50)], ['work', col(50, 30)]]), new Map([['a', col(0, 50)], ['n', col(50, 200)], ['work', col(250, 30)]]));
+  // the page follows the last line: the working line stands still, the rest goes up
+  const m = apart(new Map([['a', col(600, 150)], ['work', col(750, 30)]]), new Map([['a', col(400, 150)], ['n', col(550, 120)], ['n2', col(670, 80)], ['work', col(750, 30)]]));
+  assert.deepEqual([of(m, 'n').kind, of(m, 'work')], ['open', undefined]);
+  // a call gets its output while the next one comes
+  apart(new Map([['a', col(600, 40)], ['work', col(640, 30)]]), new Map([['a', col(500, 100, { swapped: true })], ['n', col(600, 40)], ['work', col(640, 30)]]));
+});
+test('what is further than the page away fades in where it stands', () => {
+  const m = plan(new Map([['a', col(600, 150)], ['work', col(750, 30)]]), new Map([['a', col(-1400, 150)], ['n', col(-1250, 2000)], ['work', col(750, 30)]]), V);
+  assert.deepEqual(m.map(x => [x.id, x.kind, x.dy, x.fade]), [['n', 'open', 0, true]]);
+});
+test('the last line of a finished task takes the place of the working line', () => {
+  const m = plan(new Map([['a', col(0)], ['work', col(50, 30)]]), new Map([['a', col(0)], ['state', col(50, 40)]]), V);
+  assert.deepEqual(m.map(x => [x.id, x.kind]), [['state', 'open']], 'the old one is not drawn under it');
+});

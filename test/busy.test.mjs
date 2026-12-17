@@ -2,7 +2,7 @@
 // when its spinner shows, clears and reports a failure. The DOM part is not loaded here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-const { opensPage, Tracker, CLAIM_MS, SHOW_AFTER, READ_SHOW_AFTER } = await import('../web/src/busy.ts');
+const { opensPage, shownOf, Tracker, CLAIM_MS, SHOW_AFTER, READ_SHOW_AFTER } = await import('../web/src/busy.ts');
 
 function setup() {
   let t = 0;
@@ -73,4 +73,12 @@ test('a click the page answered itself claims no request', () => {
   assert.equal(t.claim(), 'box');
   t.release();
   assert.equal(t.claim(), null);
+});
+
+// regression: the ripple and the working light lie over the whole page, so on a button scrolled
+// half out of its list they were drawn over what stands beside the list
+test('the light shows only where its control shows', () => {
+  const list = { left: 0, top: 100, right: 400, bottom: 500 };
+  assert.deepEqual(shownOf({ left: 10, top: 80, right: 110, bottom: 120 }, [list]), { left: 10, top: 100, right: 110, bottom: 120 });
+  assert.equal(shownOf({ left: 10, top: 520, right: 110, bottom: 560 }, [list]), null);
 });

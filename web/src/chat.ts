@@ -14,6 +14,7 @@ import { keepRead } from './convfold';
 import { keepConv, keptConv } from './convcache';
 import { looking, markRead } from './unread';
 import { isSend, sendTip, SEND_KEY } from './enter';
+import { titleTab } from './tabs';
 import { keepDraft, stash, unstash } from './drafts';
 import { opening, showEl } from './motion';
 import { GitChip } from './gitchip';
@@ -42,7 +43,7 @@ export class ChatView {
   private replyMsg = '';
   private replyBusy = false;
   private replyAt = 0;
-  private list = h('div', { class: 'ch-list' });
+  private list = h('div', { class: 'ch-list', 'data-flow': '' });
   private scroller: HTMLElement;
   private data: Conversation | null = null;
   // a phone (often on a slow line through the relay) gets the last 80 messages first; "Show
@@ -267,6 +268,7 @@ export class ChatView {
         h('div', { class: 'ch-sub' }, facts)),
       state ? h('span', { class: 'chip' + (d.state === 'needs-you' ? ' alarm' : d.state === 'working' ? ' working' : '') }, state) : null,
       s.unindexed ? null : this.city());
+    if (s.title) titleTab('#/p/' + encodeURIComponent(this.pid) + '/chat/' + encodeURIComponent(this.sid), s.title);
     this.composer.about([s.title, facts].filter(Boolean).join('\n'));
     // a task's session in an untracked project: the board goes on with it, this page can't
     showEl(this.composer.el, !s.unindexed);

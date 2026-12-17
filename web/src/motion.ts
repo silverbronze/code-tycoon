@@ -4,6 +4,8 @@
 // - lists and panels drawn with morph() (util.ts): every item that comes, goes, moves or changes
 //   height. morph() calls moving() before it touches the page; the rest happens in a microtask,
 //   after the whole redraw (and keepPlace's scroll correction), before the browser paints.
+// - a conversation that is being written (data-flow on its list): its items move as one column, so
+//   nothing that comes is drawn over the line under it (flows() in motionplan.ts).
 // - popups, menus and dialogs put straight on <body>: watched by installMotion().
 // - something switched by style.display or hidden: use showEl(), never style.display by hand
 //   (test/motion.test.mjs checks). Other one-off changes: slideIn(), swap().
@@ -96,7 +98,8 @@ function measure(root: Element, around: Set<Element>): Map<string, Unit> | null 
     // half uncovered: as tall as what shows of it
     const cut = a?.kind === 'move' ? parseFloat(/^inset\(\S+ \S+ (-?[\d.]+)px/.exec(getComputedStyle(el).clipPath)?.[1] || '0') : 0;
     const fold = el.getAttribute('data-fold');
-    units.set(id, { el, par: el.parentElement, ...(fold != null ? { fold: 'k:' + fold } : {}), up, x: r.left, y: r.top, w: r.width, h: r.height - Math.max(0, cut), at: a?.kind === 'in' ? Number(a.anim.currentTime) || 0 : null,
+    const flow = el.parentElement!.hasAttribute('data-flow') ? { flow: numOf(el.parentElement!), pin: getComputedStyle(el).position === 'sticky', part: cut > 1 } : {};
+    units.set(id, { el, par: el.parentElement, ...(fold != null ? { fold: 'k:' + fold } : {}), ...flow, up, x: r.left, y: r.top, w: r.width, h: r.height - Math.max(0, cut), at: a?.kind === 'in' ? Number(a.anim.currentTime) || 0 : null,
       wait: a?.kind === 'move' ? Math.max(0, (a.anim.effect?.getTiming().delay || 0) - (Number(a.anim.currentTime) || 0)) : 0 });
   }
   return units;
@@ -141,7 +144,7 @@ function play() {
       else if (m.kind !== 'move') {
         const b = is!; back(b.el);
         const clip = (e: [number, number], dy: number) => `inset(${e[0] - b.y - dy}px -20px ${b.y + dy + b.h - e[1]}px)`;
-        run(b.el, 'move', [{ transform: `translate(0, ${m.dy}px)`, clipPath: clip(m.from, m.dy) }, { transform: 'none', clipPath: clip(m.to, 0) }], { duration: MOVE_MS });
+        run(b.el, 'move', [{ transform: `translate(0, ${m.dy}px)`, clipPath: clip(m.from, m.dy), ...(m.fade ? { opacity: 0 } : {}) }, { transform: 'none', clipPath: clip(m.to, 0), ...(m.fade ? { opacity: 1 } : {}) }], { duration: MOVE_MS });
       }
       else {
         const from = `translate(${m.dx}px, ${m.dy}px)`, pad = '-20px -20px ', grows = m.grow > 0;
