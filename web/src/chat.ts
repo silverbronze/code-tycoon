@@ -9,14 +9,14 @@ import { PermCard, aimLine } from './permcard';
 import { aimOf, permBar, wantAfter } from './answer';
 import { permSwitch, nextPerm, type PermMode } from './permswitch';
 import { api, live, type Reply, type Conversation, type NextMode, type NextPreview } from './api';
-import { h, morph, every, ago, autoGrow, keepPlace, heldBy } from './util';
+import { arrow, h, morph, every, ago, autoGrow, keepPlace, heldBy } from './util';
 import { keepRead } from './convfold';
 import { keepConv, keptConv } from './convcache';
 import { looking, markRead } from './unread';
 import { isSend, sendTip, SEND_KEY } from './enter';
 import { titleTab } from './tabs';
 import { keepDraft, stash, unstash } from './drafts';
-import { opening, showEl } from './motion';
+import { moving, opening, showEl } from './motion';
 import { GitChip } from './gitchip';
 import { ConvList, docCards } from './conv';
 import { Place } from './place';
@@ -105,10 +105,10 @@ export class ChatView {
 
   focusWhenReady(sid: string) {
     if (sid === this.sid) return;
+    this.ready(); this.ready = opening(this.root); // first: what is emptied below must not fly out over the next one
     this.place.dispose();
     this.sid = sid; this.sentAt = takeFresh(sid); this.data = null; this.limit = this.first; this.conv.reset(); this.composer.reset(); this.atEnd = true;
     this.place = this.kept();
-    this.ready(); this.ready = opening(this.root);
     this.waiting();
     this.reply = null; this.replyMsg = ''; this.replyAt = 0; this.drawReply();
     this.busy = false; this.load(true); this.replyCame = this.loadReply(); this.git.reset();
@@ -301,7 +301,9 @@ class Composer {
   private modes: HTMLElement;
   // phone: the three modes hide behind one button that names the current one
   private modeBtn: HTMLButtonElement;
+  private modeName = h('span', {});
   private modesOpen = false;
+  private showModes(on: boolean) { if (on === this.modesOpen) return; moving(this.meta); this.modesOpen = on; this.draw(); }
   private meta: HTMLElement;
   private hint: HTMLElement;
   // the permissions mode of what is sent from here; the server keeps it per session
@@ -338,7 +340,7 @@ class Composer {
     this.sendBtn = h('button', { class: 'ch-send', onclick: () => this.send(), title: `Send (${SEND_KEY})` }, 'Send') as HTMLButtonElement;
     this.modes = h('div', { class: 'ch-modes', role: 'radiogroup', 'aria-label': 'How to send it' });
     this.hint = h('div', { class: 'ch-hint' });
-    this.modeBtn = h('button', { class: 'ch-modebtn', 'aria-haspopup': 'true', 'aria-expanded': 'false', title: 'How to send it', onclick: () => { this.modesOpen = !this.modesOpen; this.draw(); } }) as HTMLButtonElement;
+    this.modeBtn = h('button', { class: 'ch-modebtn', 'aria-haspopup': 'true', 'aria-expanded': 'false', title: 'How to send it', onclick: () => this.showModes(!this.modesOpen) }, this.modeName, arrow('up')) as HTMLButtonElement; // they open above it
     this.meta = h('div', { class: 'ch-cmeta' }, this.permBox, this.modeBtn, this.modes, this.hint, view.phone ? null : view.git.el, this.cityBox, sendTip());
     this.ta.addEventListener('keydown', e => { if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); this.setPerm(nextPerm(this.perm || 'full')); } });
     this.setPerm(null);
@@ -387,7 +389,7 @@ class Composer {
     } catch { /* a session that isn't indexed yet: no hint */ }
   }
 
-  private setMode(m: NextMode) { this.mode = m; this.modesOpen = false; localStorage.setItem(MODE_KEY, m); this.draw(); }
+  private setMode(m: NextMode) { this.mode = m; this.showModes(false); localStorage.setItem(MODE_KEY, m); this.draw(); }
 
   // what pressing Send would do now
   private resolved(): 'continue' | 'fresh' | null {
@@ -409,7 +411,7 @@ class Composer {
       class: 'ch-mode' + (this.mode === m ? ' on' : ''), role: 'radio', 'aria-checked': String(this.mode === m), title: t,
       disabled: !!ans || m === 'continue' && !!noResume, onclick: () => this.setMode(m),
     }, l)));
-    this.modeBtn.textContent = (MODES.find(([m]) => m === this.mode)?.[1] || 'Auto') + (this.modesOpen ? ' ▴' : ' ▾');
+    this.modeName.textContent = MODES.find(([m]) => m === this.mode)?.[1] || 'Auto';
     this.modeBtn.setAttribute('aria-expanded', String(this.modesOpen));
     this.meta.classList.toggle('open', this.modesOpen);
     const blockContinue = r === 'continue' && (working || running);

@@ -128,6 +128,16 @@ const letGo = () => {
 addEventListener('pointerup', release, true);
 addEventListener('pointercancel', release, true);
 addEventListener('blur', release);
+// The arrow of everything that opens: it points where a press takes you. Down: more comes out under
+// it; up: it folds up again (or a menu that opens upwards); right: another page. It is drawn anew
+// with its row and turns by itself (motion.ts). Never write ▸ or ▾ (test/look.test.mjs).
+export type Dir = 'down' | 'up' | 'right';
+export const arrow = (dir: Dir | boolean, cls = '') => {
+  const s = h('span', { class: `vz-arrow ${typeof dir === 'string' ? dir : dir ? 'up' : 'down'}${cls && ' ' + cls}`, 'aria-hidden': 'true' });
+  s.innerHTML = '<svg viewBox="0 0 16 16" width="12" height="12"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  return s;
+};
+
 // A placeholder while content is on its way: shimmering grey lines shaped like text, never a
 // "Loading…" word (styles.css .vz-skel). The lines differ in width so it reads as a paragraph.
 export function skeleton(lines = 3, label = 'Loading') {

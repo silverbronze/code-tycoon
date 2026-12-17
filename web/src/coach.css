@@ -27,7 +27,6 @@
 .co-habit:hover { background: rgba(0, 0, 0, 0.04); }
 .co-habit.on { background: rgba(0, 0, 0, 0.05); box-shadow: inset 2px 0 0 var(--text); }
 .co-hrow { display: flex; gap: 10px; align-items: baseline; font-size: 13.5px; }
-.co-caret { font-style: normal; color: var(--dim); font-size: 12px; width: 10px; }
 .co-hd { margin-top: 10px; cursor: default; display: flex; flex-direction: column; gap: 8px; }
 .co-hsub { color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; }
 .co-hd .co-find p { color: var(--text); font-size: 14px; }

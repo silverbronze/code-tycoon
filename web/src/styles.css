@@ -460,8 +460,6 @@ select.chip.sel { background: var(--panel-solid); cursor: pointer; padding-right
 .pp-row::-webkit-details-marker { display: none; }
 .pp-row.link, details.pp-grp > .pp-row { cursor: pointer; }
 .pp-row.link:hover, details.pp-grp > .pp-row:hover { background: rgba(0, 0, 0, 0.04); }
-details.pp-grp > .pp-row::before { content: '▸'; color: var(--dim); font-size: 12px; width: 8px; }
-details.pp-grp[open] > .pp-row::before { content: '▾'; }
 div.pp-grp > .pp-row { padding-left: 24px; }
 .pp-main { flex: 1; min-width: 0; }
 .pp-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -849,7 +847,6 @@ textarea:focus::placeholder, input:focus::placeholder { color: transparent; }
 /* Other folders: one line until opened */
 .ov-folders { margin: 4px 0 8px; }
 .ov-fold { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; border: none; background: none; padding: 6px 0; font: inherit; font-size: 14px; font-weight: 600; color: var(--text); cursor: pointer; text-align: left; }
-.ov-fold i { font-style: normal; color: var(--muted); width: 10px; }
 .ov-fold span { font-weight: 400; font-size: 12.5px; color: var(--dim); }
 .pcard .nums .why { color: var(--muted); white-space: normal; flex-basis: 100%; line-height: 1.35; }
 .pcard .ps-ok { color: var(--dim); }
@@ -860,7 +857,6 @@ textarea:focus::placeholder, input:focus::placeholder { color: transparent; }
 .sa-group { border-top: 1px solid var(--line); }
 .sa-gh { display: grid; grid-template-columns: 72px minmax(0, 1fr) 14px; gap: 14px; align-items: baseline; width: 100%; padding: 9px 0; border: none; background: none; font: inherit; font-size: 13px; text-align: left; cursor: pointer; color: var(--text); }
 .sa-gh:hover .sa-gl b { text-decoration: underline; }
-.sa-gh i { font-style: normal; color: var(--muted); }
 .sa-gl { display: flex; flex-direction: column; min-width: 0; }
 .sa-gl b { font-weight: 500; }
 .sa-group.critical .sa-lvl, .sa-group.critical .sa-gl b { color: var(--red); }
@@ -902,11 +898,28 @@ button:disabled { cursor: default; }
 #app.vz-enter { animation: vz-enter 0.24s ease-out; }
 @keyframes vz-enter { from { opacity: 0; } }
 /* the motion rule (motion.ts): what comes or goes by a stylesheet rule alone slides too */
-@keyframes vz-in { from { opacity: 0; transform: translateX(-20px); } }
+@keyframes vz-in { from { opacity: 0; transform: translateY(-8px); } }
 .bd-compose .bd-err, .ph-msg:not(:empty), .pm-err:not(:empty) { animation: vz-in 0.36s cubic-bezier(.22, .8, .3, 1); }
-.vc-panel, .ly-panel { opacity: 0; transform: translateY(12px); transition: opacity 0.3s, transform 0.3s cubic-bezier(.22, .8, .3, 1), display 0.3s allow-discrete; }
+.vc-panel, .ly-panel { opacity: 0; transform: translateY(var(--from, 12px)); transition: opacity 0.3s, transform 0.3s cubic-bezier(.22, .8, .3, 1), display 0.3s allow-discrete; }
 .vc-panel.open, .layers.open .ly-panel { opacity: 1; transform: none; }
-@starting-style { .vc-panel.open, .layers.open .ly-panel { opacity: 0; transform: translateY(12px); } }
+@starting-style { .vc-panel.open, .layers.open .ly-panel { opacity: 0; transform: translateY(var(--from, 12px)); } }
+/* the arrow of what opens (arrow() in util.ts): it points where a press takes you */
+.vz-arrow { display: inline-flex; flex: none; vertical-align: -1px; margin-left: 4px; color: var(--muted); transition: rotate 0.24s cubic-bezier(.22, .8, .3, 1); }
+.vz-arrow.down { rotate: 90deg; }
+.vz-arrow.up { rotate: -90deg; }
+/* on a menu's button: turned round while the menu is open */
+[aria-haspopup][aria-expanded=true] > .vz-arrow.down { rotate: -90deg; }
+[aria-haspopup][aria-expanded=true] > .vz-arrow.up { rotate: 90deg; }
+/* at the foot of a page a menu opens upwards, so its arrow points up */
+:is(.ch-compose, .tp-bar) .perm-sw > .vz-arrow { rotate: -90deg; }
+:is(.ch-compose, .tp-bar) .perm-sw[aria-expanded=true] > .vz-arrow { rotate: 90deg; }
+/* the browser's own folds have the same arrow */
+summary { list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: ''; flex: none; display: inline-block; vertical-align: -2px; width: 12px; height: 12px; margin-left: 4px; background: currentColor; rotate: 90deg; transition: rotate 0.24s cubic-bezier(.22, .8, .3, 1);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6 3.5 10.5 8 6 12.5' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px no-repeat; }
+details[open] > summary::after { rotate: -90deg; }
+div.pp-grp > summary::after { content: none; }
 @supports selector(::details-content) {
   details { interpolate-size: allow-keywords; }
   details::details-content { block-size: 0; opacity: 0; overflow: clip; overflow-clip-margin: 6px; transition: block-size 0.36s cubic-bezier(.22, .8, .3, 1), opacity 0.3s, content-visibility 0.36s allow-discrete; }
@@ -920,7 +933,7 @@ html[data-turn=back] { --turn: -1; }
 @keyframes vz-page-in { from { opacity: 0; transform: translateX(calc(var(--turn, 1) * 12vw)); } }
 @media (prefers-reduced-motion: reduce) {
   .bd-compose .bd-err, .ph-msg:not(:empty), .pm-err:not(:empty) { animation: none; }
-  .vc-panel, .ly-panel, details::details-content { transition: none; }
+  .vc-panel, .ly-panel, details::details-content, .vz-arrow, summary::after { transition: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   button, a.chip, [role=button], .chip { transition: none; }

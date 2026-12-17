@@ -1,5 +1,5 @@
 import { api, live, type Project, type Weekly, type SyncStatus, type OpenSession, type Trends } from './api';
-import { h, put, morph, heldBy, ago, bytes, dur, money, every, keepPlace, skeleton } from './util';
+import { arrow, h, put, morph, heldBy, ago, bytes, dur, money, every, keepPlace, skeleton } from './util';
 import { Pulse } from './pulse';
 import { CoachPanel } from './coach';
 import { SetupAuditPanel } from './setupaudit';
@@ -308,7 +308,7 @@ export class Overview {
     const folderBox = sec.folders && (folders.length || this.showAll) ? h('section', { class: 'ov-folders', 'data-key': 'folders' },
       h('div', { class: 'ov-h2row' },
         h('button', { class: 'ov-fold', 'aria-expanded': String(this.foldersOpen), onclick: () => { this.foldersOpen = !this.foldersOpen; this.draw(); } },
-          h('i', {}, this.foldersOpen ? '▾' : '▸'), `Other folders (${folders.length})`,
+          h('b', {}, `Other folders (${folders.length})`, arrow(this.foldersOpen)),
           h('span', {}, 'Sessions ran here, but they don’t look like projects: scripted runs, folders inside a project, your home folder…')),
         this.foldersOpen ? h('label', { class: 'showall' }, h('input', { type: 'checkbox', checked: this.showAll, onchange: (e: Event) => { this.showAll = (e.target as HTMLInputElement).checked; this.render(); } }), 'include temp folders') : null),
       this.foldersOpen ? h('div', { class: 'grid small' }, ...folders.map(p => this.card(p))) : null) : null;

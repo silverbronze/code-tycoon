@@ -49,11 +49,15 @@ const SCENES = w => {
     // written while you look: one step at a time comes in (grow: the list they come into)
     'session-writing': { hash: `${p}/chat/${w.sids.short}`, ready: '.ch-working .th', grow: '.ch-list' },
     'task-writing': { hash: '#/task/uidone', ready: '.cv-work .th', grow: '.cv-list', task: { state: 'running', finished: null, tldr: null, summary: null } },
+    // from one to the next and back, as with clicks in the sidebar: each comes in once, as one page
+    'open-session': { hash: '#/', ready: 'textarea', turns: [`${p}/chat/${w.sids.done}`, `${p}/chat/${w.sids.short}`, '#/task/uidone', `${p}/chat/${w.sids.done}`, '#/task/uiask', '#/task/uidone'] },
     // the city itself is not looked at, but what stands there before it is, and when it fails
     'city-wait': { hash: p + '/city', ready: '.map-wait', not: 'phone', city: 'wait' },
     'city-fails': { hash: p + '/city', ready: '.map-wait [role=alert]', not: 'phone', city: 'fails' },
     'analytics-usage': { hash: '#/analytics/usage', ready: 'textarea', not: 'phone' },
     'analytics-sessions': { hash: '#/analytics/sessions', ready: 'textarea', not: 'phone' },
+    'analytics-llm': { hash: '#/analytics/llm', ready: '.co-more', not: 'phone' },
+    'analytics-backup': { hash: '#/analytics/backup', ready: '.sa-more', not: 'phone' },
     'analytics-projects': { hash: '#/analytics/projects', ready: 'textarea', not: 'phone' },
   };
 };
@@ -139,6 +143,10 @@ async function look({ scene, s, screen }) {
     await pic('rest');
     add(await page.evaluate(() => window.uiGate.still()));
 
+    if (s.turns) {
+      for (const hash of s.turns) { n++; presses++; add(await page.evaluate(h => window.uiGate.turn(h), hash)); await pic('turn' + n); }
+      return await ctx.close();
+    }
     if (s.grow) {
       await page.exposeFunction('uiNext', () => { at += n % 3 ? 1 : 3; });
       // in turns: one that the next one interrupts half-way, one alone, three steps at once

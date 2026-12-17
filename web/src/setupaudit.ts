@@ -1,5 +1,5 @@
 import { api, type SetupAudit, type AuditItem, type ProtectStatus } from './api';
-import { h, put, ago, bytes } from './util';
+import { arrow, h, morph, ago, bytes } from './util';
 
 // The Setup panel on the overview: what of the AI setup (settings, MCP servers,
 // memory, skills, secrets) and the projects would be lost if this disk died.
@@ -73,9 +73,8 @@ export class SetupAuditPanel {
 
   private render() {
     const d = this.data;
-    this.el.replaceChildren();
-    put(this.el,
-      h('div', { class: 'ov-h2row' },
+    morph(this.el,
+      h('div', { class: 'ov-h2row', 'data-key': 'sa-h' },
         h('h2', { class: 'ov-h' }, 'Backup'),
         h('button', { class: 'chip mini', disabled: this.running, onclick: () => { this.running = true; this.render(); this.load(true); } },
           this.running ? 'Checking… (about 30 s)' : 'Check again')),
@@ -98,26 +97,25 @@ export class SetupAuditPanel {
           critical.length ? h('p', { class: 'sa-crit' }, 'Most urgent: ', critical.map(i => i.title).join(' · ')) : null,
           h('p', { class: 'sa-sub' },
             d.last ? `Last setup snapshot ${ago(d.last.at)}.` : 'No setup snapshot yet.', ` Checked ${ago(d.at)}.`))),
-      this.protectBox(d),
-      d.items.length ? h('button', { class: 'sa-more', 'aria-expanded': String(this.open), onclick: () => { this.open = !this.open; this.render(); } },
-        this.open ? 'Hide details' : `Show what and why (${d.items.length} finding${d.items.length === 1 ? '' : 's'})`) : null,
-      this.open ? h('div', { class: 'sa-groups' }, ...groups.map(g => this.group(g))) : null,
-      this.open ? h('p', { class: 'sa-cmd' },
+      h('div', { 'data-key': 'sa-protect' }, this.protectBox(d)),
+      d.items.length ? h('button', { class: 'sa-more', 'data-key': 'sa-more', 'aria-expanded': String(this.open), onclick: () => { this.open = !this.open; this.render(); } },
+        this.open ? 'Hide details' : `Show what and why (${d.items.length} finding${d.items.length === 1 ? '' : 's'})`, arrow(this.open)) : null,
+      this.open ? h('div', { 'data-key': 'sa-in', 'data-fold': 'sa-more' }, h('div', { class: 'sa-groups' }, ...groups.map(g => this.group(g))), h('p', { class: 'sa-cmd', 'data-key': 'sa-cmd' },
         `Your AI setup: ${d.setup.files} files (${bytes(d.setup.bytes)}) and ${d.setup.secrets.values} secrets in config. Save settings, MCP servers, memory, skills and an encrypted vault of your secrets from a terminal: `,
         h('code', {}, 'npx code-tycoon snapshot <folder or private git url>'), ' · rebuild it on another machine: ',
-        h('code', {}, 'npx code-tycoon restore <same>')) : null);
+        h('code', {}, 'npx code-tycoon restore <same>'))) : null);
   }
 
   private openGroups = new Set<string>();
   private group(g: Group) {
     const on = this.openGroups.has(g.key);
     const names = g.items.map(nameOf);
-    return h('div', { class: 'sa-group ' + g.level },
+    return h('div', { class: 'sa-group ' + g.level, 'data-key': 'sa:' + g.key },
       h('button', { class: 'sa-gh', 'aria-expanded': String(on), onclick: () => { on ? this.openGroups.delete(g.key) : this.openGroups.add(g.key); this.render(); } },
         h('span', { class: 'sa-lvl' }, LEVELS[g.level]),
         h('span', { class: 'sa-gl' }, h('b', {}, g.label, g.items.length > 1 ? ` (${g.items.length})` : ''),
           h('span', { class: 'sa-detail' }, g.single ? g.items[0].detail || '' : names.slice(0, 6).join(', ') + (names.length > 6 ? ` and ${names.length - 6} more` : ''))),
-        h('i', {}, on ? '▾' : '▸')),
+        arrow(on)),
       on ? h('div', { class: 'sa-list' }, g.fix ? h('div', { class: 'sa-gfix' }, 'Fix: ', ...fix(g.fix)) : null, ...g.items.map(i => this.row(i))) : null);
   }
 

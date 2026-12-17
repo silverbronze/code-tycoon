@@ -4,7 +4,7 @@
 // under "Needs you"; answering the last one sends the answers back and the session carries on.
 import { api, live, type PermRequest, type Reply, type Board, type BoardTask, type BoardAsk, type BoardStep, type BoardLive, type ShipInfo, type ShipRecipe, type ShipStep } from './api';
 import { Optimist } from './optimistic';
-import { h, skeleton, morph, heldBy, ago, dur, autoGrow, every, keepPlace, refit, scrollerOf } from './util';
+import { arrow, h, skeleton, morph, heldBy, ago, dur, autoGrow, every, keepPlace, refit, scrollerOf } from './util';
 import { cost as spend, view } from './view';
 import { notify } from './notify';
 import { thinking } from './thinking';
@@ -1186,14 +1186,14 @@ export class BoardPanel {
       const rows = this.opts.analytics ? active : active.filter(e => showsAsWorking(e.map(t => ({ waits: waits(t), finished: finished(t) }))));
       return { rows: [...going, ...rows.map(show)], fin: n ? h('div', { class: 'ph-fin' + (this.showDone ? ' open' : ''), 'data-key': 'finished' },
         h('button', { class: 'ph-fin-h', 'aria-expanded': String(this.showDone), onclick: () => { this.showDone = !this.showDone; this.render(); } },
-          h('span', { class: 'ph-fin-arrow', 'aria-hidden': 'true' }, this.showDone ? '▾' : '▸'), 'Finished', unread.length + newReps.length ? unreadDot() : null, h('span', { class: 'ph-fin-n' }, n)),
+          'Finished', unread.length + newReps.length ? unreadDot() : null, h('span', { class: 'ph-fin-n' }, n), arrow(this.showDone)),
         this.showDone && unread.length + newReps.length ? h('div', { class: 'ph-fin-all' }, readAllButton(unread.length + newReps.length, () => this.see(unread, newReps))) : null,
         ...(this.showDone ? [...reps.map(r => this.replyItem(r)), ...done.map(show)] : [])) : null };
     }
     return { fin: null, rows: [
       ...going,
       ...active.map(show),
-      done.length ? h('button', { class: 'bd-more', onclick: () => { this.showDone = !this.showDone; this.render(); } }, `${this.showDone ? 'Hide' : 'Show'} done (${done.length})`) : null,
+      done.length ? h('button', { class: 'bd-more', onclick: () => { this.showDone = !this.showDone; this.render(); } }, `${this.showDone ? 'Hide' : 'Show'} done (${done.length})`, arrow(this.showDone)) : null,
       ...(this.showDone ? done.map(show) : []),
     ].filter(Boolean) as HTMLElement[] };
   }
@@ -1343,7 +1343,7 @@ export class BoardPanel {
       if (up < 0) scrollerOf(row).scrollTop += up - 12;
     };
     return h('div', { class: 'bd-task-row ' + t.state + fresh + (isOpen ? ' open' : ''), 'data-key': 'row:' + t.id },
-      this.opts.phone && isOpen && toggle ? h('button', { class: 'bd-shut', onclick: shut }, '← Close') : null,
+      this.opts.phone && isOpen && toggle ? h('button', { class: 'bd-shut', onclick: shut }, 'Close', arrow('up')) : null,
       h('div', { class: 'bd-main', onclick: toggle },
         h('span', { class: 'bd-state ' + chipOf(t)[0], title: stuck(t) ? mergeLine(t) || '' : null }, chipOf(t)[1]),
         h('span', { class: 'bd-proj' }, t.project || '—'),

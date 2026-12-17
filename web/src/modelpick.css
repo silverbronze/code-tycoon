@@ -1,6 +1,9 @@
 /* The model and effort picker (modelpick.ts): a button on the prompt boxes and its popup on <body>. */
 .mp-btn { display: inline-flex; align-items: center; min-width: 0; height: 30px; max-width: 300px; padding: 0 28px 0 11px; border: 1px solid var(--line); border-radius: 9px; font: 12.5px var(--ui); color: var(--text); text-align: left; cursor: pointer;
   background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23666' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 11px center; }
+/* at the foot of a page its popup opens upwards: the arrow points there, and back while it is open */
+:is(.ch-compose, .tp-bar) .mp-btn:not([aria-expanded="true"]), .mp-btn[aria-expanded="true"] { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 5l4-4 4 4' fill='none' stroke='%23666' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+:is(.ch-compose, .tp-bar) .mp-btn[aria-expanded="true"] { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23666' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 .mp-btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mp-btn:hover:not(:disabled), .mp-btn[aria-expanded="true"] { border-color: var(--text); }
 .mp-btn:disabled { opacity: 0.5; cursor: default; }

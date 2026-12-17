@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-const { plan } = await import('../web/src/motionplan.ts');
+const { plan, besideOne, edgeOf, dropWay } = await import('../web/src/motionplan.ts');
 const { opening } = await import('../web/src/motion.ts');
 
 const V = { top: 0, bottom: 800, left: 0, right: 1000 };
@@ -148,4 +148,26 @@ test('what is further than the page away fades in where it stands', () => {
 test('the last line of a finished task takes the place of the working line', () => {
   const m = plan(new Map([['a', col(0)], ['work', col(50, 30)]]), new Map([['a', col(0)], ['state', col(50, 40)]]), V);
   assert.deepEqual(m.map(x => [x.id, x.kind]), [['state', 'open']], 'the old one is not drawn under it');
+});
+
+// regression: everything came in from the left and left to the right, whatever it hung on
+test('what comes and goes does so from the side it hangs on', () => {
+  const row = plan(new Map([['a', { ...box(0, 30), w: 80 }]]), new Map([['a', { ...box(0, 30), w: 80 }], ['n', { ...box(0, 30), x: 90, w: 80 }]]), V);
+  assert.equal(of(row, 'n').beside, true, 'in a row: out of the one before it');
+  const list = plan(new Map([['a', box(0)], ['b', box(60)]]), new Map([['a', box(0)], ['n', box(60)]]), V);
+  assert.deepEqual([of(list, 'b').beside, of(list, 'n').beside], [false, false], 'in a list: down from the line above, and back up');
+  assert.equal(besideOne(box(0), [box(0)]), false, 'one over the other is not a row');
+  const F = { left: 0, top: 0, right: 1000, bottom: 800 };
+  assert.deepEqual([{ x: 0, y: 100, w: 200, h: 600 }, { x: 800, y: 100, w: 200, h: 600 }, { x: 300, y: 700, w: 400, h: 100 }, { x: 300, y: 5, w: 400, h: 40 }].map(b => edgeOf(b, F)), ['left', 'right', 'bottom', 'top']);
+  const by = { top: 700, bottom: 730 };
+  assert.deepEqual([dropWay({ top: 400, bottom: 694 }, by, false), dropWay({ top: 736, bottom: 790 }, by, true), dropWay({ top: 0, bottom: 50 }, null, true)], ['bottom', 'top', 'bottom'], 'a menu comes out of its button');
+});
+
+// regression: the tabs are redrawn while a page turns, and that measured the whole app: every message
+// of the new page slid in again on top of the page (scene open-session in scripts/ui.mjs watches it)
+test('each part of the screen moves by itself, and a page that turns moves as one', () => {
+  const src = fs.readFileSync(new URL('../web/src/motion.ts', import.meta.url), 'utf8');
+  assert.match(src, /const PANE = '#app > \*, body > \*'/);
+  assert.match(src, /doc \? el\.closest\(PANE\)/);
+  assert.match(src, /still\(\) \|\| riding\(el\) \|\| el\.closest\('\[data-still\]'\)/);
 });

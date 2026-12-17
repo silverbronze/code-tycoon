@@ -9,8 +9,9 @@
 export interface Box { up: string | null; x: number; y: number; w: number; h: number; swapped?: boolean; fold?: string; flow?: number; pin?: boolean; part?: boolean }
 export interface View { top: number; bottom: number; left: number; right: number }
 export type Move =
-  | { id: string; kind: 'in'; delay: number }
-  | { id: string; kind: 'out'; delay: number }
+  // beside: it stands in a row with others, so it comes and goes along the row, not down the page
+  | { id: string; kind: 'in'; delay: number; beside: boolean }
+  | { id: string; kind: 'out'; delay: number; beside: boolean }
   // dx, dy: from where it starts; grow: how much taller it got (its new part is uncovered), or
   // shorter (its old self is folded away)
   // ty: where it ends, off its real place, when that is far outside the view (a tall drawer)
@@ -24,6 +25,20 @@ export type Move =
 // gap closes, then what is new comes in: one thing to follow at a time.
 export const OUT_MS = 360, MOVE_MS = 460, IN_MS = 520, STEP_MS = 40;
 const AFTER_OUT = 280, AFTER_MOVE = 200, STEPS = 8;
+
+// Where something comes from and goes back to: the side it hangs on. Down a page that is the line
+// above it, in a row the one before it, at the foot of a page the edge under it (motion.ts).
+export type Way = 'top' | 'bottom' | 'left' | 'right';
+type Rect = { x: number; y: number; w: number; h: number };
+export const besideOne = (b: Rect, others: Rect[]) => others.some(o => o !== b && o.w > 0 && Math.min(o.y + o.h, b.y + b.h) - Math.max(o.y, b.y) > Math.min(o.h, b.h) / 2 && (o.x + o.w <= b.x + 1 || o.x >= b.x + b.w - 1));
+// the edge of a frame a panel stands nearest to
+export function edgeOf(b: Rect, v: View): Way {
+  const d: [Way, number][] = [['left', b.x - v.left], ['right', v.right - b.x - b.w], ['top', b.y - v.top], ['bottom', v.bottom - b.y - b.h]];
+  return d.reduce((a, c) => c[1] < a[1] ? c : a)[0];
+}
+// a menu hangs on the control that opened it: under it it drops, over it it rises
+export const dropWay = (menu: { top: number; bottom: number }, by: { top: number; bottom: number } | null, rises: boolean): 'top' | 'bottom' =>
+  by && menu.top >= by.bottom - 8 ? 'top' : by && menu.bottom <= by.top + 8 ? 'bottom' : rises ? 'bottom' : 'top';
 
 const seen = (b: Box, v: View) => b.y + b.h > v.top && b.y < v.bottom && b.x + b.w > v.left && b.x < v.right;
 
@@ -52,6 +67,7 @@ export function plan(before: Map<string, Box>, after: Map<string, Box>, v: View)
     above = up; below = down; line = at;
     for (let u = n.up; u; u = after.get(u)?.up ?? null) hold.add(u);
   };
+  const inRow = (b: Box, all: Map<string, Box>) => besideOne(b, [...all.values()].filter(o => o.up === b.up));
   const isDrawer = (b: Box, id: string, other: Map<string, Box>) => b.fold != null && !other.has(id) && before.has(b.fold) && after.has(b.fold);
   // an item inside one that itself comes or goes travels with it, and what an opened row shows
   // unfolds with the row
@@ -61,7 +77,7 @@ export function plan(before: Map<string, Box>, after: Map<string, Box>, v: View)
     return false;
   };
   for (const [id, b] of before) if (!after.has(id) && !within(b, before, after) && seen(b, v)) {
-    if (isDrawer(b, id, after)) drawer(id, b, false); else out.push({ id, kind: 'out', delay: 0 });
+    if (isDrawer(b, id, after)) drawer(id, b, false); else out.push({ id, kind: 'out', delay: 0, beside: inRow(b, before) });
   }
   for (const [id, b] of after) if (isDrawer(b, id, before) && !within(b, after, before) && seen(b, v)) drawer(id, b, true);
   // a conversation that is being written moves as one column of text
@@ -113,7 +129,7 @@ export function plan(before: Map<string, Box>, after: Map<string, Box>, v: View)
   if (out.length) for (const m of moves) m.delay = AFTER_OUT;
   const first = (out.length ? AFTER_OUT : 0) + (moves.some(m => m.kind === 'move' && (m.dx || m.dy)) ? AFTER_MOVE : 0);
   ins.sort((a, b) => after.get(a)!.y - after.get(b)!.y);
-  return [...out, ...drawers, ...(flow?.moves || []), ...moves, ...ins.map((id, i): Move => ({ id, kind: 'in', delay: first + Math.min(i, STEPS) * STEP_MS }))];
+  return [...out, ...drawers, ...(flow?.moves || []), ...moves, ...ins.map((id, i): Move => ({ id, kind: 'in', delay: first + Math.min(i, STEPS) * STEP_MS, beside: inRow(after.get(id)!, after) }))];
 }
 
 // A column of text that is being written (a conversation while Claude works): steps come in above the

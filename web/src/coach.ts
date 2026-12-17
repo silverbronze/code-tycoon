@@ -1,6 +1,6 @@
 import './coach.css';
 import { api, type Coach, type CoachSession, type CoachKind, type CoachRoll, type CoachHabit } from './api';
-import { h, skeleton, put, morph, ago, dur, every } from './util';
+import { arrow, h, skeleton, put, morph, ago, dur, every } from './util';
 import { view, cost, amount, unitNote } from './view';
 import { cityHash } from './routes';
 
@@ -55,8 +55,8 @@ export class CoachPanel {
         seg([['7 days', 7], ['30 days', 30]], this.days, v => this.set({ days: v }))));
     if (!d) return morph(this.el, head, h('div', { class: 'co-empty' }, 'Reading sessions…'));
     const t = d.totals;
-    const toggle = h('button', { class: 'co-more', 'aria-expanded': String(this.expanded), 'data-key': 'co-more:' + this.expanded,
-      onclick: () => { this.expanded = !this.expanded; this.render(); } }, this.expanded ? 'Hide details' : 'Show details');
+    const toggle = h('button', { class: 'co-more', 'aria-expanded': String(this.expanded), 'data-key': 'co-more',
+      onclick: () => { this.expanded = !this.expanded; this.render(); } }, this.expanded ? 'Hide details' : 'Show details', arrow(this.expanded));
     if (!this.expanded) {
       return morph(this.el, head,
         t.sessions ? h('p', { class: 'co-sum', 'data-key': 'co-sum' }, this.summary(t)) : h('div', { class: 'co-empty' }, `No API calls in tracked projects in the last ${this.days} days.`),
@@ -66,7 +66,8 @@ export class CoachPanel {
     morph(this.el, head,
       t.sessions ? h('p', { class: 'co-sum', 'data-key': 'co-sum' }, this.summary(t)) : null,
       toggle,
-      h('div', { class: 'co-scope', 'data-key': 'co-scope' },
+      // what the button opens is one drawer under it (motion.ts)
+      h('div', { 'data-key': 'co-in', 'data-fold': 'co-more' }, h('div', { class: 'co-scope', 'data-key': 'co-scope' },
         h('button', { class: 'co-chip' + (!this.pid ? ' on' : ''), onclick: () => this.set({ pid: null }) }, 'All projects'),
         ...(this.pid && !proj ? [h('button', { class: 'co-chip on' }, this.pid)] : []),
         ...(this.pid ? [] : d.projects).map(p => h('button', { class: 'co-chip', onclick: () => this.set({ pid: p.id }) }, p.name)),
@@ -76,7 +77,7 @@ export class CoachPanel {
       t.sessions ? h('div', { class: 'co-cols' + (this.pid ? ' one' : '') }, this.habits(t, d), this.pid ? null : this.projects(d)) : null,
       t.sessions ? this.sessions(d) : null,
       h('p', { class: 'co-note' }, unitNote(), ' Only tracked projects are measured.',
-        view.mode() === 'plan' ? ` The last ${this.days} days don’t line up with your plan’s week and include every Claude login on this PC, so this can differ from the weekly limit at the top.` : ''));
+        view.mode() === 'plan' ? ` The last ${this.days} days don’t line up with your plan’s week and include every Claude login on this PC, so this can differ from the weekly limit at the top.` : '')));
     return this.el;
   }
 
@@ -122,8 +123,8 @@ export class CoachPanel {
         const on = this.kind === x.kind;
         return h('div', { class: 'co-habit' + (on ? ' on' : ''), 'data-key': 'h:' + x.kind, onclick: () => this.set({ kind: on ? null : x.kind }),
           title: on ? 'Collapse' : 'Show where this happened and how to avoid it', 'aria-expanded': String(on) },
-          h('div', { class: 'co-hrow' }, h('i', { class: 'co-caret' }, on ? '▾' : '▸'), h('b', {}, x.label), h('span', { class: 'co-n' }, `${x.sessions} session${x.sessions === 1 ? '' : 's'}`),
-            h('span', { class: 'co-save' }, x.save > 0.01 ? '≈' + cost(x.save) : '')),
+          h('div', { class: 'co-hrow' }, h('b', {}, x.label), h('span', { class: 'co-n' }, `${x.sessions} session${x.sessions === 1 ? '' : 's'}`),
+            h('span', { class: 'co-save' }, x.save > 0.01 ? '≈' + cost(x.save) : ''), arrow(on)),
           h('p', {}, x.habit),
           on ? this.habitDetail(x, d) : null);
       }) : h('div', { class: 'co-empty' }, 'Nothing worth changing. Sessions stay small and hit the cache.'));

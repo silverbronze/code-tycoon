@@ -125,6 +125,7 @@
       if (!el.clientWidth || el.closest('[aria-hidden=true], .cityview') || getComputedStyle(el).textOverflow !== 'ellipsis' || el.scrollWidth <= el.clientWidth + 2) continue;
       if (el.clientWidth < 60 && el.clientWidth < el.scrollWidth * 0.6) add('squeezed', el.closest('button, a'), `shows ${px(el.clientWidth)} of ${px(el.scrollWidth)} of its words`);
     }
+    bad.push(...arrows());
     const ws = words(document.body), o = overlaps(ws.filter(w => !w.el.closest('.cityview')));
     if (o) add('text-over-text', o.a.el, `“${o.a.t}” and “${o.b.t}” share ${px(o.h)}`);
     const small = new Map();
@@ -191,6 +192,7 @@
       const ended = after.top >= after.max - 1 || after.top <= 0;
       if (opts.fold && s.y != null && y0 >= v.top && Math.abs(s.y - y0) > 2 && !ended) add('slips', `the pressed control moves ${px(s.y - y0)} from under the pointer`, s.t);
     }
+    for (const b of arrows()) add(b.rule, `${b.at}: ${b.say}`, Math.round(end));
     if (opts.fold && ghosts().length) add('left-over', 'a copy of what closed is still on the page', Math.round(end));
     if (end > 900) add('slow', `it takes ${Math.round(end)} ms`, Math.round(end));
     // closed, and its line is out of sight or under the pinned prompt: where did I land?
@@ -232,6 +234,38 @@
     return { bad: [...bad.values()], ms: Math.round(end) };
   }
 
+  // Another page: it slides in once, with all that is in it. Nothing in it may move by itself, and no
+  // copy of the old page may hang over it (it looked as if the page loaded twice).
+  async function turn(hash) {
+    const bad = new Map(), seen = new Set(), t0 = performance.now(), at = hash.includes('/chat/') ? 'a session' : 'a task';
+    const add = (rule, say) => { if (!bad.has(rule)) bad.set(rule, { rule, at, say: `${say} (${Math.round(performance.now() - t0)} ms after the click)` }); };
+    location.hash = hash;
+    while (performance.now() - t0 < 1400) {
+      await frame();
+      for (const a of document.getAnimations()) {
+        const el = a.effect?.target; if (seen.has(a) || !el || a.effect.pseudoElement) continue;
+        seen.add(a);
+        if (el.closest('[data-side][aria-hidden=true]') && !el.closest('.side, .tabs')) add('loads-twice', `a copy of ${nameOf(el)} of the old page moves over the new one`);
+        else if (el.closest('.ch-list [data-key], .cv-list [data-key]') && a.effect.getComputedTiming().endTime !== Infinity && !a.animationName) add('loads-twice', `${nameOf(el)} comes in by itself, after or on top of its page`);
+      }
+    }
+    if (!document.querySelector('.cv-fold')) add('never-loads', 'no conversation after 1.4 s');
+    await rest();
+    return [...bad.values()];
+  }
+
+  // An arrow points where a press takes you: down while it is folded, up once it is open (or a
+  // menu's, which opens upwards). One that says something else lies.
+  function arrows() {
+    const bad = [];
+    for (const a of document.querySelectorAll('.vz-arrow')) {
+      const by = a.closest('[aria-expanded]'); if (!by || by.hasAttribute('aria-haspopup') || !a.getClientRects().length || a.closest('[aria-hidden=true]:not(.vz-arrow)')) continue;
+      const deg = (parseFloat(getComputedStyle(a).rotate) + 360) % 360, want = by.getAttribute('aria-expanded') === 'true' ? 270 : 90;
+      if (Math.abs(deg - want) > 1) bad.push({ rule: 'arrow', at: nameOf(by), say: `it is turned ${deg}°, ${want}° points where it goes` });
+    }
+    return bad;
+  }
+
   // Every control that opens something in place, by a name that finds it again after a redraw
   const OPENS = '[aria-expanded]:not([aria-haspopup]), .cv-io.more';
   function toggles(root = document) {
@@ -257,7 +291,9 @@
     el.scrollIntoView({ block: 'center' }); el.click(); await tick(); await rest();
     const bad = [];
     for (const f of floats().slice(had)) {
-      const r = f.getBoundingClientRect();
+      const r = f.getBoundingClientRect(), b = el.getBoundingClientRect(), ar = el.querySelector('.vz-arrow');
+      // turned round while it is open: back towards the button
+      if (ar && el.isConnected) { const deg = (parseFloat(getComputedStyle(ar).rotate) + 360) % 360, up = r.bottom <= b.top + 8; if (Math.abs(deg - (up ? 90 : 270)) > 1) bad.push({ rule: 'arrow', at, say: `it opens ${up ? 'upwards' : 'downwards'}, and its arrow says the other way` }); }
       if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) bad.push({ rule: 'menu-off-screen', at, say: `it stands at ${px(r.left)},${px(r.top)} to ${px(r.right)},${px(r.bottom)} on a screen of ${px(innerWidth)} by ${px(innerHeight)}` });
       const o = overlaps(words(f)); if (o) bad.push({ rule: 'text-over-text', at, say: `“${o.a.t}” and “${o.b.t}” share ${px(o.h)}` });
       for (const b of f.querySelectorAll('button')) if (b.scrollWidth > b.clientWidth + 2 && getComputedStyle(b).textOverflow !== 'ellipsis' && getComputedStyle(b).overflowX !== 'visible') bad.push({ rule: 'cut-words', at, say: nameOf(b) });
@@ -271,5 +307,5 @@
     return left ? [{ rule: 'stays-open', at: 'menu of ' + d.kind, say: 'Escape does not close it' }] : [];
   }
 
-  window.uiGate = { poppers, pop, popped, still, film, grow, rest, toggles, get, layout, scrollerOf, nameOf, pending: () => document.querySelectorAll('.vz-skel').length };
+  window.uiGate = { turn, arrows, poppers, pop, popped, still, film, grow, rest, toggles, get, layout, scrollerOf, nameOf, pending: () => document.querySelectorAll('.vz-skel').length };
 })();

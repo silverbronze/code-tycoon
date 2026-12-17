@@ -82,6 +82,7 @@ export class Voice {
     const r = this.el.getBoundingClientRect(), up = r.top > innerHeight / 2;
     Object.assign(this.panel.style, { right: `${Math.max(16, innerWidth - r.right)}px`,
       top: up ? '' : `${r.bottom + 12}px`, bottom: up ? `${innerHeight - r.top + 8}px` : '' });
+    this.panel.style.setProperty('--from', up ? '12px' : '-12px'); // out of the mic (styles.css)
     this.panel.classList.add('open');
     if (ms) this.hideTimer = window.setTimeout(() => this.panel.classList.remove('open'), ms);
   }
