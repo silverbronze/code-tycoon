@@ -144,7 +144,7 @@ export class ConvList {
       chevron());
     if (!on) return [line];
     // what is under the line is one drawer (motion.ts): it opens and closes in place
-    const kids = (...c: Child[]) => h('div', { class: 'cv-kids', 'data-key': f.key + ':in', 'data-fold': f.key }, ...c);
+    const kids = (...c: Child[]) => h('div', { class: 'cv-kids', 'data-key': f.key + ':in', 'data-fold': f.key, 'data-flow': '' }, ...c);
     // a lone thought opens to its words, with no row in between
     if (!f.tools.length) return [line, kids(h('div', { class: 'cv-thought cv-in', 'data-key': f.key + ':w' }, ...f.steps.flatMap(s => s.k === 'think' ? md(s.text) : [])))];
     return [line, kids(...f.steps.map((s, i) => this.step(s, f.key + ':' + i, o)),
@@ -221,7 +221,7 @@ export type BoxTask = { sid: string | null; pid: string | null; text: string; li
 const endLine = (s: string) => { const i = s.indexOf(' · '); return i < 0 ? [h('b', {}, s)] : [h('b', {}, s.slice(0, i)), s.slice(i)]; };
 
 export class ConvBox {
-  private list = h('div', { class: 'cv-list' });
+  private list = h('div', { class: 'cv-list', 'data-flow': '' });
   private conv = new ConvList(this.list, () => {
     // opened or closed by the reader: they look at that now, not at the last line
     this.follow.on = false; this.draw(); this.scrolled();
