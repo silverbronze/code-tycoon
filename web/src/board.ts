@@ -307,7 +307,7 @@ export class BoardPanel {
     this.render();
   }
   private async loadReplies() {
-    if (this.opts.side) return; // the sidebar lists them
+    if (this.opts.side || this.opts.task) return; // the sidebar lists them; a task's page shows none
     try { this.repliesList = (await api.replies()).replies; } catch { return; }
     this.render();
   }

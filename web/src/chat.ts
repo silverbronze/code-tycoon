@@ -82,8 +82,8 @@ export class ChatView {
     this.ready = opening(this.root);
     parent.appendChild(this.root);
     this.waiting();
+    this.load(true); // asked first, so nothing else is ahead of it
     this.replyCame = this.loadReply();
-    this.load(true);
     this.offViewport = fitKeyboard(this.root);
     const tick = every(3000, () => { this.load(false); if (this.perm || this.sentAt || this.state === 'working' || this.state === 'needs-you') this.loadPerms(); });
     const off = live.on(m => {
@@ -109,8 +109,8 @@ export class ChatView {
     this.place = this.kept();
     this.ready(); this.ready = opening(this.root);
     this.waiting();
-    this.reply = null; this.replyMsg = ''; this.replyAt = 0; this.drawReply(); this.replyCame = this.loadReply();
-    this.busy = false; this.load(true); this.git.reset();
+    this.reply = null; this.replyMsg = ''; this.replyAt = 0; this.drawReply();
+    this.busy = false; this.load(true); this.replyCame = this.loadReply(); this.git.reset();
     this.perm = null; this.permEl.replaceChildren(); this.loadPerms();
   }
 
@@ -170,7 +170,7 @@ export class ChatView {
       this.see('same' in r ? this.data!.state : r.state);
       if ('same' in r) { if (this.sentAt && Date.now() - this.sentAt > 90e3) { this.sentAt = 0; this.render(); } return; }
       // what stands under the conversation comes with it, or its arrival pushes the last lines up
-      if (!this.data) { await Promise.race([this.replyCame, new Promise(res => setTimeout(res, 300))]); if (this.disposed || sid !== this.sid) return; }
+      if (!this.data) { await Promise.race([this.replyCame, new Promise(res => setTimeout(res, 120))]); if (this.disposed || sid !== this.sid) return; }
       if (!first && heldBy(this.root, () => this.load(false))) return; // being scrolled: asked again once it rests
       const atEnd = !this.place.coming && (first || this.atEnd);
       // reading further up: what is on screen stays, though the server now sends a later stretch

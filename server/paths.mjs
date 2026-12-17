@@ -71,6 +71,24 @@ export function agentFiles(sub) {
     for (const e of list(path.join(sub, 'workflows', w.name))) if (/^agent-.+\.jsonl$/.test(e.name)) out.push(path.join(sub, 'workflows', w.name, e.name));
   return out;
 }
+// Every transcript under these folders (laid out like ~/.claude/projects), with its size and time:
+// [{ base, name, dir, files: [{ file, size, mtime }] }]. With thousands of sessions this takes
+// seconds, so the running server asks the scan thread for it (scan.mjs), never calls it itself.
+export function transcriptFolders(bases = TRANSCRIPT_DIRS) {
+  const out = [], list = d => { try { return fs.readdirSync(d, { withFileTypes: true }); } catch { return []; } };
+  for (const base of bases) for (const d of list(base)) {
+    if (!d.isDirectory()) continue;
+    const dir = path.join(base, d.name), files = [];
+    for (const e of list(dir)) {
+      if (e.isFile() && e.name.endsWith('.jsonl')) files.push(path.join(dir, e.name));
+      else if (e.isDirectory()) files.push(...agentFiles(path.join(dir, e.name, 'subagents')));
+    }
+    out.push({ base, name: d.name, dir, files: files.map(file => {
+      try { const s = fs.statSync(file); return { file, size: s.size, mtime: s.mtimeMs }; } catch { return { file, size: 0, mtime: 0 }; }
+    }) });
+  }
+  return out;
+}
 // whose a Claude transcript is: { sid, agentId } (agentId null: the session itself)
 export function claudeIds(f) {
   const m = /[\\/]([^\\/]+)[\\/]subagents[\\/](?:workflows[\\/][^\\/]+[\\/])?([^\\/]+)\.jsonl$/.exec(f);
