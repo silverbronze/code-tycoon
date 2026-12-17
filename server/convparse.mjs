@@ -91,9 +91,17 @@ function endOf(out) {
 //   { k: 'user', text }  { k: 'text', text, summed? }  { k: 'note', text }  { k: 'think', text, ms }
 //   { k: 'tool', id, tool, name, title, input, out, err, end?, add?, del?, created?, rows? }
 export function parseConversation(lines, cwd = null) {
+  const p = conversationParser(cwd);
+  p.add(lines);
+  return p.messages();
+}
+// The same, for a file that is read on from where it was (convcache.mjs): add() takes the lines
+// that came since, messages() gives all so far, as copies: what it makes of them changes with
+// what follows (finishTurns), so the parser's own stay as they were read.
+export function conversationParser(cwd = null) {
   const out = [], tools = new Map();
   let lastMsg = null, board = false;
-  for (const line of lines) {
+  const add = lines => { for (const line of lines) {
     if (!line || line[0] !== '{' || noiseLine(line)) continue;
     let o; try { o = JSON.parse(line); } catch { continue; }
     if (o.isSidechain) continue;
@@ -148,8 +156,8 @@ export function parseConversation(lines, cwd = null) {
         tools.set(b.id, t); out.push(t); lastMsg = null;
       }
     }
-  }
-  return finishTurns(out, board);
+  } };
+  return { add, messages: () => finishTurns(out.map(m => ({ ...m })), board) };
 }
 
 // What was typed, onto the messages: a handoff's brief and the board's own words are taken apart.

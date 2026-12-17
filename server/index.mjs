@@ -49,6 +49,7 @@ import { askRestart } from './restart.mjs';
 import { history, exportHistory } from './history.mjs';
 import { search, startSearch } from './search.mjs';
 import { conversation, conversationVersion } from './conversation.mjs';
+import { scanFolders } from './scan.mjs';
 import { gitStatusOf } from './gitstatus.mjs';
 import { preview as previewHandoff, warm as warmHandoff, send as sendNext, pendingConversation } from './handoff.mjs';
 
@@ -72,6 +73,10 @@ function allowed(req) {
 const VERSION = { sha: headSha(SELF_ROOT), started: Date.now() };
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 let discovered = discover();
+// look again for session files, without holding up the pages (the listing is made in a thread)
+let rescanning = null;
+const rescan = () => rescanning ||= scanFolders().then(l => { discovered = discover(l); }).catch(e => console.warn('[scan]', e.message)).finally(() => { rescanning = null; });
+const pidOfSlug = slug => [...discovered].find(([, p]) => p.slugs.has(slug))?.[0];
 const cities = new Map(); // pid -> city (with resolveTarget)
 const indexing = new Map(); // pid -> progress
 const setupAudit = { running: false, result: null, error: null };
@@ -196,7 +201,8 @@ function onTranscriptChange(file) {
       : isGeminiFile(file) ? geminiCwd(file) && geminiSlug(geminiCwd(file)) : transcriptSlug(file);
     if (!slug) return;
     let pid = db.prepare('SELECT project_id FROM transcripts WHERE slug=? LIMIT 1').get(slug)?.project_id;
-    if (!pid) { discovered = discover(); pid = [...discovered].find(([, p]) => p.slugs.has(slug))?.[0]; }
+    if (!pid) pid = pidOfSlug(slug);
+    if (!pid) { rescan().then(() => { if (pidOfSlug(slug)) onTranscriptChange(file); }); return; } // a new folder
     if (!pid || !trackedSet().has(pid) || indexing.has(pid)) return;
     const all = indexFile(pid, file, slug);
     // a turn can end on a line with no items (a Gemini reply without tool calls): the state still changes
@@ -249,9 +255,10 @@ setInterval(() => {
   }
   // new transcript files (a full rescan of ~/.claude/projects, so less often)
   if (polls++ % 6) return;
-  const before = new Set(db.prepare('SELECT file FROM transcripts').all().map(r => r.file));
-  discovered = discover();
-  for (const pid of trackedSet()) for (const f of discovered.get(pid)?.files || []) if (!before.has(f.file)) onTranscriptChange(f.file);
+  rescan().then(() => {
+    const have = new Set(db.prepare('SELECT file FROM transcripts').all().map(r => r.file));
+    for (const pid of trackedSet()) for (const f of discovered.get(pid)?.files || []) if (!have.has(f.file)) onTranscriptChange(f.file);
+  });
 }, 5000).unref();
 
 let pumpTimer = null;
@@ -595,10 +602,10 @@ const server = http.createServer(async (req, res) => {
         return send(res, r.error ? 502 : 200, r, req);
       }
       if (parts[1] === 'replies') {
-        if (req.method !== 'POST') return send(res, 200, listReplies(), req);
+        if (req.method !== 'POST') return send(res, 200, await listReplies(), req);
         if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
         const b = JSON.parse(await readBody(req) || '{}');
-        const r = parts[2] === 'ok-all' ? okAllReplies() : repliesAction(parts[2] || '', parts[3], b);
+        const r = parts[2] === 'ok-all' ? okAllReplies() : await repliesAction(parts[2] || '', parts[3], b);
         return send(res, r.error === 'busy' ? 409 : r.error ? 400 : 200, r, req);
       }
       // finished tasks and sessions the user has looked at, or marked as read: { tasks: [id], sids: [sid] }
