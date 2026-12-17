@@ -4,6 +4,8 @@
 // The wordings are board.mjs's (firstPrompt, stepPrompt, followUp, cutShortPrompt, a failed ship).
 const OPEN = "You are working on a task from the user's task board.";
 export const GOES_ON = 'This task goes on from an earlier session:';
+// where the board's instructions start: today's, and those of sessions from before 2026-12-17
+const RULES = ['Answer as you would in any session with the user:', 'Do as much of the task as you can on your own,'];
 const AFTER_TASK = [
   GOES_ON,
   'The user wrote this on the Analytics page of Code Tycoon,',
@@ -49,7 +51,7 @@ export function boardTurn(text) {
     if (i < 0) return null;
     let task = s.slice(i + 8);
     // the last one: the task's own words may quote the board's
-    const end = task.lastIndexOf('\n\nDo as much of the task as you can on your own,');
+    const end = Math.max(...RULES.map(r => task.lastIndexOf('\n\n' + r)));
     if (end >= 0) task = task.slice(0, end);
     const from = handedOver(task);
     for (const m of AFTER_TASK) { const k = task.indexOf('\n\n' + m); if (k >= 0) task = task.slice(0, k); }
@@ -70,13 +72,16 @@ export function boardTurn(text) {
   return null;
 }
 
-// a reply without the JSON report it ends with; a reply that is only the report reads as its answer
+// A reply without the JSON report it ends with. An answer written into the report (sessions from before
+// 2026-12-17) is put back under the words before it, unless those are longer: then they say it already.
 export function withoutReport(text) {
   const s = String(text || '');
   for (let i = s.lastIndexOf('{"status"'); i >= 0; i = i ? s.lastIndexOf('{"status"', i - 1) : -1) {
     let r; try { r = JSON.parse(s.slice(i).replace(/\s*```\s*$/, '')); } catch { continue; }
     if (!['done', 'needs-you', 'failed'].includes(r?.status)) return s;
-    return s.slice(0, i).replace(/\s*```(?:json)?\s*$/, '').trim() || String(r.answer || r.summary || r.tldr || '').trim();
+    const said = s.slice(0, i).replace(/\s*```(?:json)?\s*$/, '').trim(), ans = typeof r.answer === 'string' ? r.answer.trim() : '';
+    if (!said) return ans || String(r.summary || r.tldr || '').trim();
+    return ans.length > said.length && !ans.startsWith(said) ? said + '\n\n' + ans : ans.length > said.length ? ans : said;
   }
   return s;
 }

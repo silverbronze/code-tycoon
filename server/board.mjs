@@ -379,9 +379,10 @@ function analyticsPart(t) {
   const { data, file } = analyticsData();
   return analyticsNote(data, { unit: t.analytics, file });
 }
+// Only what the board can't work without (the user, 2026-12-17): the session answers as it would in
+// VS Code, and its words are the answer. Steps are planFor()'s job, so they are not asked for here.
 function firstPrompt(t) {
-  // plan mode has Claude Code's own plan and its approval, so no board plan on top
-  const d = depOf(t), planning = !t.steps.length && t.mode !== 'plan';
+  const d = depOf(t);
   return `You are working on a task from the user's task board. ${runNote(t)}
 
 Task:
@@ -409,20 +410,16 @@ This task builds on another task, done first in the project ${d.project} at ${d.
 - that task: ${d.text}
 - its report: ${d.summary || '(none)'}
 ` : ''}${t.from?.brief ? fromPart(t.from) : ''}
-Do as much of the task as you can on your own, and make sensible choices on small things (say which in your summary). Leave a question for the user only for what you cannot or must not decide or do alone:
-- a choice between real alternatives that changes the result, where a wrong guess wastes the work
-- credentials, API keys, accounts, payments, or facts only the user knows
-- anything irreversible or outward-facing: ${ships(t) ? '' : 'deploying, publishing, pushing, '}sending messages or email, deleting data, spending money
-- a manual step outside this machine (a dashboard setting, a phone, a purchase)
-First do everything that does not depend on the answers. If a command you need is blocked, do not look for a way around it and do not add it to asks: blocked commands are shown to the user to allow on their own.${shipNote(t)} ${t.wt ? `You work in a git worktree of your own (branch ${t.wt.branch}, made from ${t.wt.base}), so other tasks can work in this project at the same time. When the task is done the board commits your changes and merges them into ${t.wt.base}: do not commit, switch branches or merge yourself. Files git ignores (node_modules, .env, data folders) are linked from the main folder ${t.wt.top}, so changes to those are shared with it at once. Uncommitted work in the main folder is not in your worktree; you can read it there.` : 'Do not commit unless the task says so.'} Never write secrets into files tracked by git. The user reads your results in an app, often on a phone, with no way to open a folder: a document meant for them (a report, an audit, a plan) goes into the project as Markdown, not into a temp or git-ignored folder, and your summary names its path in backticks, so they can open it with a tap.
-${planning ? `
-Work in steps when the task has distinct stages, where a later one builds on what an earlier one produces (for example: gather material, then design options, then build), or separate parts the user would want to check one at a time. Then read just enough to plan, write a plan of 2 to 6 steps into the report, do ONLY step 1, and stop with the report: you will be told to go on with the next step in this same session. The user sees the plan as a checklist. In the plan, "after" lists the steps whose result a step needs, so one step can go ahead while another waits for the user. A task that is one piece of work (a fix, a small feature, a question) needs no plan: do it whole and leave "plan" and "step" out.
-` : ''}
-The end of your turn is the end of the run: nothing wakes you up later. If you start subagents or background commands, wait for every result within this turn and check each one did its part (redo a part yourself if it came back empty); never end a turn with "waiting for…".
-End your reply with this JSON report as the very last thing:
-{"status": "done" | "needs-you" | "failed", ${planning ? '"plan": [{"title": "short step title", "after": [1]}], ' : ''}"step": 1, "tldr": "the result in one plain line, 12 words at most, no hedging (e.g. 'Fixed the login redirect.')", "summary": "what you did and what is left, 3 sentences at most", "answer": "only when the task asks you something", "asks": [{"kind": "decision" | "secret" | "action" | "info" | "approval", "question": "one clear question", "why": "what it blocks", "options": ["short choice"], "step": 1}]}
-"status" and "summary" are about the step you just did${planning ? ' (or the whole task, without a plan)' : ''}; "step" is its number, and an ask's "step" is the step it blocks.
-When the task asks a question (a status, how much, why, what is, compare, explain, tell me...), "answer" is your full answer to it, written to the user: the facts, numbers and names they asked for, as long as it needs (short lines or a list are fine), with no account of how you found it. The board shows it to the user as the result, so it must stand on its own. "tldr" is then the answer in one line. In a later turn, give "answer" again only if the answer changed, and then in full. Leave "answer" out when the task asks for no answer. Use "needs-you" when asks is not empty, and give options when the answer is a choice. For a secret, ask the user to put it somewhere (an .env file, an environment variable) and reply "done"; never ask them to paste a secret.`;
+Answer as you would in any session with the user: your reply is what they read, so put the whole result in it, the point first, and keep it short (they ask when they want more). What the board needs besides:
+- Leave for the user only a choice that changes the result, something only they have (a login, a key, a fact), a step outside this machine, and anything irreversible or outward-facing (${ships(t) ? '' : 'deploying, publishing, pushing, '}sending messages, deleting data, spending money). Do the rest first. A blocked command is shown to them by itself: don't work around it.
+- ${t.wt ? `You are in a git worktree of your own (branch ${t.wt.branch}, from ${t.wt.base}). The board commits and merges it when you finish: don't commit, switch branches or merge. Files git ignores are linked from ${t.wt.top} and shared with it.` : 'Do not commit unless the task says so.'}
+- Never write secrets into files tracked by git, and never ask for one to be pasted: ask the user to put it in a file or variable.
+- They may read on a phone: a document meant for them goes into the project as Markdown, named in your reply by its path in backticks.
+- Nothing wakes you up after this turn: wait for every subagent and background command before you end it.${shipNote(t)}
+
+After your reply, as the very last thing, add this JSON for the board (the user does not see it, so nothing may stand only there):
+{"status": "done" | "needs-you" | "failed", "tldr": "the result in 12 words at most", "summary": "what you did and what is left, 2 sentences at most", "answer": true if the task asked a question and this reply answers it, else false, "asks": [{"kind": "decision" | "secret" | "action" | "info" | "approval", "question": "one clear question", "why": "what it blocks", "options": ["short choice"]}]}
+"asks" is what you leave for the user, [] when nothing; with any, the status is "needs-you".`;
 }
 
 // A task that goes on from a finished one in a fresh session (handoff.mjs): what that one knew, short.
@@ -476,7 +473,7 @@ Return ONLY JSON: {"steps": []} or {"steps": [{"title": "...", "after": []}, {"t
   return plan.length >= 2 ? toSteps(plan) : [];
 }
 function stepPrompt(t, s, resume) {
-  if (!t.runs.length) return `${firstPrompt(t)}\n\nThe board planned this task in steps (if the plan does not fit what you find, change it, see below):\n${planText(t)}\n\nNow do step 1: ${s.title}\nDo only this step, then stop and end with the JSON report, with "step": 1; you will be told to go on with the next step in this same session. Add "plan" to the report only if the plan has to change; then give the whole plan, in order, as [{"title": "...", "after": [n]}].`;
+  if (!t.runs.length) return `${firstPrompt(t)}\n\nThe board planned this task in steps (if the plan does not fit what you find, change it):\n${planText(t)}\n\nNow do step 1: ${s.title}\nDo only this step, then stop and end with the JSON report, with "step": 1 (in an ask, "step" is the step it blocks); you will be told to go on with the next step in this same session. Add "plan" to the report only if the plan has to change; then give the whole plan, in order, as [{"title": "...", "after": [n]}].`;
   const a = answers(t);
   const waiting = t.steps.filter(x => x !== s && x.state === 'needs-you').map(x => x.n);
   const lead = !s.runs.length ? `Now do step ${s.n}: ${s.title}`
@@ -723,7 +720,8 @@ function run(t, retry = true) {
       if (t.ship?.state === 'fixing') Object.assign(t.ship, { next: ['live', 'hold'].includes(j?.ship) ? j.ship : 'again', cause: j?.cause === 'outside' ? 'outside' : 'change', finding: summary.slice(0, 400) });
       // the answer to a question the task asked: kept across later runs (an approval or a fix
       // must not replace it), replaced only by a new one
-      const ans = typeof j?.answer === 'string' && j.answer.trim() ? j.answer.trim().slice(0, 8000) : null;
+      // true: the reply itself is the answer; sessions from before 2026-12-17 write it into the report
+      const ans = (j.answer === true ? prose : typeof j.answer === 'string' ? j.answer.trim() : '').slice(0, 8000) || null;
       // an answered question keeps its one-liner too, unless this run gave a new answer
       const tldr = t.answer && !ans && t.tldr && !t.steps.length ? t.tldr : tldrOf(j?.tldr, summary);
       Object.assign(rec, { sid, cost, summary, tldr, status, answer: ans });
@@ -933,7 +931,7 @@ const ships = t => { const s = t.pid && shipInfo(t.pid); return !!(s && s.recipe
 function shipNote(t) {
   if (!ships(t)) return '';
   const r = shipInfo(t.pid).recipe, list = xs => xs.map(s => '`' + s.run + '`' + (s.when ? ` (when a changed file matches ${s.when})` : '')).join(', ');
-  return `\nWhen you finish, the board ships your work by itself: ${r.check.length ? `it runs the checks ${list(r.check)}, then ` : ''}${r.ship.length ? `the ship steps ${list(r.ship)}` : 'nothing goes out (this project only gets checked)'}${r.verify?.url ? `, then checks ${r.verify.url}` : ''}. So do not deploy, publish, push or restart anything yourself, and do not ask about it: the user approved this once for the project. Make sure the checks would pass (run the quick ones in your folder). If shipping fails, you get its output back to fix.`;
+  return `\n- When you finish, the board ships your work by itself: ${r.check.length ? `it runs the checks ${list(r.check)}, then ` : ''}${r.ship.length ? `the ship steps ${list(r.ship)}` : 'nothing goes out (this project only gets checked)'}${r.verify?.url ? `, then checks ${r.verify.url}` : ''}. So do not deploy, publish, push or restart anything yourself, and do not ask about it: the user approved this once for the project. Make sure the checks would pass (run the quick ones in your folder). If shipping fails, you get its output back to fix.`;
 }
 function setShipState(t, m) {
   t.ship = { tries: 0, shas: [], files: [], ...(t.ship || {}), ...m, at: Date.now() };
