@@ -38,3 +38,13 @@ test('a task shows its plan while it has several steps to go', () => {
 
 // regression: the same work read "Running" on a task and "Working" on its session and in the sidebar
 test('work under way has one word', () => assert.equal(STATE.running, 'Working'));
+
+// regression: what waits on the user was a card with a thick red edge; the user, 2026-12-17: no
+// red outlines on cards, their label says it
+test('no card has a red edge', () => {
+  const bad = [];
+  for (const f of ['board.css', 'phone.css', 'styles.css', 'permcard.css', 'taskpage.css'])
+    for (const m of read(f).matchAll(/([^{}]+)\{([^{}]*)\}/g))
+      if (/\.(bd-item|ph-card|ph-task|task\.live|toast\.needs-you)(?![\w-])[^ ]*\s*(,|$)/.test(m[1].trim()) && /(border[\w-]*|box-shadow):[^;]*--red/.test(m[2])) bad.push(f + ' ' + m[1].trim());
+  assert.deepEqual(bad, []);
+});

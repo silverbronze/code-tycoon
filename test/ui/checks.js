@@ -196,7 +196,7 @@
     // closed, and its line is out of sight or under the pinned prompt: where did I land?
     // ("Show less" at the foot of a long output: there its item's head is what must be in sight)
     let c = find()?.getClientRects().length ? find() : find()?.closest('[data-key]');
-    const head = c?.closest('[data-key]'), off = e => { const r = e.getBoundingClientRect(); return r.bottom < v.top || r.top > v.bottom; };
+    const head = c?.closest('[data-key]'), off = e => { const r = e.getBoundingClientRect(); return r.bottom < v.top || r.top + Math.min(10, r.height / 2) > v.bottom; }; // a sliver at the foot is out of sight too
     if (c && head && off(c)) c = head;
     if (opts.fold && c && !/^open/.test(at)) {
       const r = c.getBoundingClientRect(), x = Math.min(r.left + 12, r.right - 2), hit = document.elementFromPoint(x, r.top + Math.min(10, r.height / 2));

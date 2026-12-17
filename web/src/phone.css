@@ -29,7 +29,7 @@
 .ph-card { cursor: pointer; }
 /* a press shows at once, as in an app */
 .ph-card:active, .ph-task.needs-you:active, .ph-prow:active, .ph-back:active { background: rgba(0, 0, 0, 0.05); }
-.ph-card.needs-you, .ph-task.needs-you { border-color: var(--red); box-shadow: inset 3px 0 0 var(--red); }
+.ph-card.needs-you, .ph-task.needs-you { border-color: var(--line-2); }
 .ph-card.focus { box-shadow: 0 0 0 2px var(--text); }
 .ph-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .ph-age { font: 12px var(--mono); color: var(--dim); white-space: nowrap; flex: none; }

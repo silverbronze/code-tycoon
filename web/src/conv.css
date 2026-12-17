@@ -120,17 +120,17 @@
 .cv-brief { border-left: 2px solid var(--line-2); padding: 2px 0 2px 12px; margin: 6px 0; color: var(--cv-quiet); font-size: 12px; }
 
 /* Markdown (md.ts), in replies, thoughts, briefs and a plan waiting for approval */
-:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) :is(p, ul, ol, blockquote, .ch-tblw, .ch-pre) { margin: 0.65em 0 0; }
-:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) :is(ul, ol) { padding-left: 1.8em; }
-:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) p + :is(ul, ol) { margin-top: 0.35em; }
-:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) li { margin: 0.25em 0; }
-:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) li > :is(ul, ol, p) { margin: 0.2em 0 0; }
-:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) :is(h3, h4) { margin: 1.2em 0 0; font-weight: 600; line-height: 1.35; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan, .bd-reply) :is(p, ul, ol, blockquote, .ch-tblw, .ch-pre) { margin: 0.65em 0 0; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan, .bd-reply) :is(ul, ol) { padding-left: 1.8em; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan, .bd-reply) p + :is(ul, ol) { margin-top: 0.35em; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan, .bd-reply) li { margin: 0.25em 0; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan, .bd-reply) li > :is(ul, ol, p) { margin: 0.2em 0 0; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan, .bd-reply) :is(h3, h4) { margin: 1.2em 0 0; font-weight: 600; line-height: 1.35; }
 .cv-text h3 { font-size: 1.21em; }
 .cv-text h4 { font-size: 1.08em; }
-:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) blockquote { padding-left: 12px; border-left: 2px solid var(--line-2); color: var(--cv-quiet, var(--muted)); }
-:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) hr { border: 0; border-top: 1px solid var(--line); margin: 1em 0; }
-:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) code { font: 0.9em var(--mono); background: rgba(0, 0, 0, 0.06); padding: 1px 4px; border-radius: 4px; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan, .bd-reply) blockquote { padding-left: 12px; border-left: 2px solid var(--line-2); color: var(--cv-quiet, var(--muted)); }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan, .bd-reply) hr { border: 0; border-top: 1px solid var(--line); margin: 1em 0; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan, .bd-reply) code { font: 0.9em var(--mono); background: rgba(0, 0, 0, 0.06); padding: 1px 4px; border-radius: 4px; }
 .cv-text a { color: var(--text); }
 .ch-link { text-decoration: underline dotted; }
 .ch-tblw { overflow-x: auto; }
@@ -140,7 +140,7 @@
 .ch-pre { font: 12px/1.5 var(--mono); background: #f8f8f8; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; overflow: auto; white-space: pre; max-height: 420px; }
 .ch-pre.diff .add { background: #e4f3e7; display: block; }
 .ch-pre.diff .del { background: #fbe5e2; display: block; }
-:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) > :first-child { margin-top: 0; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan, .bd-reply) > :first-child { margin-top: 0; }
 
 /* an open task on the board: the conversation in its own box, like the panel beside the code */
 .cv-box { isolation: isolate; max-height: min(66vh, 720px); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line-2); border-radius: 12px; background: var(--bg); padding: 0 14px 12px; outline: 0; }

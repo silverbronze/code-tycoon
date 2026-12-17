@@ -17,6 +17,23 @@
 .tp-jump[hidden], .one-task .bd-conv[hidden], .tp-bar[hidden] { display: none; }
 .tp-low { flex: 0 1 auto; max-height: 55vh; overflow-y: auto; }
 .one-task .bd-todo { flex: 0 1 auto; min-height: 120px; max-height: 45vh; overflow-y: auto; margin: 0; padding: 12px 0 2px; border-top: 1px solid var(--line); }
+/* one thing to answer: no card in the page, just the words under a line. A long answer scrolls by
+   itself and the question with its buttons stays in sight under it */
+.one-task .bd-todo:not(:has(> .bd-item ~ .bd-item)) { display: flex; flex-direction: column; min-height: 0; }
+.one-task .bd-todo:not(:has(> .bd-item ~ .bd-item)):empty { display: none; }
+.one-task .bd-todo:not(:has(> .bd-item ~ .bd-item)) > .bd-item { flex: none; margin: 0; padding: 0 0 4px; border: 0; border-radius: 0; }
+.one-task .bd-todo:not(:has(> .bd-item ~ .bd-item)) > .bd-item:has(> .bd-reply) { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.one-task .bd-reply + .bd-q { margin-top: 0; }
+.one-task .bd-todo:not(:has(> .bd-item ~ .bd-item)) > .bd-item > * { flex: none; }
+.one-task .bd-todo:not(:has(> .bd-item ~ .bd-item)) > .bd-item > .bd-reply { flex: 0 1 auto; min-height: 96px; max-height: none; padding-bottom: 14px; mask-image: linear-gradient(#000 calc(100% - 20px), transparent); } /* the fade says there is more */
+.one-task .bd-item > :is(.bd-q, .bd-reply):first-child { margin-top: 0; }
+.one-task .bd-q { font-size: 15px; }
+.one-task .bd-why { font-size: 14px; }
+.one-task .bd-opts > .chip { height: auto; min-height: 34px; padding: 6px 14px; white-space: normal; text-align: left; color: var(--text); border-color: var(--line-2); background: var(--panel-solid); }
+.one-task .bd-opts > .chip:hover:not(:disabled) { border-color: var(--text); background: rgba(0, 0, 0, 0.04); }
+.one-task .bd-opts > .chip.go { color: var(--bg); background: var(--text); border-color: var(--text); }
+@media (pointer: coarse) { .one-task .bd-opts > .chip { min-height: 44px; } }
+@media (max-width: 600px) { .one-task:has(.bd-todo .bd-reply) .bd-conv { min-height: 72px; } }
 /* the plan of a task with steps, above its message box (nothing stands above the conversation) */
 .tp-plan { display: grid; gap: 4px; max-height: 24vh; overflow-y: auto; margin: 0; padding: 10px 0 2px; border-top: 1px solid var(--line); list-style: none; font-size: 14px; line-height: 1.4; }
 .tp-plan li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 6px; color: var(--muted); }
