@@ -331,7 +331,7 @@ class Composer {
   private get words() { return !!(promptOf(this.ta) || notReady(this.ta)); }
 
   constructor(private view: ChatView) {
-    this.ta = h('textarea', { class: 'ch-input', rows: 1, 'data-k': this.key, placeholder: 'Next prompt…' }) as HTMLTextAreaElement;
+    this.ta = h('textarea', { class: 'ch-input', rows: 1, 'data-k': this.key, placeholder: 'Next prompt…', 'aria-label': 'Next prompt' }) as HTMLTextAreaElement;
     this.sendBtn = h('button', { class: 'ch-send', onclick: () => this.send(), title: `Send (${SEND_KEY})` }, 'Send') as HTMLButtonElement;
     this.modes = h('div', { class: 'ch-modes', role: 'radiogroup', 'aria-label': 'How to send it' });
     this.hint = h('div', { class: 'ch-hint' });
@@ -427,7 +427,7 @@ class Composer {
     else this.hint.textContent = hint;
     this.hint.classList.toggle('warn', !!(blockContinue || (noResume && this.mode === 'continue')));
     this.sendBtn.disabled = this.sending || !(promptOf(this.ta) || notReady(this.ta)) || blockContinue || !!(noResume && this.mode === 'continue');
-    this.sendBtn.textContent = this.sending ? 'Sending…' : r ? (r === 'continue' ? 'Continue' : 'Start fresh') : 'Send';
+    this.sendBtn.textContent = this.sending ? 'Sending…' : r === 'fresh' ? 'Start fresh' : 'Send';
   }
 
   private async send() {

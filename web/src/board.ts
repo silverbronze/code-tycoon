@@ -14,7 +14,7 @@ import { permSwitch, permHint, permDefault, rememberPerm, type PermMode } from '
 import { modelPick, taskModelPick } from './modelpick';
 import { effortLabel, usualModel, type ModelData } from './modelchoice';
 import { chatHash, sessionOf, foldReply, phoneReply, showsAsWorking } from './phonelist';
-import { barOf, nextOf, termOf, isOf, ofTask, STATE, canMerge, chipOf, dotOf, queuedLine, canDelete, canClose, shipBusy, shipNowTip, stuck, unmerged, waits, stopAsk, hasDetails } from './taskstate';
+import { barOf, nextOf, termOf, isOf, ofTask, STATE, canMerge, chipOf, dotOf, queuedLine, canDelete, canClose, shipBusy, shipNowTip, stuck, unmerged, waits, stopAsk, hasDetails, planShown } from './taskstate';
 import { askStop, recheckStop, stopButton } from './stopask';
 import { withoutSessions } from './sessiontasks';
 import { pickAuto, sugBox, type SugCand } from './autosug';
@@ -353,7 +353,9 @@ export class BoardPanel {
     if (at !== this.gitAt) { if (this.gitAt) this.git!.load(); this.gitAt = at; } // a run ended, a branch merged
     // a task without a project (Analytics, All projects) has no indexed conversation: its work
     // and its answer show here
-    morph(this.lowEl, t.state === 'done' && (!t.pid || conv.missing) ? this.answerBox(t) : null,
+    morph(this.lowEl, planShown(t) ? h('ol', { class: 'tp-plan', 'data-key': 'plan', 'aria-label': 'The plan' },
+      ...t.steps.map(s => h('li', { class: s.state, 'data-key': 'plan:' + s.n }, h('i', { role: 'img', 'aria-label': s.state === 'todo' ? 'To do' : STATE[s.state] }, MARK[s.state]), h('span', {}, s.title)))) : null,
+      t.state === 'done' && (!t.pid || conv.missing) ? this.answerBox(t) : null,
       t.state === 'running' && t.live && conv.missing ? this.work(t, false, true) : null);
     this.drawBar();
   }

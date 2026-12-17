@@ -97,7 +97,7 @@ export function trends({ days = 30, now = Date.now() } = {}) {
   }));
   const withWork = sess.filter(s => s.prompts > 0 || s.cost > 0);
   const lengths = withWork.map(s => s.mins), costs = withWork.map(s => s.cost);
-  const buckets = [['< 10 min', 10], ['10–30 min', 30], ['30 min–1 h', 60], ['1–3 h', 180], ['3 h +', Infinity]]
+  const buckets = [['< 10 min', 10], ['10–30 min', 30], ['30–60 min', 60], ['1–3 h', 180], ['3 h +', Infinity]]
     .map(([label, max], i, all) => ({ label, n: withWork.filter(s => s.mins < max && s.mins >= (i ? all[i - 1][1] : 0)).length }));
 
   const cost = [...byDay.values()].reduce((n, d) => n + d.cost, 0);

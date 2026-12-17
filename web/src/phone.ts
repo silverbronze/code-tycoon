@@ -39,7 +39,7 @@ import { showEl } from './motion';
 export { PHONE_MQ, isPhone };
 
 const STATE: Record<LiveSession['state'], string> = { 'needs-you': 'Needs you', working: 'Working', waiting: 'Your turn', idle: 'Idle', ended: 'Ended' };
-const TASK: Partial<Record<BoardTask['state'], string>> = { 'needs-you': 'Needs you', running: 'Running', queued: 'Queued', ready: 'Ready', routing: 'Routing', targets: 'Pick projects', unrouted: 'No project', failed: 'Failed' };
+const TASK: Partial<Record<BoardTask['state'], string>> = { 'needs-you': 'Needs you', running: 'Working', queued: 'Queued', ready: 'Ready', routing: 'Routing', targets: 'Pick projects', unrouted: 'No project', failed: 'Failed' };
 const DAY = 24 * 3600e3;
 const FALLBACK = 30e3; // live messages do the refreshing; this only catches what they missed
 
@@ -243,7 +243,7 @@ export class PhoneProject {
   private model!: ReturnType<typeof modelPick>;
   // the task box is built once, so typing survives every refresh
   private taskBox() {
-    this.text = h('textarea', { class: 'ph-text', rows: 2, 'data-k': 'project:' + this.pid, placeholder: 'A task for this project',
+    this.text = h('textarea', { class: 'ph-text', rows: 2, 'data-k': 'project:' + this.pid, placeholder: 'A task for this project', 'aria-label': 'A task for this project',
       ...enterSends(() => this.add()) }) as HTMLTextAreaElement;
     this.addBtn = h('button', { class: 'chip go', title: SEND_KEY, onclick: () => this.add() }, 'Add task') as HTMLButtonElement;
     this.addMsg = h('div', { class: 'ph-msg' }) as HTMLDivElement;
@@ -323,7 +323,7 @@ export class PhoneProject {
       .filter(t => t.state !== 'failed' || t.updated > Date.now() - DAY).sort((a, b) => b.updated - a.updated);
     keepBelow(this.root, () => morph(this.body,
       sessions.length || tasks.length
-        ? sect('Running', sessions.length + tasks.length, h('div', { class: 'ph-list' }, ...tasks.map(t => this.task(t)), ...sessions.map(s => sessionCard(s, this.pid, s.id === this.sid))))
+        ? sect('Open now', sessions.length + tasks.length, h('div', { class: 'ph-list' }, ...tasks.map(t => this.task(t)), ...sessions.map(s => sessionCard(s, this.pid, s.id === this.sid))))
         : h('p', { class: 'ph-none ph-quiet', 'data-key': 'quiet' }, 'Nothing runs here right now.')));
     this.place.back();
     if (this.sid && !this.scrolled) {
