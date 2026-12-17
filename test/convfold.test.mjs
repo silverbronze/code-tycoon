@@ -69,6 +69,11 @@ test('a board session shows the words you typed, not the board\'s instructions',
   assert.equal(boardTurn('Fix the login'), null);
 });
 
+test('the shorter instructions of today come off too', () => {
+  const now = FIRST.slice(0, FIRST.indexOf('Do as much')) + 'Answer as you would in any session with the user: your reply is what they read.\n- Do not commit.';
+  assert.deepEqual(boardTurn(now), { text: 'Fix the login\n\nIt breaks on Safari', notes: [] });
+});
+
 test('follow-ups and answers come back as yours, the board\'s own turns as notes', () => {
   assert.deepEqual(boardTurn('The user answered what you left for them:\n- You asked (info): A follow-up from the user\n  The user answered: Make it blue\nand bigger\n\nCarry on with the task from where you stopped. End with'), { text: 'Make it blue\nand bigger', notes: [] });
   assert.deepEqual(boardTurn('The user answered what you left for them:\n- You asked (decision): Red or blue?\n  The user answered: Red\n\nThe plan so far:\n1. A: done\n\nNow do step 2: Paint\nDo only'), { text: 'Red or blue?\n→ Red', notes: ['Step 2: Paint'] });
@@ -80,6 +85,15 @@ test('the JSON report at the end of a reply is left out', () => {
   assert.equal(withoutReport('Fixed it.\n\n```json\n{"status": "done", "tldr": "x"}\n```'), 'Fixed it.');
   assert.equal(withoutReport('{"status":"done","summary":"All good."}'), 'All good.');
   assert.equal(withoutReport('The shape is {"status": "done"} and more'), 'The shape is {"status": "done"} and more');
+});
+
+// regression: one line before the report, and the whole answer inside it was never shown
+test('an answer written into the report is shown, once', () => {
+  const r = answer => JSON.stringify({ status: 'done', tldr: 'x', answer });
+  assert.equal(withoutReport('Here is how it works.\n\n' + r('There are three ways to install it.')), 'Here is how it works.\n\nThere are three ways to install it.');
+  assert.equal(withoutReport('There are three ways to install it: a, b and c.\n\n' + r('Three ways: a, b, c.')), 'There are three ways to install it: a, b and c.');
+  assert.equal(withoutReport('There are three ways.\n\n' + r(true)), 'There are three ways.');
+  assert.equal(withoutReport(r('Three ways.')), 'Three ways.');
 });
 
 test('a transcript gives thoughts, line counts and the diff with the lines around it', () => {
