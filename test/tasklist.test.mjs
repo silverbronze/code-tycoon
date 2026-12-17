@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-const { titleOf, chipOf, ofTask, isOf, termOf, dotOf, shipNowTip, queuedLine, canDelete, stopAsk, hasDetails } = await import('../web/src/taskstate.ts');
+const { titleOf, chipOf, ofTask, isOf, termOf, dotOf, shipNowTip, queuedLine, canDelete, stopAsk, hasDetails, canClose } = await import('../web/src/taskstate.ts');
 const { pendingTask, withPending, onSent, tellSent, outbox, takeLost } = await import('../web/src/sending.ts');
 const { isFinished } = await import('../web/src/taskstate.ts');
 const { finishedCount } = await import('../web/src/phonelist.ts');
@@ -34,6 +34,10 @@ test('Stop asks first, and only a running task has it', () => {
   // no way to stop a task past the question
   const src = readFileSync(new URL('../web/src/board.ts', import.meta.url), 'utf8');
   for (const l of src.split('\n').filter(l => /act(All)?\([^)]*'stop'|=> 'stop'/.test(l))) assert.match(l, /askStop\(/, l.trim());
+});
+
+test('Mark done is offered until a task is done, never while it works', () => {
+  for (const [state, can] of [['failed', true], ['stopped', true], ['needs-you', true], ['queued', true], ['running', false], ['done', false]]) assert.equal(canClose(t('a', 1, { state })), can, state);
 });
 
 test('a working task has no Details; it has them again once it stops', () => {
