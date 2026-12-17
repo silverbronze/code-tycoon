@@ -70,7 +70,8 @@ function allowed(req) {
 
 // the commit this server runs (the board checks it after restarting Code Tycoon on new code)
 const VERSION = { sha: headSha(SELF_ROOT), started: Date.now() };
-const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
+// CODETYCOON_DIST: another build (the UI gate's own, scripts/ui.mjs)
+const DIST = process.env.CODETYCOON_DIST ? path.resolve(process.env.CODETYCOON_DIST) : path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 let discovered = discover();
 const cities = new Map(); // pid -> city (with resolveTarget)
 const indexing = new Map(); // pid -> progress

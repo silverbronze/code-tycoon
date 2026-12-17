@@ -15,7 +15,7 @@ a.cs-row:hover { background: rgba(0, 0, 0, 0.05); }
 .cs-row[aria-current] { background: rgba(0, 0, 0, 0.07); }
 .cs-row:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .cs-top { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; color: var(--muted); }
-.cs-top .bd-state { flex: none; padding: 3px 7px; font-size: 11px; }
+.cs-top .bd-state { flex: none; padding: 3px 7px; font-size: 12px; }
 .cs-proj { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cs-age { flex: none; color: var(--dim); white-space: nowrap; }
 .cs-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 5px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }

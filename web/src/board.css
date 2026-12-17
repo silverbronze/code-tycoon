@@ -199,7 +199,7 @@
 /* a suggested next message (server/suggest.mjs, sugBox() in autosug.ts): slanted grey words in the
    empty box, and the button that makes them its text */
 .chip.bd-sug { gap: 8px; border-style: dashed; border-color: var(--line-2); color: var(--text); }
-.bd-sug kbd { font: 11px/1.5 var(--mono); padding: 0 5px; border: 1px solid var(--line-2); border-radius: 4px; color: var(--muted); }
+.bd-sug kbd { font: 12px/1.5 var(--mono); padding: 0 5px; border: 1px solid var(--line-2); border-radius: 4px; color: var(--muted); }
 @media (pointer: coarse) { .bd-sug kbd { display: none; } .chip.bd-sug { height: 44px; } }
 .bd-sug-wait { font-size: 12.5px; color: var(--muted); }
 .bd-sugs :is(.bd-sug, .bd-sug-wait), .tp-sug > * { margin: 4px 0 6px; }

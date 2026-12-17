@@ -1,0 +1,204 @@
+#!/usr/bin/env node
+// The UI gate: `npm run ui` (also the last step of `npm run gate`).
+// A real Chrome opens the built app on a made-up home (test/ui/world.mjs) at phone, tablet and
+// desktop width, looks at each page at rest, then presses everything that opens and closes and
+// looks at every frame of it (test/ui/checks.js says what is wrong). Animations are paused and
+// stepped by hand, so a busy machine gives the same answer as an idle one.
+//
+//   npm run ui                      everything
+//   npm run ui -- session desktop   only scenes and screens with one of these words
+//   npm run ui -- --shots <folder>  also keep pictures: each page, and each frame of what failed
+//   npm run ui -- --accept          write what fails now into test/ui/known.json
+//
+// known.json is the debt: what was already wrong when the gate came. It does not block, anything
+// else does, and an entry that is fixed must be taken out, so the list only gets shorter.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { makeWorld } from '../test/ui/world.mjs';
+
+const ROOT = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
+const args = process.argv.slice(2), opt = n => { const i = args.indexOf(n); return i < 0 ? null : args.splice(i, 2)[1]; };
+const shots = opt('--shots'), accept = args.includes('--accept'), only = args.filter(a => !a.startsWith('-'));
+const KNOWN = path.join(ROOT, 'test', 'ui', 'known.json');
+const CHECKS = fs.readFileSync(path.join(ROOT, 'test', 'ui', 'checks.js'), 'utf8');
+
+const SCREENS = {
+  phone: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 },
+  tablet: { viewport: { width: 768, height: 1024 } },
+  desktop: { viewport: { width: 1280, height: 800 } },
+};
+// a page, and how to know that it is there. task: what the board says about it instead (a task
+// that works cannot be seeded: the server would see that nothing runs). open: how many controls of
+// each kind are pressed
+const SCENES = w => {
+  const p = '#/p/' + encodeURIComponent(w.pid);
+  return {
+    home: { hash: '#/', ready: 'textarea' },
+    project: { hash: p, ready: 'textarea' },
+    session: { hash: `${p}/chat/${w.sids.done}`, ready: '.cv-fold', open: 2 },
+    'session-short': { hash: `${p}/chat/${w.sids.short}`, ready: '.cv-fold', open: 1 },
+    'task-done': { hash: '#/task/uidone', ready: '.cv-fold', open: 2 },
+    'task-asks': { hash: '#/task/uiask', ready: '.cv-fold' },
+    'task-failed': { hash: '#/task/uifail', ready: '.cv-fold' },
+    'task-working': { hash: '#/task/uidone', ready: '.tm-cmd', open: 2, task: { state: 'running', finished: null, tldr: null, summary: null } },
+    'analytics-usage': { hash: '#/analytics/usage', ready: 'textarea', not: 'phone' },
+    'analytics-sessions': { hash: '#/analytics/sessions', ready: 'textarea', not: 'phone' },
+    'analytics-projects': { hash: '#/analytics/projects', ready: 'textarea', not: 'phone' },
+  };
+};
+
+// no CLI runs here, so the models to pick come from this list
+const E = ['low', 'medium', 'high', 'xhigh', 'max'];
+const MODELS = {
+  models: [{ id: 'claude-opus-5-5', label: 'Opus 5.5', prov: 'claude', desc: 'Most capable for complex work', efforts: E, effort: 'high' }, { id: 'claude-sonnet-5', label: 'Sonnet 5', prov: 'claude', desc: 'Best for everyday tasks', efforts: E, effort: 'high' }, { id: 'claude-haiku-5', label: 'Haiku 5', prov: 'claude', desc: 'Fastest for quick answers', efforts: [] },
+    { id: 'gpt-6.1-sol', label: 'Sol (GPT-6.1)', prov: 'codex', desc: 'The strongest one', efforts: E, effort: 'medium' }],
+  groups: [{ id: 'claude', label: 'Anthropic', cli: 'Claude Code' }, { id: 'codex', label: 'OpenAI', cli: 'Codex' }], offer: ['openrouter'],
+};
+const PROJECT_MODEL = { id: 'claude-opus-5-5', label: 'Opus 5.5', prov: 'claude', efforts: E, effort: 'high' };
+
+async function launch() {
+  const tried = [];
+  for (const o of [{ channel: 'chrome' }, {}, { channel: 'msedge' }]) try { return await chromium.launch({ ...o, args: ['--force-color-profile=srgb'] }); } catch (e) { tried.push(e.message.split('\n')[0]); }
+  throw new Error('The UI gate needs a browser: install Chrome, or run `npx playwright install chromium`.\n' + tried.join('\n'));
+}
+
+const t0 = Date.now();
+const dist = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-ui-dist-'));
+const found = []; // { scene, screen, rule, at, say }
+let world, browser, ran = 0, presses = 0, code = 1;
+try {
+  const b = spawnSync(process.execPath, [path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'], { cwd: ROOT, stdio: 'inherit' });
+  if (b.status) throw new Error('the build failed');
+  [world, browser] = await Promise.all([makeWorld({ root: ROOT, dist }), launch()]);
+  console.log(`built and started in ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+  const wanted = (scene, screen) => !only.length || ['scene', 'screen'].every((_, i) => { const names = i ? Object.keys(SCREENS) : Object.keys(SCENES(world)); const mine = only.filter(o => names.some(n => n.includes(o))); return !mine.length || mine.some(o => [scene, screen][i].includes(o)); });
+  const jobs = Object.entries(SCENES(world)).flatMap(([scene, s]) => Object.keys(SCREENS).filter(x => x !== s.not && wanted(scene, x)).map(screen => ({ scene, s, screen })));
+  if (!jobs.length) throw new Error('no scene matches ' + only.join(' '));
+  await Promise.all(Array.from({ length: 3 }, async () => { for (let j; (j = jobs.shift());) await look(j); }));
+  code = report();
+} catch (e) { console.error(e.stack || e.message); if (world) console.error(world.log().slice(-1500)); }
+await browser?.close().catch(() => {});
+await world?.stop();
+fs.rmSync(dist, { recursive: true, force: true, maxRetries: 3 });
+process.exit(code);
+
+async function look({ scene, s, screen }) {
+  const ctx = await browser.newContext({ ...SCREENS[screen], reducedMotion: 'no-preference', locale: 'en-US' });
+  const page = await ctx.newPage(), where = `${scene}/${screen}`;
+  const add = list => { for (const f of list) if (!found.some(x => x.scene === scene && x.screen === screen && x.rule === f.rule && x.at === f.at)) found.push({ scene, screen, ...f }); };
+  page.setDefaultTimeout(30e3);
+  page.on('pageerror', e => add([{ rule: 'script-error', at: e.message.slice(0, 80), say: (e.stack || '').split('\n')[1]?.trim() || '' }]));
+  page.on('console', m => { if (m.type() === 'error') add([{ rule: 'console-error', at: m.text().replace(/\d{4,}/g, '#').slice(0, 100), say: m.location().url || '' }]); });
+  // only this server: a page must not wait for, or tell, anyone else
+  await ctx.route(u => !u.href.startsWith(world.base) && !/^(data|blob):/.test(u.href), r => r.abort());
+  await ctx.route(u => /^\/api\/board/.test(u.pathname), async r => {
+    if (r.request().method() !== 'GET') return r.abort(); // it looks, it starts nothing
+    const res = await r.fetch(), j = await res.json().catch(() => null);
+    const fix = t => s.task && t?.id === s.hash.split('/').pop() ? { ...t, ...s.task, runs: t.runs?.map(x => ({ ...x, ended: null })) } : t;
+    if (j?.tasks) j.tasks = j.tasks.map(fix); else if (j?.task) j.task = fix(j.task);
+    if (j?.groups) { Object.assign(j, MODELS); if ('project' in j) j.project = PROJECT_MODEL; for (const p of j.projects || []) p.model = PROJECT_MODEL; }
+    return r.fulfill({ response: res, json: j });
+  });
+  // a suggested follow-up is a model call: here there is none
+  await ctx.route(u => u.pathname.startsWith('/api/suggest'), r => r.fulfill({ json: { text: 'Run the tests once more and tell me what is left.' } }));
+  let n = 0;
+  const pic = async name => { if (shots) { fs.mkdirSync(path.join(shots, scene), { recursive: true }); await page.screenshot({ path: path.join(shots, scene, `${screen}-${name}.png`) }); } };
+  try {
+    await page.addInitScript(CHECKS);
+    await page.exposeFunction('uiShot', t => pic(`press${n}-${String(t).padStart(4, '0')}`));
+    await page.goto(world.base + '/' + s.hash, { waitUntil: 'load' });
+    await page.waitForSelector(s.ready);
+    await page.waitForFunction(() => !window.uiGate.pending(), null, { timeout: 15e3 }).catch(() => add([{ rule: 'never-loads', at: 'page', say: 'a placeholder is still there after 15 s' }]));
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForTimeout(400);
+    await page.evaluate(() => window.uiGate.rest());
+    ran++;
+    await pic('rest');
+    add(await page.evaluate(() => window.uiGate.still()));
+
+    const done = new Set();
+    // press one thing open, look inside it, press it closed
+    const press = async (d, depth) => {
+      n++; presses++;
+      const r = await page.evaluate(async ({ d, pics }) => {
+        const g = window.uiGate, find = () => g.get(d), o = { each: pics ? t => window.uiShot(t) : null };
+        find()?.scrollIntoView({ block: 'center' }); await g.rest();
+        const el = find(); if (!el) return { bad: [] };
+        const sc = g.scrollerOf(el), top = sc.scrollTop, was = JSON.stringify(g.layout(el.closest('.cv-list, .ch-list') || document.body));
+        const a = await g.film(find, { ...o, at: 'open ' + d.kind });
+        return { bad: a.bad, top, was };
+      }, { d, pics: !!shots });
+      add(r.bad);
+      if (depth < 2) {
+        const inner = (await page.evaluate(d => { const el = window.uiGate.get(d), host = el?.closest('[data-key]'); return window.uiGate.toggles().filter(t => t.key && t.key !== d.key && (t.key.startsWith('t:') || t.key.startsWith(d.key)) && host && document.querySelector(`[data-key="${CSS.escape(t.key)}"]`).offsetTop >= 0); }, d)).filter(t => { const k = d.kind + '>' + t.kind; if (done.has(k)) return false; done.add(k); return true; });
+        for (const t of inner) await press(t, depth + 1);
+      }
+      n++;
+      // closed from its far end, when it has a control there ("Collapse")
+      const far = await page.evaluate(async ({ d, pics }) => {
+        const g = window.uiGate, host = g.get(d)?.closest('[data-key]'), end = () => document.querySelector(`[data-key="${CSS.escape(d.key + ':end')}"]`);
+        if (!host || !d.key || !end()) return null;
+        end().scrollIntoView({ block: 'center' }); await g.rest();
+        let first = true;
+        const r = await g.film(() => first ? (first = false, end()) : g.get(d), { at: 'collapse ' + d.kind, each: pics ? t => window.uiShot(t) : null });
+        g.get(d)?.click(); await g.rest(); // open again, for the close below
+        return r.bad.filter(b => b.rule !== 'slips');
+      }, { d, pics: !!shots });
+      if (far) { add(far); n++; }
+      const c = await page.evaluate(async ({ d, was, top, pics }) => {
+        const g = window.uiGate, find = () => g.get(d), el = find(); if (!el) return { bad: [{ rule: 'lost', at: 'close ' + d.kind, say: 'the control is gone once opened' }] };
+        const sc = g.scrollerOf(el);
+        sc.scrollTop = top; await g.rest();
+        const a = await g.film(find, { at: 'close ' + d.kind, each: pics ? t => window.uiShot(t) : null });
+        // and by someone in a hurry: opened and closed again half-way, then the other way round
+        a.bad.push(...(await g.film(find, { hurry: 100, at: 'press twice ' + d.kind })).bad);
+        find()?.click(); await g.rest();
+        a.bad.push(...(await g.film(find, { hurry: 100, at: 'press twice ' + d.kind })).bad);
+        find()?.click(); await g.rest();
+        sc.scrollTop = top; await g.rest();
+        const old = was && JSON.parse(was), now = g.layout(find()?.closest('.cv-list, .ch-list') || document.body), off = old && (old.find((x, i) => String(x) !== String(now[i])) || old.length !== now.length && ['an item', '?', '?', '?']);
+        if (off) a.bad.push({ rule: 'not-the-same', at: 'close ' + d.kind, say: `opened and closed, the page is not as it was: ${off} is now ${now.find(x => x[0] === off[0])}` });
+        return a;
+      }, { d, was: r.was, top: r.top, pics: !!shots });
+      add(c.bad);
+    };
+    const count = new Map();
+    for (const d of await page.evaluate(() => window.uiGate.toggles())) {
+      const c = count.get(d.kind) || 0; if (c >= (s.open || 1)) continue;
+      count.set(d.kind, c + 1);
+      await press(d, 0);
+    }
+    // menus and dialogs: each opens whole on the screen and goes with Escape
+    const pops = await page.evaluate(() => window.uiGate.poppers());
+    for (let i = 0; i < pops.length; i++) {
+      if (pops.findIndex(p => p.kind === pops[i].kind) !== i) continue;
+      n++; presses++;
+      const r = await page.evaluate(async d => window.uiGate.pop(d), pops[i]);
+      add(r.bad); await pic('menu-' + pops[i].kind.replace(/\W+/g, '_'));
+      await page.keyboard.press('Escape');
+      add(await page.evaluate(async ({ d, had }) => window.uiGate.popped(d, had), { d: pops[i], had: r.had }));
+    }
+    await pic('end');
+  } catch (e) { add([{ rule: 'broken', at: 'page', say: e.message.split('\n').slice(0, 3).join(' ') }]); await pic('broken').catch(() => {}); }
+  await ctx.close();
+}
+
+function report() {
+  const id = f => `${f.scene} · ${f.screen} · ${f.rule} · ${f.at}`;
+  const known = fs.existsSync(KNOWN) ? JSON.parse(fs.readFileSync(KNOWN, 'utf8')) : [];
+  found.sort((a, b) => id(a) < id(b) ? -1 : 1);
+  if (accept) { const keep = only.length ? known : []; fs.writeFileSync(KNOWN, JSON.stringify([...new Set([...keep, ...found.map(id)])].sort(), null, 1) + '\n'); console.log(`${found.length} written to test/ui/known.json`); return 0; }
+  const fresh = found.filter(f => !known.includes(id(f))), ids = new Set(found.map(id)), fixed = only.length ? [] : known.filter(k => !ids.has(k));
+  console.log(`${ran} pages, ${presses} things opened and closed, ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+  if (found.length > fresh.length) console.log(`${found.length - fresh.length} known problems (test/ui/known.json), not blocking`);
+  if (fixed.length) console.log(`\nNo longer wrong, take them out of test/ui/known.json:\n` + fixed.map(k => '  ' + k).join('\n'));
+  if (!fresh.length) { console.log('The UI gate passed.'); return 0; }
+  console.log(`\n${fresh.length} new problem${fresh.length > 1 ? 's' : ''}:`);
+  for (const f of fresh) console.log(`  ${id(f)}\n      ${f.say}`);
+  console.log(`\nSee it: npm run ui -- ${fresh[0].scene} ${fresh[0].screen} --shots ui-shots`);
+  return 1;
+}

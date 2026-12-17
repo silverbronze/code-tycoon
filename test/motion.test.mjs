@@ -45,6 +45,42 @@ test('an opened row unfolds and pushes the next one down', () => {
   assert.deepEqual([grew(true), grew(false)], [['a'], ['a1']]);
 });
 
+// regression: closing "Read 2 files, ran a command" in a session let its steps fly out sideways over the
+// text that came up, with a hole between them. It is a drawer now: its foot and what is under it
+// are at the same place in every frame
+const drawer = (y, h) => ({ ...box(y, h), fold: 'line' });
+const opened = new Map([['top', box(0)], ['line', box(60, 20)], ['in', drawer(80, 300)], ['s1', box(90, 40, 'in')], ['b', box(380)], ['c', box(440)]]);
+const closed = new Map([['top', box(0)], ['line', box(60, 20)], ['b', box(80)], ['c', box(140)]]);
+test('a fold closes and opens in place, in step with what is under it', () => {
+  const m = plan(opened, closed, V);
+  assert.deepEqual(m.map(x => [x.id, x.kind, x.delay]), [['in', 'shut', 0], ['b', 'move', 0], ['c', 'move', 0]], 'nothing waits, nothing leaves sideways');
+  assert.deepEqual([of(m, 'in').from, of(m, 'in').to], [[80, 380], [80, 80]]);
+  assert.equal(80 + of(m, 'b').dy, of(m, 'in').from[1]);
+  const o = plan(closed, opened, V);
+  assert.deepEqual(o.map(x => [x.id, x.kind, x.delay]), [['in', 'open', 0], ['b', 'move', 0], ['c', 'move', 0]]);
+  assert.deepEqual([of(o, 'in').from, of(o, 'in').to], [[80, 80], [80, 380]]);
+  assert.equal(380 + of(o, 'b').dy, 80);
+});
+
+test('a fold taller than the screen still moves as one with what is under it', () => {
+  const tall = new Map([['line', box(60, 20)], ['in', drawer(80, 3000)], ['b', box(3080)]]), shut = new Map([['line', box(60, 20)], ['b', box(80)]]);
+  const m = plan(tall, shut, V), o = plan(shut, tall, V);
+  assert.deepEqual([of(m, 'in').from[1], 80 + of(m, 'b').dy], [800, 800], 'from the edge of the view, not from far outside it');
+  assert.deepEqual([of(o, 'in').to[1], 3080 + of(o, 'b').ty], [800, 800]);
+  // the same for a row that opens by itself: what is under it used to jump
+  const r = plan(new Map([['a', box(0, 3000)], ['b', box(3000)]]), new Map([['a', { ...box(0), swapped: true }], ['b', box(50)]]), V);
+  assert.deepEqual([of(r, 'a').cut, 50 + of(r, 'b').dy], [[2200, 2950], 800]);
+});
+
+test('closed from its far end, the list around it stands still and its items come into view', () => {
+  const was = new Map([['list', box(-500, 2000)], ['line', box(-300, 20, 'list')], ['in', { ...drawer(-280, 700), up: 'list' }], ['b', box(420, 50, 'list')]]);
+  const is = new Map([['list', box(-190, 1300)], ['line', box(10, 20, 'list')], ['b', box(30, 50, 'list')]]);
+  const m = plan(was, is, V);
+  assert.ok(!of(m, 'list'), 'a moving list would carry the closing copy with it');
+  assert.deepEqual([10 + of(m, 'line').dy, 30 + of(m, 'b').dy], [-20, 420]);
+  assert.deepEqual([of(m, 'in').from, of(m, 'in').to], [[0, 420], [30, 30]]);
+});
+
 test('a long list comes in without a long wait', () => {
   const m = plan(new Map(), new Map(Array.from({ length: 40 }, (_, i) => ['r' + i, box(i * 20, 18)])), V);
   assert.equal(m.length, 40);

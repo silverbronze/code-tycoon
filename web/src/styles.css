@@ -314,7 +314,7 @@ select.ctl { background: var(--panel-solid); flex: none; }
   border-top: 1px solid var(--line); color: var(--text); text-decoration: none; font-size: 13.5px; }
 .an-tr:first-child { border-top: 0; }
 a.an-tr[href]:hover { background: rgba(0, 0, 0, 0.03); }
-.an-th { font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.an-th { font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
 .an-tr .num { font-family: var(--mono); text-align: right; }
 .an-th > span:nth-child(n+4) { text-align: right; }
 .an-name { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -325,7 +325,7 @@ a.an-tr[href]:hover { background: rgba(0, 0, 0, 0.03); }
 .an-sess .an-tr { grid-template-columns: 110px minmax(120px, 1fr) minmax(200px, 3fr) 90px; }
 .an-sess .an-th > span:nth-child(4) { text-align: right; }
 .an-ttl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.an-state { font: 600 11px/1 var(--ui); padding: 4px 7px; border-radius: 6px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); background: rgba(0, 0, 0, 0.06); }
+.an-state { font: 600 12px/1 var(--ui); padding: 4px 7px; border-radius: 6px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); background: rgba(0, 0, 0, 0.06); }
 .an-state.working { color: #fff; background: var(--text); }
 .an-state.needs-you { color: #fff; background: var(--red); }
 .an-stats { display: flex; flex-wrap: wrap; gap: 12px; }
@@ -354,7 +354,7 @@ a.an-tr[href]:hover { background: rgba(0, 0, 0, 0.03); }
 g:hover > .ch-bar { fill: #555; }
 .ch-base { stroke: var(--line-2); stroke-width: 1; }
 .an-ticks { position: relative; height: 18px; margin-top: 4px; }
-.an-ticks span { position: absolute; top: 2px; transform: translateX(-50%); font: 10.5px var(--mono); color: var(--dim); white-space: nowrap; }
+.an-ticks span { position: absolute; top: 2px; transform: translateX(-50%); font: 11.5px var(--mono); color: var(--dim); white-space: nowrap; }
 .an-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
 .an-h3 { margin: 18px 0 8px; font: 600 13px var(--ui); color: var(--text); }
 .an-mix { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: rgba(0, 0, 0, 0.06); }
@@ -809,7 +809,7 @@ textarea:focus::placeholder, input:focus::placeholder { color: transparent; }
 .hist-row { display: grid; grid-template-columns: 70px 1fr; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .hist-t { font-family: var(--mono); font-size: 12px; white-space: nowrap; color: var(--muted); padding-top: 2px; }
 .hist-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
-.hist-chips .hc { font-size: 11.5px; padding: 1px 7px; border: 1px solid var(--line-2); border-radius: 6px; color: var(--text); white-space: nowrap; }
+.hist-chips .hc { font-size: 12px; padding: 1px 7px; border: 1px solid var(--line-2); border-radius: 6px; color: var(--text); white-space: nowrap; }
 .hist-chips .hc.dim { color: var(--dim); border-color: var(--line); }
 .hist-title { font-size: 13px; }
 .hist-p { white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.45; cursor: pointer; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
@@ -822,7 +822,7 @@ textarea:focus::placeholder, input:focus::placeholder { color: transparent; }
 
 /* Customize menu (view.ts): on <body>, placed under its button */
 .vw-menu { position: fixed; z-index: 60; width: 320px; max-height: calc(100vh - 80px); overflow: auto; padding: 10px 12px 8px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--panel-solid); box-shadow: 0 10px 32px rgba(0, 0, 0, 0.14); font-size: 13px; }
-.vw-h { font-size: 11.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin: 10px 0 4px; }
+.vw-h { font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin: 10px 0 4px; }
 .vw-h:first-child { margin-top: 2px; }
 .vw-row { display: flex; gap: 8px; align-items: flex-start; padding: 5px 2px; cursor: pointer; border-radius: 7px; }
 .vw-row:hover { background: rgba(0, 0, 0, 0.04); }
@@ -998,7 +998,7 @@ textarea.drop-on { outline: 2px dashed var(--text); outline-offset: -2px; }
 
 /* how to send (enter.ts sendTip): a small light grey note hanging at the corner of a prompt box,
    over the page rather than in the row of controls. A touch keyboard has no such key. */
-.send-tip { font: 11.5px/1 var(--ui); color: #9b9b9b; background: #f6f6f6; border-radius: 6px; padding: 5px 8px; white-space: nowrap; pointer-events: none; user-select: none; }
+.send-tip { font: 12px/1 var(--ui); color: #9b9b9b; background: #f6f6f6; border-radius: 6px; padding: 5px 8px; white-space: nowrap; pointer-events: none; user-select: none; }
 .phone-board .bd-compose, .ph-add, .tp-bar { position: relative; }
 :is(.phone-board .bd-compose, .ph-add) > .send-tip { position: absolute; top: calc(100% + 7px); right: 0; }
 .tp-bar > .send-tip { position: absolute; right: 0; bottom: 5px; }

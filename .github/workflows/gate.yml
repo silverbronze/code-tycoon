@@ -18,3 +18,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run gate
+        env:
+          # the pages are checked with Windows' fonts; Linux' own widths have not been gone through yet
+          CODETYCOON_UI_GATE: ${{ matrix.os == 'windows-latest' && '1' || '0' }}

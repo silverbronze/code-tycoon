@@ -29,7 +29,7 @@
 .pm-err:empty { display: none; }
 .pm-q { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .pm-qt { font-weight: 600; }
-.pm-qh { margin-right: 8px; padding: 1px 6px; border: 1px solid var(--line-2); border-radius: 5px; font-size: 11.5px; color: var(--muted); }
+.pm-qh { margin-right: 8px; padding: 1px 6px; border: 1px solid var(--line-2); border-radius: 5px; font-size: 12px; color: var(--muted); }
 .pm-opt { flex-direction: column; gap: 2px; }
 .pm-opt span { color: var(--muted); font-size: 12.5px; }
 .pm-opt[aria-checked=true] { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
@@ -42,7 +42,7 @@
 .perm-menu button span { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
 .perm-menu button:hover, .perm-menu button:focus-visible { background: rgba(0, 0, 0, 0.06); outline: none; }
 .perm-menu button[aria-checked=true] { box-shadow: inset 3px 0 0 var(--text); }
-.perm-menu p { margin: 4px 10px 5px; font-size: 11.5px; color: var(--muted); }
+.perm-menu p { margin: 4px 10px 5px; font-size: 12px; color: var(--muted); }
 @media (pointer: coarse) {
   .pm-b, .pm-opt, .perm-menu button { min-height: 44px; font-size: 15px; }
   .pm-b { align-items: center; }
