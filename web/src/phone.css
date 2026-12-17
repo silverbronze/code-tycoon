@@ -25,29 +25,16 @@
 .ph-h span { font-family: var(--mono); color: var(--dim); letter-spacing: 0; }
 .ph-list { display: flex; flex-direction: column; gap: 8px; }
 .ph-none { margin: 0; color: var(--muted); font-size: 14px; }
-.ph-card, .ph-task { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--panel-solid); }
-.ph-card { cursor: pointer; }
 /* a press shows at once, as in an app */
-.ph-card:active, .ph-task.needs-you:active, .ph-prow:active, .ph-back:active { background: rgba(0, 0, 0, 0.05); }
-.ph-card.needs-you, .ph-task.needs-you { border-color: var(--line-2); }
-.ph-card.focus { box-shadow: 0 0 0 2px var(--text); }
-.ph-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.ph-prow:active, .ph-back:active { background: rgba(0, 0, 0, 0.05); }
 .ph-age { font: 12px var(--mono); color: var(--dim); white-space: nowrap; flex: none; }
-.ph-title { font-size: 15px; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
-.ph-title .where { margin-right: 6px; font: 12px var(--mono); padding: 1px 5px; border-radius: 6px; border: 1px solid var(--line-2); }
 .ph-act { margin-top: 4px; font-size: 13px; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
 .ph-needs { margin-top: 4px; font-size: 14px; color: var(--red); line-height: 1.4; }
 .ph-facts { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 13px; color: var(--muted); }
 .ph-facts b { color: var(--text); }
 .ph-prompt { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line-2); font-size: 13px; line-height: 1.45; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
-.ph-tstate { font: 600 12px/1 var(--ui); padding: 4px 8px; border-radius: 999px; white-space: nowrap; color: var(--muted); background: rgba(0, 0, 0, 0.06); }
-.ph-tstate.running { color: #fff; background: var(--text); }
-.ph-tstate.needs-you, .ph-tstate.failed { color: #fff; background: var(--red); }
-.ph-task.needs-you, .ph-task.link { cursor: pointer; }
-.ph-task.link:active { background: rgba(0, 0, 0, 0.05); }
 /* idle sessions: folded into one line, each a link to its conversation */
 a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-items: center; padding: 0; }
-.ph-task.done .ph-title, .ph-task.stopped .ph-title { color: var(--muted); }
 .ph-lines { gap: 0; margin-top: 8px; }
 .ph-line { display: flex; align-items: baseline; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
 .ph-line:last-child { border-bottom: 0; }
@@ -56,8 +43,6 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .ph-ltext.mono { font: 13px var(--mono); white-space: normal; overflow-wrap: anywhere; }
 .ph-more { margin-top: 8px; }
 .ph-more summary { min-height: 44px; display: flex; align-items: center; font-size: 14px; color: var(--text); cursor: pointer; }
-/* home: a session's project, and the tracked projects as rows */
-.ph-proj { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* home: the board panel (board.ts, phone layout): the task box, then Needs you, then the tasks */
 .phone-board { margin: 14px 0 0; }
 .phone-board .bd-list:empty { display: none; } /* its border drew an empty bar */
@@ -80,7 +65,6 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .phone.home .phone-board > .bd-fin { order: 5; }
 .ph-work-h:not(:empty) { margin-top: 20px; }
 .ph-work-h .ph-h, .phone.home .phone-board > .bd-list:not(:empty) { margin-bottom: 10px; }
-.bd-todo > .ph-card { margin-bottom: 8px; }
 /* the task box: always open, one row of controls; it scrolls away with the page (the user asked, don't pin it) */
 /* closes an open task from anywhere in it (the desktop has room: a click on its row does) */
 .phone.desk .bd-shut { display: none; }
@@ -124,22 +108,9 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
   .phone-board .bd-next-row > * { flex: 1 1 100%; }
   .phone-board .bd-next-go .chip { flex: 1; height: 44px; justify-content: center; font-size: 15px; }
 }
-/* lists on a phone show titles only (board.ts replyItem, row): the project and what you asked.
-   A tap unfolds the full card with its buttons. */
 .phone-board .bd-item.folded { padding: 0; overflow: hidden; }
-.bd-fold { display: block; width: 100%; min-height: 44px; padding: 10px 14px; border: 0; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
-.bd-fold:active, .phone-board .bd-task-row.lean .bd-main:active { background: rgba(0, 0, 0, 0.05); }
-.bd-fold .bd-proj { display: block; font-size: 12px; color: var(--muted); }
-.bd-fold .bd-state { margin-right: 8px; vertical-align: middle; }
-.bd-fask { display: block; margin-top: 3px; font-size: 15px; font-weight: 500; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .phone-board .bd-item.folded .bd-err { padding: 0 14px 10px; }
-.phone-board .bd-task-row.lean .bd-text-1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* a closed task keeps one button, to its session: beside the title, or under it on a phone */
-.phone-board .bd-task-row.lean .bd-main { grid-template-columns: 112px 120px minmax(0, 1fr) auto; }
-@media (max-width: 760px) {
-  .phone-board .bd-task-row.lean .bd-main { grid-template-columns: auto minmax(0, 1fr) auto; }
-  .phone-board .bd-task-row.lean .bd-open { grid-row: 1; grid-column: 3; min-height: 44px; margin: -6px 0; }
-}
+.phone-board .bd-task-row.lean > .bd-err:not(:empty) { padding: 0 14px 10px; margin: 0; }
 /* "Finished": one line, folded by default; a tap lists the done tasks and finished replies */
 .ph-fin { margin-top: 18px; display: flex; flex-direction: column; gap: 8px; }
 .ph-fin-h { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-solid); font: 600 16px var(--ui); color: var(--text); text-align: left; cursor: pointer; }

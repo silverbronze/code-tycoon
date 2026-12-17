@@ -31,7 +31,7 @@ button, select, input { font: inherit; color: inherit; }
    as its background (the model button, a step on its rail): those have a hover of their own. The UI gate
    puts the mouse on each kind of button (`no-hover`). */
 @media (hover: hover) {
-  :is(button, a:is(.chip, .an-tab, .sd-row, .tb-home, .ph-back, .back), [role='button']):hover:not(:disabled, .mp-btn, .cv-fold, .sd-all, .tm-more, .mp-more, .mp-reset, .cv-think, .cv-hline, .dm-back, .pm-link, .ov-switch) {
+  :is(button, a:is(.chip, .an-tab, .sd-row, .ls-row, .tb-home, .ph-back, .back), [role='button']):hover:not(:disabled, .mp-btn, .cv-fold, .sd-all, .tm-more, .mp-more, .mp-reset, .cv-think, .cv-hline, .dm-back, .pm-link, .ov-switch) {
     background-image: linear-gradient(color-mix(in srgb, currentColor 9%, transparent) 0 0);
     background-image: linear-gradient(oklch(from currentColor l c h / calc(0.06 + 0.16 * l)) 0 0); /* white on black needs more of it to be seen */
   }
@@ -566,7 +566,7 @@ div.pp-grp > .pp-row { padding-left: 24px; }
 }
 /* the label of anything running fades in and out, so it reads as working, not as a fixed tag.
    beat.ts keeps the fade on one clock: a redrawn row goes on where it was, all labels in step */
-.state.working, .an-state.working, .ph-tstate:is(.running, .routing), .bd-state:is(.running, .routing),
+.state.working, .an-state.working, .bd-state:is(.running, .routing),
 .bd-fan-p:is(.running, .routing), .bd-item.reply.running .bd-tag, .chip.working { animation: vz-beat 1.8s ease-in-out infinite; }
 @keyframes vz-beat { 50% { opacity: 0.5; } }
 @media (prefers-reduced-motion: reduce) {
