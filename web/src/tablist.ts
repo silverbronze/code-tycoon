@@ -30,6 +30,12 @@ export const swapTab = (tabs: Tab[], from: string, to: string): Tab[] => {
   return i < 0 ? tabs : tabAt(tabs, to) >= 0 ? tabs.filter((_, j) => j !== i) : tabs.map((t, j) => j === i ? { ...t, hash: to } : t);
 };
 
+// a page that knows its own name tells its tab: the sidebar's list has only the latest sessions
+export const nameTab = (tabs: Tab[], hash: string, title: string): Tab[] => {
+  const i = tabAt(tabs, hash);
+  return i < 0 || !title || tabs[i].title === title ? tabs : tabs.map((t, j) => j === i ? { ...t, title } : t);
+};
+
 export function readTabs(json: string | null): Tab[] {
   try {
     const l = JSON.parse(json || '[]');

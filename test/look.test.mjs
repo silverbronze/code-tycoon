@@ -5,6 +5,16 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 const { planShown, STATE } = await import('../web/src/taskstate.ts');
 
+const { cityError } = await import('../web/src/cityerror.ts');
+
+// regression: a city that could not be loaded said "Could not load: 500 /api/projects/c%3A%2F…/city"
+test('a city that fails says why in words, never an address', () => {
+  assert.equal(cityError({ status: 500, body: { error: 'database is locked' } }), 'The city could not be built: database is locked.');
+  assert.equal(cityError({ status: 502, body: null }), 'The city could not be built: error 502.');
+  assert.match(cityError({}), /does not answer/);
+  assert.match(cityError({ status: 404 }), /does not know this project/);
+});
+
 const dir = fileURLToPath(new URL('../web/src/', import.meta.url));
 const read = f => fs.readFileSync(dir + f, 'utf8');
 
