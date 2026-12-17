@@ -25,9 +25,10 @@ test('only a task that never ran can be deleted', () => {
   assert.equal(canDelete(t('a', 1, { state: 'running' })), false);
 });
 
-test('Stop asks first, about the run or about the shipping, and only while there is something to stop', () => {
+// regression: a finished task that shipped, or waited to ship, still had a Stop
+test('Stop asks first, and only a running task has it', () => {
   assert.equal(stopAsk(t('a', 1, { state: 'running' })).title, 'Stop this task?');
-  assert.equal(stopAsk(t('a', 1, { state: 'done', ship: { state: 'checking' } })).title, 'Stop shipping?');
+  for (const state of ['queued', 'checking', 'shipping', 'restarting', 'verifying']) assert.equal(stopAsk(t('a', 1, { state: 'done', ship: { state } })), null, state);
   for (const o of [{ state: 'done' }, { state: 'done', ship: { state: 'live' } }, { state: 'queued' }, { state: 'stopped' }]) assert.equal(stopAsk(t('a', 1, o)), null);
   // no way to stop a task past the question
   const src = readFileSync(new URL('../web/src/board.ts', import.meta.url), 'utf8');
