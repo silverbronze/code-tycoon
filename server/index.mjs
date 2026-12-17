@@ -71,7 +71,8 @@ function allowed(req) {
 
 // the commit this server runs (the board checks it after restarting Code Tycoon on new code)
 const VERSION = { sha: headSha(SELF_ROOT), started: Date.now() };
-const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
+// CODETYCOON_DIST: another build (the UI gate's own, scripts/ui.mjs)
+const DIST = process.env.CODETYCOON_DIST ? path.resolve(process.env.CODETYCOON_DIST) : path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 let discovered = discover();
 // look again for session files, without holding up the pages (the listing is made in a thread)
 let rescanning = null;

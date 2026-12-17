@@ -8,12 +8,16 @@
 /* the rail: each step and each reply has a dot, and a thin line joins it to the next one. It is the
    item's background, so it needs no element of its own; it starts at the first dot after a prompt
    and ends at the last. --dot: from the item's top to the middle of its dot */
-:is(.cv-list, .ch-list) > :is(.cv-text, .cv-step, .cv-thought) { --dot: calc(4px + 0.75em); background: linear-gradient(var(--cv-rail), var(--cv-rail)) 6px 0 / 1px 100% no-repeat; }
+:is(.cv-list, .ch-list) > :is(.cv-text, .cv-step, .cv-kids) { --dot: calc(4px + 0.75em); background: linear-gradient(var(--cv-rail), var(--cv-rail)) 6px 0 / 1px 100% no-repeat; }
 :is(.cv-list, .ch-list) > .cv-text { --dot: calc(6px + 0.775em); position: relative; padding-left: 20px; }
 :is(.cv-list, .ch-list) > .cv-text::before { content: ''; position: absolute; left: 3px; top: calc(var(--dot) - 3.5px); width: 7px; height: 7px; border-radius: 50%; background: #a5a5a5; }
-:is(.cv-list, .ch-list) > :is(.cv-text, .cv-step, .cv-thought):not(:has(+ :is(.cv-text, .cv-step, .cv-thought, .cv-work, .ch-working))) { background-size: 1px var(--dot); }
-:is(.cv-list, .ch-list) > :is(.cv-text, .cv-step, .cv-thought):not(:is(.cv-text, .cv-step, .cv-thought) + *) { background-position: 6px var(--dot); }
-:is(.cv-list, .ch-list) > :is(.cv-text, .cv-step, .cv-thought):not(:is(.cv-text, .cv-step, .cv-thought) + *):not(:has(+ :is(.cv-text, .cv-step, .cv-thought, .cv-work, .ch-working))) { background-size: 0 0; }
+:is(.cv-list, .ch-list) > :is(.cv-text, .cv-step, .cv-kids):not(:has(+ :is(.cv-text, .cv-step, .cv-kids, .cv-work, .ch-working))) { background-size: 1px var(--dot); }
+:is(.cv-list, .ch-list) > :is(.cv-text, .cv-step, .cv-kids):not(:is(.cv-text, .cv-step, .cv-kids) + *) { background-position: 6px var(--dot); }
+:is(.cv-list, .ch-list) > :is(.cv-text, .cv-step, .cv-kids):not(:is(.cv-text, .cv-step, .cv-kids) + *):not(:has(+ :is(.cv-text, .cv-step, .cv-kids, .cv-work, .ch-working))) { background-size: 0 0; }
+/* what a folded line opens to: one box, so it opens and closes as a drawer (data-fold, motion.ts) */
+:is(.cv-list, .ch-list) > .cv-kids { --dot: calc(100% - 2.2em); min-width: 0; }
+/* a copy that is closing (motion.ts) has no neighbours to join its line to */
+[data-side] > :is(.cv-text, .cv-step, .cv-kids) { background: linear-gradient(var(--cv-rail), var(--cv-rail)) 6px 0 / 1px 100% no-repeat; }
 /* where a task stands, after its last words */
 .cv-state { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--cv-quiet); }
 .cv-state b { font-weight: 600; color: var(--text); }

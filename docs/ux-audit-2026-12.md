@@ -159,7 +159,7 @@ prompt is the wrapper. The session already carries `task` (its board task id).
 Fix: show the task's own words (as the sidebar does), or strip the wrapper the way
 `server/boardprompt.mjs` does for conversations.
 
-**F-02 · Medium · Bug.** The message box of every task page at 768 px: the model picker shrinks to
+**F-02 · Medium · Bug · fixed 2026-12-17 (the UI gate checks it).** The message box of every task page at 768 px: the model picker shrinks to
 a 41 px bar button that wraps under the row, and the docked mic overlaps it and the permission
 switch. Measured in the live page: the mic (`.vc.docked`) is at x 307–341, y 930, and the model
 button (`.mp-btn`) is at x 277–318, y 951.
@@ -178,7 +178,7 @@ Source: November's F-02 drops controls only at ≤760 px. The header has since g
 History, the alert bell and Uncommitted.
 Fix: wrap or fold the lower-priority chips (rotate, colour) below about 1360 px.
 
-**F-04 · Medium.** Text under the 12 px floor is back. This undoes November's F-05 fix:
+**F-04 · Medium · the 12 px floor fixed 2026-12-17 (the UI gate checks it; body text is as it was).** Text under the 12 px floor is back. This undoes November's F-05 fix:
 - the state pills in the sidebar and in search results: 11 px (`sidebar.css:16`, `chatsearch.css:18`);
 - the Analytics table headers and state tags: 11 px (`styles.css:317`, `:328`);
 - the chart tick labels: 10.5 px (`styles.css:357`; the session-length buckets "10–30 min" and
