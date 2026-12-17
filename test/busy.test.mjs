@@ -35,10 +35,10 @@ test('quick work shows nothing; slow work shows a spinner until every request of
   at(SHOW_AFTER); tr.tick();
   assert.deepEqual(log.at(-2), ['show', 'b']);
   assert.deepEqual(log.at(-1), ['idle', true], 'the page knows work is showing');
-  tr.end('b', false);
+  tr.end('b', false, true);
   assert.ok(!log.some(l => l[0] === 'done'), 'still one request open');
   tr.end('b', true);
-  assert.deepEqual(log.at(-2), ['done', 'b', false], 'one failed request marks the click as failed');
+  assert.deepEqual(log.at(-2), ['done', 'b', false], 'a failed change marks the click as failed');
   assert.deepEqual(log.at(-1), ['idle', false]);
   assert.equal(tr.jobs.size, 0);
 });
@@ -64,6 +64,15 @@ test('a read shows no ✓ or ✕, and a spinner only when it is really slow; a w
   at(0); tr.clicked('save'); tr.begin('save', true);
   at(SHOW_AFTER); tr.tick(); tr.end('save', true);
   assert.deepEqual(log.find(l => l[0] === 'done'), ['done', 'save', true], 'a write gets its ✓');
+});
+
+// regression: a follow-up that was sent got a red ✕, for a read of the page that failed beside it
+test('a failed read beside a change that worked is not a ✕', () => {
+  const { tr, log, at } = setup();
+  at(0); tr.clicked('send'); tr.begin('send', true); tr.begin('send');
+  at(SHOW_AFTER); tr.tick();
+  tr.end('send', true, true); tr.end('send', false);
+  assert.deepEqual(log.find(l => l[0] === 'done'), ['done', 'send', true]);
 });
 
 // regression: the sent prompt's box kept sweeping as if busy after it was already free again
