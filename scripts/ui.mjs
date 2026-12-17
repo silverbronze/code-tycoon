@@ -43,6 +43,7 @@ const SCENES = w => {
     'session-short': { hash: `${p}/chat/${w.sids.short}`, ready: '.cv-fold', open: 1 },
     'task-done': { hash: '#/task/uidone', ready: '.cv-fold', open: 2 },
     'task-asks': { hash: '#/task/uiask', ready: '.cv-fold' },
+    'task-answer': { hash: '#/task/uianswer', ready: '.bd-reply', open: 0 }, // its folds are task-asks' own
     'task-failed': { hash: '#/task/uifail', ready: '.cv-fold' },
     'task-working': { hash: '#/task/uidone', ready: '.tm-cmd', open: 2, task: { state: 'running', finished: null, tldr: null, summary: null } },
     // written while you look: one step at a time comes in (grow: the list they come into)
@@ -199,7 +200,7 @@ async function look({ scene, s, screen }) {
     };
     const count = new Map();
     for (const d of await page.evaluate(() => window.uiGate.toggles())) {
-      const c = count.get(d.kind) || 0; if (c >= (s.open || 1)) continue;
+      const c = count.get(d.kind) || 0; if (c >= (s.open ?? 1)) continue;
       count.set(d.kind, c + 1);
       await press(d, 0);
     }

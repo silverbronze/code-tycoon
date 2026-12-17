@@ -46,6 +46,11 @@ const SIDS = { done: 'aaaaaaaa-0000-4000-8000-000000000001', short: 'aaaaaaaa-00
 
 const freePort = () => new Promise(res => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
 
+// a long answer with a question under it: the answer scrolls, the question stays in sight
+const ANSWER = ['**Suggestion: a document page inside the app.** Sessions keep writing files as they do now, and you tap the file to read it.', '**What is missing today**\n- A file named in a conversation is plain text, so you can\'t tap it.\n- The conversation keeps only the first 2,500 characters of a file.\n- The app draws headings, lists and tables in replies, but can\'t open a file.',
+  '**How it would work**\n1. **A card for the result.** It shows under the last message, such as `docs/ux-audit.md`.\n2. **Tappable file names.** Any file of the project opens the same way.\n3. **The page itself.** On the phone it fills the screen, on the desktop it opens as a tab.\n4. **A message box at the foot.** You read, you write, and it goes to the session that wrote the file.\n5. **Safety.** The page is read only and never opens keys.',
+  '| Kind | When |\n|---|---|\n| Markdown, code, images | First |\n| PDF, HTML | Later |'].join('\n\n');
+
 export async function makeWorld({ root, dist }) {
   const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ct-ui-')));
   for (const d of ['AppData/Roaming', 'AppData/Local', 'tmp', 'cwd', '.codetycoon']) fs.mkdirSync(path.join(home, d), { recursive: true });
@@ -84,6 +89,7 @@ export async function makeWorld({ root, dist }) {
   const tasks = [
     task('uidone', 'Keep the list in place when a row closes', { sid: SIDS.task, runs: [run], tldr: 'Rows now close in place.', summary: 'The row keeps its place when it closes. Tests cover it.' }),
     task('uiask', 'Pick a payment provider for the shop', { state: 'needs-you', sid: SIDS.task, runs: [run], finished: null, summary: 'Two providers fit.', asks: [{ id: 'a1', kind: 'decision', question: 'Which payment provider should the shop use?', why: 'The checkout depends on it', options: ['Stripe', 'Paddle'] }] }),
+    task('uianswer', 'Can the app show the documents a session writes?', { state: 'needs-you', sid: SIDS.task, runs: [run], finished: null, summary: 'A suggestion, nothing is built.', answer: ANSWER, asks: [{ id: 'a1', kind: 'decision', question: 'Should I build the document page as suggested?', why: 'You asked for a suggestion, so I have not built it.', options: ['Yes, build it', 'Build it, with PDF and HTML too', 'Only make file names tappable', 'No, leave it'] }] }),
     task('uifail', 'Move the images to the new bucket', { state: 'failed', sid: SIDS.task, runs: [run], error: 'The bucket refused the upload: access denied.' }),
   ];
   const seed = path.join(home, 'seed.mjs');

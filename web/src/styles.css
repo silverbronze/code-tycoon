@@ -142,7 +142,6 @@ button.chip:hover { border-color: var(--line-2); color: var(--text); background:
 /* an open session's current task, leading the log: its state, what it is doing now, its health */
 .task.live { background: var(--panel-solid); border-color: var(--line-2); margin-bottom: 6px; overflow: hidden; }
 .task.live::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--c); }
-.task.live.needs-you, .task.live.stuck { border-color: var(--red); }
 .task.live .state { padding: 3px 6px; font-size: 12px; }
 .task.live.working .dot { animation: blink 1.2s infinite; }
 .task .lact { margin-top: 5px; font: 12px var(--mono); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -220,7 +219,7 @@ select.ctl { background: var(--panel-solid); flex: none; }
 .toast .tk { font: 600 12px/1 var(--ui); letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 5px; }
 .toast.collision { border-color: rgba(210, 35, 42, 0.6); } .toast.collision .tk { color: var(--red); }
 .toast.overlap { border-color: rgba(0, 0, 0, 0.5); } .toast.overlap .tk { color: var(--amber); }
-.toast.needs-you { border-color: var(--red); box-shadow: inset 3px 0 0 var(--red), 0 12px 40px rgba(0, 0, 0, 0.18); } .toast.needs-you .tk { color: var(--red); }
+.toast.needs-you .tk { color: var(--red); }
 .toast .tx { font-size: 13.5px; }
 .toast .whos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .toast .who { font-size: 12px; color: var(--text); border: 1px solid var(--line-2); box-shadow: inset 3px 0 0 var(--c); padding: 1px 7px 1px 9px; border-radius: 6px; }

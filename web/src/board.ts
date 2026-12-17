@@ -25,6 +25,7 @@ import './board.css';
 import { cityHash, taskHash } from './routes';
 import { arrived, notSent } from './opentask';
 import { ConvBox } from './conv';
+import { md } from './md';
 import { GitChip } from './gitchip';
 import { finishedCount } from './phonelist';
 import { isFinished } from './taskstate';
@@ -678,6 +679,8 @@ export class BoardPanel {
     const fl = this.flash && this.flash.until > Date.now() ? h('div', { class: 'bd-flash', 'data-key': 'flash' }, this.flash.text) : null;
     const n = this.needN = items.length + reps.length;
     if (!items.length && !finished.length && !reps.length) return fl ? [fl] : [];
+    // a task's page with one thing to answer: the last line of its conversation already says "Needs you"
+    if (this.opts.task && n === 1) return [fl, ...items, ...finished];
     return [h('div', { class: 'bd-todo-h' }, h('b', {}, this.opts.analytics && !n ? 'Answers' : 'Needs you'), n ? h('span', {}, n) : null,
       h('em', {}, items.length ? 'What the sessions can’t do without you. Answering a task’s last question sends the answers back and the session carries on.'
         : reps.length ? 'What your sessions said when they finished. OK, merge their work, or send a follow-up to the same session.' : 'Finished tasks, in one line each.'),
@@ -716,7 +719,7 @@ export class BoardPanel {
       h('div', { class: 'bd-ihead' }, h('span', { class: 'bd-tag' + (asks.length ? ' alarm' : '') }, running ? 'Working' : asks.length ? 'Allow?' : 'Reply'), h('span', { class: 'bd-proj' }, r.project),
         h('span', { class: 'bd-task', title: r.prompt }, short(r.prompt, 140)), h('span', { class: 'bd-part', title: new Date(r.at).toLocaleString() }, ago(r.at))),
       running ? h('div', { class: 'bd-why bd-going' }, thinking('reply:' + r.sid + r.follow!.at, 'The session is working on your follow-up'), h('span', {}, `following up in the same session for ${dur(Date.now() - r.follow!.at)}`)) : null,
-      r.text ? h('div', { class: 'bd-reply' }, ...mdBlocks(r.text)) : null,
+      r.text ? h('div', { class: 'bd-reply' }, ...md(r.text)) : null,
       r.follow?.error ? h('div', { class: 'bd-err' }, r.follow.error) : null,
       ...asks.map(a => h('div', { class: 'bd-perm', 'data-key': key + ':' + a.id },
         h('div', { class: 'bd-q' }, a.cmd ? 'Blocked: allow this command?' : `Blocked: allow ${a.tool}?`, a.why ? h('span', { class: 'bd-why' }, ' ', a.why) : null),
@@ -933,14 +936,15 @@ export class BoardPanel {
       }
       text = this.replies.get(t.id) || null;
     }
-    return text ? h('div', { class: 'bd-reply' }, ...mdBlocks(text)) : null;
+    return text ? h('div', { class: 'bd-reply' }, ...md(text)) : null;
   }
 
   private head(t: BoardTask, tag: string, cls = '', step?: number | null, proj?: string) {
     const st = step != null ? t.steps.find(x => x.n === step) : null;
-    return h('div', { class: 'bd-ihead' }, h('span', { class: 'bd-tag ' + cls }, tag), h('span', { class: 'bd-proj', title: proj }, proj ? short(proj, 60) : t.project || 'No project yet'),
+    const here = this.opts.task === t.id; // its own page already says which task this is
+    return h('div', { class: 'bd-ihead' }, h('span', { class: 'bd-tag ' + cls }, tag), here && !proj ? null : h('span', { class: 'bd-proj', title: proj }, proj ? short(proj, 60) : t.project || 'No project yet'),
       st ? h('span', { class: 'bd-part', title: st.title }, `Step ${st.n}/${t.steps.length}`) : null,
-      h('span', { class: 'bd-task', title: t.text }, short(t.text, 140)));
+      here ? null : h('span', { class: 'bd-task', title: t.text }, short(t.text, 140)));
   }
 
   private routeItem(t: BoardTask, d: Board) {
@@ -1028,7 +1032,9 @@ export class BoardPanel {
           h('button', { class: 'chip', disabled: busy, onclick: () => send('Deny') }, 'Deny'), apart, aim),
         this.err(key));
     }
-    const tag1 = this.head(t, tag(KIND[a.kind]), a.kind === 'approval' || a.kind === 'secret' ? 'alarm' : '', a.step, proj);
+    const alarm = a.kind === 'approval' || a.kind === 'secret';
+    // the task's own page: a lone plain question needs no label over it
+    const tag1 = page && !alarm && !many && a.step == null && this.asksHere.length < 2 ? null : this.head(t, tag(KIND[a.kind]), alarm ? 'alarm' : '', a.step, proj);
     const options = a.options.map(o => h('button', { class: 'chip', disabled: busy, onclick: () => send(o) }, o));
     if (page) return h('div', { class: cls, 'data-key': key }, tag1, reply, h('div', { class: 'bd-q' }, a.question), a.why ? h('div', { class: 'bd-why' }, a.why) : null,
       options.length || apart || aim ? h('div', { class: 'bd-opts' }, ...options, apart, aim) : null, this.err(key));
@@ -1515,25 +1521,6 @@ const parseSteps = (txt: string): ShipStep[] => txt.split('\n').map(l => l.trim(
   return m ? { run: m[1].trim(), when: m[2].trim() } : { run: l, when: null };
 });
 
-// an answer as DOM: markdown tables (runs of "| a | b |" lines) become tables, the rest inlineMd
-function mdBlocks(s: string) {
-  const out: Node[] = [], lines = s.split('\n');
-  const cells = (l: string) => l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
-  for (let i = 0; i < lines.length;) {
-    if (/^\s*\|.*\|\s*$/.test(lines[i])) {
-      const rows: string[][] = [];
-      for (; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]); i++) if (!/^\s*\|[\s:|-]+\|\s*$/.test(lines[i])) rows.push(cells(lines[i]));
-      out.push(h('table', { class: 'bd-tbl' }, ...rows.map((r, k) => h('tr', {}, ...r.map(c => h(k ? 'td' : 'th', {}, ...inlineMd(c)))))));
-      continue;
-    }
-    const start = i;
-    while (i < lines.length && !/^\s*\|.*\|\s*$/.test(lines[i])) i++;
-    const txt = lines.slice(start, i).join('\n').replace(/^\n+|\n+$/g, '');
-    if (txt) out.push(h('div', {}, ...inlineMd(txt)));
-  }
-  return out;
-}
-
 // a task that asks something rather than orders a change ("What is the status…?", "how much…")
 const isQuestion = (s: string) => /\?\s*$/.test(s.trim()) || /^\s*(what|how|why|which|who|where|when|is|are|does|do|can|could|should|tell me|explain|check|list|show me)\b/i.test(s);
 
@@ -1557,7 +1544,7 @@ function showOutput(t: BoardTask, tracked: boolean) {
       h('div', { class: 'bd-ihead' }, h('span', { class: 'bd-tag' }, 'Output'), h('span', { class: 'bd-proj' }, t.project || ''),
         h('span', { class: 'bd-task', title: t.text }, short(t.text, 120))),
       t.tldr ? h('div', { class: 'bd-q' }, t.tldr) : null,
-      t.answer ? h('div', { class: 'bd-reply' }, ...mdBlocks(t.answer)) : null,
+      t.answer ? h('div', { class: 'bd-reply' }, ...md(t.answer)) : null,
       body,
       h('div', { class: 'bd-opts' },
         tracked && t.pid && t.sid ? h('button', { class: 'chip', onclick: () => { close(); location.hash = '#/p/' + encodeURIComponent(t.pid!) + '/chat/' + encodeURIComponent(t.sid!); } }, 'Open the session') : null,
