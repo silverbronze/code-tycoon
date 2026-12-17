@@ -45,6 +45,9 @@ const SCENES = w => {
     'task-asks': { hash: '#/task/uiask', ready: '.cv-fold' },
     'task-failed': { hash: '#/task/uifail', ready: '.cv-fold' },
     'task-working': { hash: '#/task/uidone', ready: '.tm-cmd', open: 2, task: { state: 'running', finished: null, tldr: null, summary: null } },
+    // the city itself is not looked at, but what stands there before it is, and when it fails
+    'city-wait': { hash: p + '/city', ready: '.map-wait', not: 'phone', city: 'wait' },
+    'city-fails': { hash: p + '/city', ready: '.map-wait [role=alert]', not: 'phone', city: 'fails' },
     'analytics-usage': { hash: '#/analytics/usage', ready: 'textarea', not: 'phone' },
     'analytics-sessions': { hash: '#/analytics/sessions', ready: 'textarea', not: 'phone' },
     'analytics-projects': { hash: '#/analytics/projects', ready: 'textarea', not: 'phone' },
@@ -92,7 +95,7 @@ async function look({ scene, s, screen }) {
   const add = list => { for (const f of list) if (!found.some(x => x.scene === scene && x.screen === screen && x.rule === f.rule && x.at === f.at)) found.push({ scene, screen, ...f }); };
   page.setDefaultTimeout(30e3);
   page.on('pageerror', e => add([{ rule: 'script-error', at: e.message.slice(0, 80), say: (e.stack || '').split('\n')[1]?.trim() || '' }]));
-  page.on('console', m => { if (m.type() === 'error') add([{ rule: 'console-error', at: m.text().replace(/\d{4,}/g, '#').slice(0, 100), say: m.location().url || '' }]); });
+  page.on('console', m => { if (m.type() === 'error' && !(s.city === 'fails' && /status of 500/.test(m.text()))) add([{ rule: 'console-error', at: m.text().replace(/\d{4,}/g, '#').slice(0, 100), say: m.location().url || '' }]); });
   // only this server: a page must not wait for, or tell, anyone else
   await ctx.route(u => !u.href.startsWith(world.base) && !/^(data|blob):/.test(u.href), r => r.abort());
   await ctx.route(u => /^\/api\/board/.test(u.pathname), async r => {
@@ -103,6 +106,7 @@ async function look({ scene, s, screen }) {
     if (j?.groups) { Object.assign(j, MODELS); if ('project' in j) j.project = PROJECT_MODEL; for (const p of j.projects || []) p.model = PROJECT_MODEL; }
     return r.fulfill({ response: res, json: j });
   });
+  if (s.city) await ctx.route(u => /^\/api\/projects\/[^/]+\/city$/.test(u.pathname), r => s.city === 'fails' ? r.fulfill({ status: 500, json: { error: 'database is locked' } }) : null);
   // a suggested follow-up is a model call: here there is none
   await ctx.route(u => u.pathname.startsWith('/api/suggest'), r => r.fulfill({ json: { text: 'Run the tests once more and tell me what is left.' } }));
   let n = 0;
@@ -112,7 +116,7 @@ async function look({ scene, s, screen }) {
     await page.exposeFunction('uiShot', t => pic(`press${n}-${String(t).padStart(4, '0')}`));
     await page.goto(world.base + '/' + s.hash, { waitUntil: 'load' });
     await page.waitForSelector(s.ready);
-    await page.waitForFunction(() => !window.uiGate.pending(), null, { timeout: 15e3 }).catch(() => add([{ rule: 'never-loads', at: 'page', say: 'a placeholder is still there after 15 s' }]));
+    if (s.city !== 'wait') await page.waitForFunction(() => !window.uiGate.pending(), null, { timeout: 15e3 }).catch(() => add([{ rule: 'never-loads', at: 'page', say: 'a placeholder is still there after 15 s' }]));
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(400);
     await page.evaluate(() => window.uiGate.rest());
