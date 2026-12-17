@@ -108,6 +108,9 @@ const uncover = (el: HTMLElement) => {
 // ------------------------------------------------------------------ lists and panels
 const nums = new WeakMap<Element, number>();
 let lastNum = 0;
+// what an item stands in: a turn of a conversation (data-turn, conv.ts) only pins its prompt, its
+// items are the list's own
+const listOf = (el: Element) => { const p = el.parentElement!; return p.hasAttribute('data-turn') ? p.parentElement || p : p; };
 const numOf = (el: Element) => { let n = nums.get(el); if (!n) nums.set(el, n = ++lastNum); return n; };
 
 // The boxes under root: every item with a data-key, every direct child of a list, and what stands
@@ -123,7 +126,7 @@ function measure(root: Element, around: Set<Element>, known: Set<Element>): Map<
   const order = [...els].sort((a, b) => a.compareDocumentPosition(b) & 4 ? -1 : 1);
   const ids = new Map<Element, string>(), units = new Map<string, Unit>();
   for (const el of order) {
-    if (!(el instanceof HTMLElement) || el.matches(SIDE)) continue;
+    if (!(el instanceof HTMLElement) || el.matches(SIDE) || el.hasAttribute('data-turn')) continue;
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) continue;
     const key = el.getAttribute('data-key');
@@ -137,7 +140,7 @@ function measure(root: Element, around: Set<Element>, known: Set<Element>): Map<
     // half uncovered: as tall as what shows of it
     const cut = a?.kind === 'move' ? parseFloat(/^inset\(\S+ \S+ (-?[\d.]+)px/.exec(getComputedStyle(el).clipPath)?.[1] || '0') : 0;
     const fold = el.getAttribute('data-fold');
-    const flow = el.parentElement!.hasAttribute('data-flow') ? { flow: numOf(el.parentElement!), pin: getComputedStyle(el).position === 'sticky', part: cut > 1 } : {};
+    const flow = listOf(el).hasAttribute('data-flow') ? { flow: numOf(listOf(el)), pin: getComputedStyle(el).position === 'sticky', part: cut > 1 } : {};
     units.set(id, { el, par: el.parentElement, ...(fold != null ? { fold: 'k:' + fold } : {}), ...flow, up, x: r.left, y: r.top, w: r.width, h: r.height - Math.max(0, cut), at: a?.kind === 'in' ? Number(a.anim.currentTime) || 0 : null, way: a?.way,
       wait: a?.kind === 'move' ? Math.max(0, (a.anim.effect?.getTiming().delay || 0) - (Number(a.anim.currentTime) || 0)) : 0 });
   }

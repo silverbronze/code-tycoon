@@ -8,14 +8,14 @@
 /* the rail: each step and each reply has a dot, and a thin line joins it to the next one. It is the
    item's background, so it needs no element of its own; it starts at the first dot after a prompt
    and ends at the last. --dot: from the item's top to the middle of its dot */
-:is(.cv-list, .ch-list) > :is(.cv-text, .cv-step, .cv-kids) { --dot: calc(4px + 0.75em); background: linear-gradient(var(--cv-rail), var(--cv-rail)) 6px 0 / 1px 100% no-repeat; }
-:is(.cv-list, .ch-list) > .cv-text { --dot: calc(6px + 0.775em); position: relative; padding-left: 20px; }
-:is(.cv-list, .ch-list) > .cv-text::before { content: ''; position: absolute; left: 3px; top: calc(var(--dot) - 3.5px); width: 7px; height: 7px; border-radius: 50%; background: #a5a5a5; }
-:is(.cv-list, .ch-list) > :is(.cv-text, .cv-step, .cv-kids):not(:has(+ :is(.cv-text, .cv-step, .cv-kids, .cv-work, .ch-working))) { background-size: 1px var(--dot); }
-:is(.cv-list, .ch-list) > :is(.cv-text, .cv-step, .cv-kids):not(:is(.cv-text, .cv-step, .cv-kids) + *) { background-position: 6px var(--dot); }
-:is(.cv-list, .ch-list) > :is(.cv-text, .cv-step, .cv-kids):not(:is(.cv-text, .cv-step, .cv-kids) + *):not(:has(+ :is(.cv-text, .cv-step, .cv-kids, .cv-work, .ch-working))) { background-size: 0 0; }
+:is(.cv-list, .ch-list, .cv-turn) > :is(.cv-text, .cv-step, .cv-kids) { --dot: calc(4px + 0.75em); background: linear-gradient(var(--cv-rail), var(--cv-rail)) 6px 0 / 1px 100% no-repeat; }
+:is(.cv-list, .ch-list, .cv-turn) > .cv-text { --dot: calc(6px + 0.775em); position: relative; padding-left: 20px; }
+:is(.cv-list, .ch-list, .cv-turn) > .cv-text::before { content: ''; position: absolute; left: 3px; top: calc(var(--dot) - 3.5px); width: 7px; height: 7px; border-radius: 50%; background: #a5a5a5; }
+:is(.cv-list, .ch-list, .cv-turn) > :is(.cv-text, .cv-step, .cv-kids):not(:has(+ :is(.cv-text, .cv-step, .cv-kids, .cv-work, .ch-working))) { background-size: 1px var(--dot); }
+:is(.cv-list, .ch-list, .cv-turn) > :is(.cv-text, .cv-step, .cv-kids):not(:is(.cv-text, .cv-step, .cv-kids) + *) { background-position: 6px var(--dot); }
+:is(.cv-list, .ch-list, .cv-turn) > :is(.cv-text, .cv-step, .cv-kids):not(:is(.cv-text, .cv-step, .cv-kids) + *):not(:has(+ :is(.cv-text, .cv-step, .cv-kids, .cv-work, .ch-working))) { background-size: 0 0; }
 /* what a folded line opens to: one box, so it opens and closes as a drawer (data-fold, motion.ts) */
-:is(.cv-list, .ch-list) > .cv-kids { --dot: calc(100% - 2.2em); min-width: 0; }
+:is(.cv-list, .ch-list, .cv-turn) > .cv-kids { --dot: calc(100% - 2.2em); min-width: 0; }
 /* a copy that is closing (motion.ts) has no neighbours to join its line to */
 [data-side] > :is(.cv-text, .cv-step, .cv-kids) { background: linear-gradient(var(--cv-rail), var(--cv-rail)) 6px 0 / 1px 100% no-repeat; }
 /* where a task stands, after its last words */
@@ -24,14 +24,20 @@
 .cv-state.bad { color: var(--text); } /* a failure is the line to see first: its word in red, its reason in full black */
 .cv-state.bad b { color: var(--red); }
 
-/* your prompt: pinned at the top while its turn scrolls by, the next one takes its place */
-.cv-user { position: sticky; top: 0; z-index: 2; padding: 10px 0; background: linear-gradient(var(--cv-bg) calc(100% - 10px), transparent); }
+/* your prompt: pinned at the top while its turn scrolls by; its turn ends, and the next prompt pushes it up */
+.cv-turn { display: flex; flex-direction: column; min-width: 0; }
+.cv-user { position: sticky; top: 0; z-index: 2; padding: 10px 0 14px; background: linear-gradient(var(--cv-bg) calc(100% - 10px), transparent); }
 .cv-prompt { position: relative; border: 1px solid var(--line); border-radius: 12px; background: #f3f3f3; padding: 7px 11px; }
 .cv-words { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .cv-prompt.open .cv-words { display: block; max-height: 40vh; overflow-y: auto; overscroll-behavior: contain; }
 .cv-more { display: none; align-items: center; gap: 2px; margin: 4px -3px -2px auto; height: 24px; padding: 0 4px 0 8px; border: 0; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line-2); background: #f3f3f3; font: 12px/1 var(--cv-ui); color: var(--text); cursor: pointer; }
 .cv-more:hover { background: #e9e9e9; }
 .cv-prompt.more .cv-more, .cv-prompt.open .cv-more { display: flex; width: max-content; }
+/* pinned it should take little room: the button stands beside the last line, not on one of its own */
+@media (pointer: fine) {
+  .cv-prompt.more:not(.open) .cv-words { padding-right: 104px; }
+  .cv-prompt.more:not(.open) .cv-more { position: absolute; right: 7px; bottom: 6px; margin: 0; }
+}
 
 /* Claude's words */
 .cv-text { padding: 6px 0; line-height: 1.55; overflow-wrap: anywhere; }
