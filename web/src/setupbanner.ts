@@ -40,7 +40,7 @@ export class SetupBanner {
           missing.autostart ? h('li', {}, h('em', {}, 'Start at login'), ': keep Code Tycoon running in the background, so this page is always ready.') : null),
         this.error ? h('p', { class: 'setup-err' }, 'Could not finish: ', this.error) : null),
       h('div', { class: 'setup-acts' },
-        h('button', { class: 'chip go', disabled: this.busy, onclick: () => this.change({ ...(missing.hooks ? { hooks: true } : {}), ...(missing.autostart ? { autostart: true } : {}) }) },
+        h('button', { class: 'chip', disabled: this.busy, onclick: () => this.change({ ...(missing.hooks ? { hooks: true } : {}), ...(missing.autostart ? { autostart: true } : {}) }) },
           this.busy ? 'Setting up…' : 'Turn on'),
         h('button', { class: 'chip', onclick: () => { try { localStorage.setItem('vz-setup-later', '1'); } catch {} this.error = ''; this.render(); } }, 'Not now')));
   }

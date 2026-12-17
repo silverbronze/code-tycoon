@@ -1519,6 +1519,9 @@ export function taskOfFolder(dir) {
 export const foldersOfSession = sid => { const t = taskWith(sid); return t ? taskFolders(t.id) : null; };
 // A session of a board task, as conversation.mjs describes one, or null. The newest task wins.
 const taskWith = sid => sid ? [...tasks.values()].reverse().find(x => x.sid === sid || x.runs.some(r => r.sid === sid)) : null;
+// an open session as the lists show it: one the board runs is known by its task's own words, its
+// first prompt opens with the board's instructions
+export const asListed = s => { const t = taskWith(s.id), words = t?.text.replace(/\s+/g, ' ').trim().slice(0, 120); return words ? { ...s, title: words, prompt: words } : s; };
 export const sessionRuns = sid => { const t = taskWith(sid); return !!t && t.state === 'running' && t.runs.at(-1)?.sid === sid; };
 export function taskSession(sid) {
   const t = taskWith(sid);

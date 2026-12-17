@@ -10,7 +10,7 @@
 .ch-ttl h1 { margin: 0; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ch-sub { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ch-scroll { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; }
-.ch-col { max-width: 860px; margin: 0 auto; padding: 10px 20px 60px; }
+.ch-col { max-width: 800px; margin: 0 auto; padding: 10px 20px 60px; }
 .ch-note { align-self: center; color: var(--muted); font-size: 12px; padding: 6px 10px; text-align: center; }
 .ch-empty { color: var(--muted); padding: 40px 0; text-align: center; }
 .ch-more { align-self: center; }
@@ -22,15 +22,15 @@
 /* a finished turn's reply: OK and Commit / Merge, as on its to-do card */
 .ch-reply { flex: none; border-top: 1px solid var(--line); background: var(--panel-solid); }
 .ch-reply:empty { display: none; }
-.ch-rcol { max-width: 860px; margin: 0 auto; padding: 8px 20px; display: flex; align-items: center; gap: 8px; }
-.ch-reply > .ch-rline { display: block; max-width: 860px; margin: 0 auto; padding: 8px 20px; }
+.ch-rcol { max-width: 800px; margin: 0 auto; padding: 8px 20px; display: flex; align-items: center; gap: 8px; }
+.ch-reply > .ch-rline { display: block; max-width: 800px; margin: 0 auto; padding: 8px 20px; }
 .ch-rline { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* the mode picker as one button: only on a phone (below) */
 .ch-modebtn { display: none; }
 
 /* the next prompt, docked under the conversation */
 .ch-compose { flex: none; border-top: 1px solid var(--line); background: var(--panel-solid); }
-.ch-ccol { max-width: 860px; margin: 0 auto; padding: 10px 20px 12px; }
+.ch-ccol { max-width: 800px; margin: 0 auto; padding: 10px 20px 12px; }
 .ch-cbox { display: flex; align-items: flex-end; gap: 8px; border: 1px solid var(--line-2); border-radius: 10px; padding: 6px 6px 6px 12px; background: var(--bg); }
 .ch-cbox:focus-within { border-color: var(--text); }
 /* attached files sit inside the box, on their own line above the text (attach.ts) */
@@ -102,12 +102,12 @@
 }
 
 /* round buttons over the conversation: to its start, to its latest message */
-.ch-jump { position: relative; flex: none; height: 0; z-index: 3; max-width: 860px; width: 100%; margin: 0 auto; }
+.ch-jump { position: relative; flex: none; height: 0; z-index: 3; max-width: 800px; width: 100%; margin: 0 auto; }
 .ch-jump > div { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 8px; }
 .ch-jump button { width: 44px; height: 44px; border: 1px solid var(--line-2); border-radius: 50%; background: var(--panel-solid); color: var(--text); font: 18px/1 var(--ui); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
 .ch-jump button[hidden] { display: none; }
 /* a follow-up's blocked commands, over the OK line */
-.ch-ask { max-width: 860px; margin: 0 auto; padding: 10px 20px 4px; font-size: 13px; }
+.ch-ask { max-width: 800px; margin: 0 auto; padding: 10px 20px 4px; font-size: 13px; }
 .ch-ask pre { margin: 6px 0; padding: 8px 10px; max-height: 30vh; overflow: auto; border-radius: 8px; background: rgba(0, 0, 0, 0.05); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ch-abtns { display: flex; flex-wrap: wrap; gap: 8px; }
 .ch-why { color: var(--muted); }

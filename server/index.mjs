@@ -34,7 +34,7 @@ import { onReplies, listReplies, seeReplies, okAll as okAllReplies, repliesActio
 import { onPerms, listPerms, onPermissionRequest, onPermTool, answerPerm, dropFor, dropRequest } from './perms.mjs';
 import { setPermBase } from './permrun.mjs';
 import { toMode } from './permmodes.mjs';
-import { onBoard, listBoard, seeTasks, taskModels, taskOfSession, pendingTask, taskSession, taskFolders, foldersOfSession, taskOfFolder, sessionRuns, refreshProjectNames, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
+import { onBoard, listBoard, seeTasks, taskModels, taskOfSession, asListed, pendingTask, taskSession, taskFolders, foldersOfSession, taskOfFolder, sessionRuns, refreshProjectNames, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
 import { suggestNext } from './suggest.mjs';
 import { shotFile, headSha, SELF_ROOT } from './ship.mjs';
 import { voiceStatus, voiceCommand } from './voice.mjs';
@@ -432,7 +432,7 @@ const server = http.createServer(async (req, res) => {
         const rows = listProjects(all).map(p => projectRow(p, open, u.searchParams.get('lite') !== '1'));
         const names = new Map(db.prepare('SELECT id, name FROM projects').all().map(r => [r.id, r.name]));
         return send(res, 200, { projects: rows, summarizer: summarizerStatus(), plan: planUsage(),
-          sessions: open.map(s => ({ ...s, task: taskOf(s), project: names.get(s.pid) || null, tracked: trackedSet().has(s.pid) })) }, req);
+          sessions: open.map(s => ({ ...asListed(s), task: taskOf(s), project: names.get(s.pid) || null, tracked: trackedSet().has(s.pid) })) }, req);
       }
       // the same top-line numbers on every page, plus how hard the machine is working
       // what one of those numbers is made of
@@ -795,7 +795,7 @@ const server = http.createServer(async (req, res) => {
             : buildDomain(pid, city(pid), { update: parts[4] === 'update' });
           return send(res, r.error === 'busy' ? 409 : r.error ? 400 : 200, r, req);
         }
-        if (parts[3] === 'live') return send(res, 200, { sessions: openSessions(pid).map(s => ({ ...s, task: taskOf(s) })) }, req);
+        if (parts[3] === 'live') return send(res, 200, { sessions: openSessions(pid).map(s => ({ ...asListed(s), task: taskOf(s) })) }, req);
         if (parts[3] === 'task') return send(res, 200, taskDetail(parts[4]) || { error: 'not found' }, req);
         // every prompt of the project, any account / agent / machine (history.mjs); ?format=csv|md downloads it
         if (parts[3] === 'history') {

@@ -22,6 +22,9 @@ import { looking, markRead, readAllButton, unreadDot } from './unread';
 
 const PAGE = 100; // finished rows at first, and how many "Show older" adds
 
+// past the sidebar with the keyboard; not a link: the address is the page (routes.ts)
+const toPage = () => { const el = document.querySelector<HTMLElement>('[role="main"]'); if (el) { el.tabIndex = -1; el.focus({ preventScroll: true }); } };
+
 export class TaskSidebar {
   private needEl = h('section', { class: 'sd-need', 'aria-label': 'Needs you' });
   private list = h('div', { class: 'sd-list' });
@@ -30,6 +33,7 @@ export class TaskSidebar {
   private search = new ChatSearch({ name: 'side', known: k => this.rows.get(k), current: () => this.hash, onDraw: () => this.name(),
     onToggle: on => { showEl(this.needEl, !on); showEl(this.list, !on); if (!on) this.place.again(); } });
   el = h('nav', { class: 'side', 'aria-label': 'Tasks and sessions' },
+    h('button', { class: 'skip', type: 'button', onclick: toPage }, 'Skip to the page'),
     h('div', { class: 'sd-head' }, h('b', {}, 'Tasks'),
       h('a', { class: 'chip', href: '#/', title: 'Write a new task' }, 'New task')),
     this.search.bar, this.search.list, this.needEl, this.list);

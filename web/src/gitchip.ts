@@ -8,8 +8,8 @@ import { fileRows, gitChip, gitFacts, gitLine, treeWords, type GitStatus } from 
 import { showEl, swap } from './motion';
 import { taskHash } from './routes';
 
-// git's own mark: a tilted square with a branch in it
-const GIT = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2.2" transform="rotate(45 12 12)" fill="currentColor"/><g stroke="var(--panel-solid)" stroke-width="1.6" fill="none" stroke-linecap="round"><path d="M8.6 4.9 12 8.3V16M12 9l3.6 3.4"/></g><g fill="var(--panel-solid)"><circle cx="12" cy="8.4" r="1.75"/><circle cx="12" cy="16" r="1.75"/><circle cx="15.8" cy="12.5" r="1.75"/></g></svg>';
+// a branch leaving its trunk and coming back to it: thin lines and open dots, as the mic and the other icons
+const GIT = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.5" cy="5" r="2.6"/><circle cx="6.5" cy="19" r="2.6"/><circle cx="17.5" cy="7.5" r="2.6"/><path d="M6.5 7.6v8.8M17.5 10.1c0 3.6-2.6 4.4-5.5 4.7-2.6.3-4.6.7-5.3 1.7"/></svg>';
 const icon = () => { const s = h('i', { class: 'git-i', 'aria-hidden': 'true' }); s.innerHTML = GIT; return s; };
 
 export class GitChip {

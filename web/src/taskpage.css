@@ -1,5 +1,5 @@
 /* one task on its own page (taskpage.ts), in a wide column */
-.phone.taskpage { --px: max(24px, calc((100vw - var(--side, 0px) - 920px) / 2)); }
+.phone.taskpage { --px: max(24px, calc((100vw - var(--side, 0px) - 760px) / 2)); }
 .phone.taskpage .ph-back { display: grid; place-items: center; text-decoration: none; }
 .tp-ttl { flex: 1; min-width: 0; }
 .tp-ttl .ph-name { font-size: 16px; }
@@ -17,6 +17,13 @@
 .tp-jump[hidden], .one-task .bd-conv[hidden], .tp-bar[hidden] { display: none; }
 .tp-low { flex: 0 1 auto; max-height: 55vh; overflow-y: auto; }
 .one-task .bd-todo { flex: 0 1 auto; min-height: 120px; max-height: 45vh; overflow-y: auto; margin: 0; padding: 12px 0 2px; border-top: 1px solid var(--line); }
+/* the plan of a task with steps, above its message box (nothing stands above the conversation) */
+.tp-plan { display: grid; gap: 4px; max-height: 24vh; overflow-y: auto; margin: 0; padding: 10px 0 2px; border-top: 1px solid var(--line); list-style: none; font-size: 14px; line-height: 1.4; }
+.tp-plan li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 6px; color: var(--muted); }
+.tp-plan li:is(.running, .needs-you, .failed) { color: var(--text); font-weight: 600; }
+.tp-plan li:is(.needs-you, .failed) i { color: var(--red); }
+.tp-plan i { font-style: normal; text-align: center; }
+@media (max-width: 600px) { .tp-plan { max-height: 15vh; } }
 .tp-bar { flex: none; padding: 10px 0 calc(14px + env(safe-area-inset-bottom)); }
 .tp-sug:not(:empty) { display: flex; }
 .tp-box { border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel-solid); padding: 8px 10px 10px 12px; }
@@ -24,13 +31,16 @@
 .tp-box .bd-text { display: block; min-height: 34px; max-height: 30vh; resize: none; font-size: 15px; padding: 6px 0; }
 .tp-row, .tp-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .tp-row { margin-top: 4px; }
-.tp-opts { flex: 1; min-width: 0; }
+.tp-opts { flex: 1 1 auto; min-width: 0; }
 .tp-row .chip { height: 34px; padding: 0 14px; }
 .tp-row .chip[aria-expanded="true"] { border-color: var(--text); }
 .tp-acts, .tp-stop { display: contents; }
 .tp-row .vc-lang { display: none; }
 .tp-row .vc.docked .vc-btn { width: 34px; height: 34px; }
 /* phone: the pickers and the task's buttons on their own lines, then Attach and the send button across the width */
+/* a narrow column (a tablet beside the sidebar): the pickers on a line of their own, or the model's
+   button slid under the mic */
+@media (max-width: 1000px) { .tp-opts { flex: 1 1 100%; } .tp-row > .chip.go { margin-left: auto; } }
 @media (max-width: 600px) {
   .tp-opts { flex: 1 1 100%; }
   .tp-acts { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 100%; }

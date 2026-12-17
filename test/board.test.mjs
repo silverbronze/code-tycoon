@@ -71,6 +71,15 @@ const settle = (id, states = ['done', 'failed', 'needs-you', 'stopped']) => unti
 const pn = (o, name) => 'p' + /(?:^|\n)p(\d+): (\S+) /g[Symbol.matchAll](o.prompt).find(m => m[2] === name)?.[1];
 
 // ---------------------------------------------------------------- creating and routing
+// regression: a board task's session was listed in Analytics by the board's instructions, "You are ..."
+test('a session the board runs is listed by its task\'s words', () => {
+  const own = board.asListed({ id: 'sid-oldans', title: null, prompt: 'You are working on one task from a board' });
+  assert.equal(own.title, '[t-oldans] paint it');
+  assert.equal(own.prompt, own.title);
+  const other = { id: 'not-the-boards', title: 'Mine', prompt: 'hello' };
+  assert.equal(board.asListed(other), other);
+});
+
 test('the picked model and effort run the task, and can change before its next run', async () => {
   agent.task('[t-effort]', {}, {});
   const { task: t } = create({ text: '[t-effort] tidy up', pid: P.alpha.pid, model: 'claude-opus-5-5', effort: 'high', autoRun: true });

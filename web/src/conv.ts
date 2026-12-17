@@ -205,6 +205,9 @@ const diff = (s: string) => h('pre', {}, ...s.split('\n').map(l => h('span', { c
 // there with its scroll position after a redraw (data-side: morph() never looks at it).
 export type BoxTask = { sid: string | null; pid: string | null; text: string; live: boolean; stage: string | null; fresh?: boolean; term?: Term | null;
   end?: { dot: string; text: string } | null }; // where it stands now that it does not work: the last line
+// "Failed · why": the state stands out from its reason
+const endLine = (s: string) => { const i = s.indexOf(' · '); return i < 0 ? [h('b', {}, s)] : [h('b', {}, s.slice(0, i)), s.slice(i)]; };
+
 export class ConvBox {
   private list = h('div', { class: 'cv-list' });
   private conv = new ConvList(this.list, () => {
@@ -322,7 +325,7 @@ export class ConvBox {
       ...(d?.messages.length ? this.conv.nodes(d.messages, { from: more, live: this.t.live, pid: this.t.pid, term }) : [term ? this.conv.you('first', this.t.text) : this.conv.prompt('first', this.t.text, null)]),
       term ? h('div', { class: 'cv-work', 'data-key': 'working' }, thinking(this.t.sid || this.t.text.slice(0, 40), this.t.stage || 'Claude is working on it'), h('span', { class: 'tm-meta' }, this.meta())) :
       this.t.live ? h('div', { class: 'cv-work', 'data-key': 'working' }, thinking(this.t.sid || this.t.text.slice(0, 40), this.t.stage || 'Claude is working on it'), this.t.stage ? h('span', {}, ' · ' + this.t.stage) : null) :
-      this.t.end ? h('div', { class: 'cv-step cv-state ' + this.t.end.dot, 'data-key': 'state' }, this.t.end.text) : null);
+      this.t.end ? h('div', { class: 'cv-step cv-state ' + this.t.end.dot, 'data-key': 'state' }, ...endLine(this.t.end.text)) : null);
     this.conv.measure();
     if (end && this.el.isConnected) this.el.scrollTop = this.el.scrollHeight;
   }
