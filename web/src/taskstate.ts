@@ -38,7 +38,8 @@ export function shipNowTip(t: BoardTask): string | null {
 // that ships or waits to ship (the user, 2026-12-17)
 export const stopAsk = (t: BoardTask): { title: string; text: string } | null =>
   t.state === 'running' ? { title: 'Stop this task?', text: 'Claude stops where it is. You can continue it later.' } : null;
-// a task's Details wait until it has stopped working (the user, 2026-12-16)
+export const canClose = (t: Pick<BoardTask, 'state' | 'pending'>) => !t.pending && t.state !== 'running' && t.state !== 'done';
+// an open row's Details wait until it has stopped working (the user, 2026-12-16); a task's page has none
 export const hasDetails = (t: Pick<BoardTask, 'state' | 'pending'>) => !t.pending && t.state !== 'running';
 // what a ship in line waits for, in words
 export function queuedLine(t: BoardTask) {

@@ -1,14 +1,30 @@
-/* the git line of a session or a task (gitchip.ts) */
-.chip.git-chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 340px; font-weight: 400; cursor: pointer; }
+/* the git chip of a session or a task (gitchip.ts) */
+.chip.git-chip { display: inline-flex; align-items: center; gap: 6px; flex: none; cursor: pointer; color: var(--text); }
 .chip.git-chip[hidden] { display: none; }
-.git-chip b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.git-chip span { flex: none; color: var(--muted); white-space: nowrap; }
-.git-chip span:empty { display: none; }
-.git-chip.warn span { color: var(--red); }
-.git-pop { position: fixed; z-index: 200; display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; padding: 12px 14px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel-solid); color: var(--text); box-shadow: 0 12px 34px rgba(0, 0, 0, 0.18); font: 13px/1.5 var(--ui); overflow: hidden; }
-.git-pop p { flex: none; margin: 0; overflow-wrap: anywhere; }
-.git-h { flex: none; font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
-.git-files { flex: 0 1 auto; min-height: 40px; overflow-y: auto; overscroll-behavior: contain; margin: 2px 0; padding: 6px 0; list-style: none; border: solid var(--line); border-width: 1px 0; font: 12px/1.6 var(--mono); }
-.git-files li { overflow-wrap: anywhere; }
-.git-files span { display: inline-block; width: 68px; color: var(--muted); font-family: var(--ui); }
+.git-i { display: inline-flex; flex: none; }
+.git-chip b { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.git-chip.warn, .git-chip.warn b { color: var(--red); }
+.git-pop { position: fixed; z-index: 200; display: flex; flex-direction: column; gap: 6px; box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel-solid); color: var(--text); box-shadow: 0 12px 34px rgba(0, 0, 0, 0.18); font: 13px/1.5 var(--ui); overflow-y: auto; overscroll-behavior: contain; }
+.git-pop > * { flex: none; }
+.git-pop p { margin: 0; overflow-wrap: anywhere; }
+.git-h { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+.git-pop section { margin: 4px 0; padding-top: 10px; border-top: 1px solid var(--line); }
+.git-pop h3 { margin: 0 0 4px; font: 600 13px/1.5 var(--ui); }
+.git-pop ul { margin: 0; padding: 0; list-style: none; }
+.git-files li { display: flex; gap: 12px; justify-content: space-between; padding-left: calc(var(--d, 0) * 14px); font: 12px/1.7 var(--mono); }
+.git-n { min-width: 0; overflow-wrap: anywhere; }
+.git-files .dir .git-n { color: var(--muted); }
+.git-how { flex: none; color: var(--muted); font-family: var(--ui); }
+.git-how.bad { color: var(--red); }
+/* the main folder, and the others hung on it by a thin line */
+.git-trees li:not(.main) { position: relative; padding-left: 20px; }
+.git-trees li:not(.main)::before { content: ''; position: absolute; left: 5px; top: 0; width: 9px; height: 15px; border: solid var(--line-2); border-width: 0 0 1px 1px; }
+.git-trees li:not(.main):not(:last-child)::after { content: ''; position: absolute; left: 5px; top: 15px; bottom: 0; border-left: 1px solid var(--line-2); }
+.git-trees li > * { display: block; padding: 4px 0; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.git-trees a:hover b { text-decoration: underline; text-underline-offset: 2px; }
+.git-trees b { font-weight: 500; }
+.git-trees .here b { font-weight: 700; }
+.git-trees em { margin-left: 8px; font-style: normal; font-size: 12px; color: var(--muted); }
+.git-trees .git-t, .git-trees .git-dim { display: block; }
+.git-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .git-dim { color: var(--muted); font-size: 12px; }

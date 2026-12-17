@@ -1511,6 +1511,11 @@ export function taskOfSession(sid, cwd = null) {
 }
 // the folders a task works in, the likeliest first: its worktree (gone once merged), its project (gitstatus.mjs)
 export const taskFolders = id => { const t = tasks.get(id); return t ? [t.wt?.cwd, t.root].filter(Boolean) : null; };
+// the task whose worktree a folder is, for the list of worktrees
+export function taskOfFolder(dir) {
+  const id = /[\\/]task-([\w-]+)$/.exec(dir)?.[1], t = id && tasks.get(id);
+  return t ? { task: t.id, title: t.text.replace(/\s+/g, ' ').slice(0, 120) } : null;
+}
 export const foldersOfSession = sid => { const t = taskWith(sid); return t ? taskFolders(t.id) : null; };
 // A session of a board task, as conversation.mjs describes one, or null. The newest task wins.
 const taskWith = sid => sid ? [...tasks.values()].reverse().find(x => x.sid === sid || x.runs.some(r => r.sid === sid)) : null;
