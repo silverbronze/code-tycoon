@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-const { titleOf, chipOf, ofTask, isOf, termOf, dotOf, shipNowTip, queuedLine, canDelete, stopAsk, hasDetails, canClose } = await import('../web/src/taskstate.ts');
+const { titleOf, chipOf, ofTask, isOf, termOf, dotOf, shipNowTip, queuedLine, canDelete, stopAsk, hasDetails, canClose, landOf, landOfAll, landOfReply } = await import('../web/src/taskstate.ts');
 const { pendingTask, withPending, onSent, tellSent, outbox, takeLost } = await import('../web/src/sending.ts');
 const { isFinished } = await import('../web/src/taskstate.ts');
 const { finishedCount } = await import('../web/src/phonelist.ts');
@@ -127,6 +127,38 @@ test('a row says what the task\'s own row says: shipping, live, not merged', () 
   assert.deepEqual(chipOf(t('a', 1, { ship: { state: 'checking' } })), ['running', 'Shipping']);
   assert.deepEqual(chipOf(t('a', 1, { wt: { merge: { state: 'conflict' } } })), ['needs-you', 'Not merged']);
   assert.deepEqual(chipOf(t('a', Date.now(), { wt: { merge: { state: 'waiting' } } })), ['done', 'Done']);
+});
+
+test('a finished task says how far its work got: live, committed, or not in use yet', () => {
+  const at = o => landOf(t('a', 1, { ran: true, ...o }))?.at ?? null, merged = { merge: { state: 'merged' } };
+  assert.equal(at({ wt: merged, ship: { state: 'live' } }), 'live');
+  assert.equal(at({ wt: { merge: { state: 'nothing' } }, ship: { state: 'nothing', shas: ['x'], proof: { at: 1 } } }), 'live', 'a follow-up that changed nothing');
+  for (const ship of [undefined, { state: 'off' }, { state: 'failed', shas: ['x'] }, { state: 'stopped', shas: ['x'] }]) assert.equal(at({ wt: merged, ship }), 'committed', ship?.state);
+  assert.equal(at({ wt: merged, ship: { state: 'failed', shas: ['x'], back: { ok: true } } }), 'none', 'taken back out');
+  assert.equal(landOf(t('a', Date.now(), { wt: { merge: { state: 'waiting' } } })).at, 'none');
+  for (const state of ['failed', 'stopped']) assert.equal(at({ state }), 'none', state);
+  // nothing to say: changed nothing, never ran, not finished, a question across projects
+  for (const o of [{}, { wt: { merge: { state: 'nothing' } } }, { state: 'stopped', ran: false }, { state: 'running', ship: { state: 'live' } }, { wt: merged, ship: { state: 'checking' } }, { pid: null, ship: { state: 'live' } }]) assert.equal(at(o), null, JSON.stringify(o));
+  // the word beside the icon says the same
+  assert.deepEqual(chipOf(t('a', 1, { wt: merged })), ['done', 'Committed']);
+  assert.deepEqual(chipOf(t('a', 1, { wt: merged, ship: { state: 'failed', shas: ['x'] } })), ['failed', 'Not shipped']);
+  // one change in several projects is as far as the last of them
+  const live = t('l', 1, { ship: { state: 'live' } }), com = t('c', 1, { wt: merged });
+  assert.deepEqual(landOfAll([live, com]), { at: 'committed', tip: 'Live in 1 of 2 projects' });
+  assert.equal(landOfAll([live, live]).at, 'live');
+  assert.equal(landOfAll([live, t('r', 1, { state: 'running' })]), null);
+});
+
+test('a finished session says whether its work is committed, never that it is live', () => {
+  const at = merge => landOfReply({ ...r('a', 1), merge })?.at ?? null;
+  assert.equal(at({ kind: 'main', count: 2 }), 'none');
+  assert.equal(at({ kind: 'main', count: 0, landed: true }), 'committed');
+  assert.equal(at({ kind: 'main', count: 0 }), null, 'it wrote nothing');
+  assert.equal(at({ kind: 'worktree', dirty: 1, ahead: 1 }), 'none');
+  assert.equal(at({ kind: 'worktree', dirty: 0, ahead: 1 }), 'committed');
+  assert.equal(at({ kind: 'none' }), null);
+  const rows = sideList([t('ok', 1, { ship: { state: 'live' } })], [], [{ ...r('s', 2), merge: { kind: 'main', count: 1 } }], []).finished;
+  assert.deepEqual(rows.map(x => [x.label, x.land.at]), [['Uncommitted', 'none'], ['Live', 'live']]);
 });
 
 // regression: a task that waits to ship had no way to be shipped, only Stop

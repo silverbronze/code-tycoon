@@ -121,8 +121,14 @@ async function statusFiles(top) {
 }
 const lower = p => (norm(p) || '').toLowerCase();
 // the files this session wrote that are still uncommitted, as paths relative to the repo top
+const wroteBy = sid => new Set(db.prepare("SELECT DISTINCT path FROM events WHERE session_id=? AND kind='write' AND path IS NOT NULL").all(sid).map(r => lower(r.path)));
+// whether git holds a file this session wrote (with none left uncommitted: its work is committed)
+async function holdsWork(sid, top) {
+  const at = lower(top) + '/', mine = [...wroteBy(sid)].filter(f => f.startsWith(at)).slice(0, 40).map(f => ':(icase,literal,top)' + f.slice(at.length));
+  return !!mine.length && !!(await gitBeside(top, ['ls-files', '--', ...mine]))?.trim();
+}
 async function sessionFiles(sid, top) {
-  const wrote = new Set(db.prepare("SELECT DISTINCT path FROM events WHERE session_id=? AND kind='write' AND path IS NOT NULL").all(sid).map(r => lower(r.path)));
+  const wrote = wroteBy(sid);
   if (!wrote.size) return [];
   return (await statusFiles(top)).filter(f => wrote.has(lower(path.join(top, f))));
 }
@@ -173,7 +179,11 @@ async function lookPlan(sid, cwd) {
         if (!base) return { kind: 'none', why: 'The main folder is not on a branch' };
         const [dirty, n] = await Promise.all([statusFiles(r.top), gitBeside(main, ['rev-list', '--count', `${base}..${r.branch}`])]);
         v = { kind: 'worktree', dir: r.top, top: main, branch: r.branch, base, dirty: dirty.length, ahead: Number(n) || 0 };
-      } else v = { kind: 'main', top: r.top, branch: r.branch, files: await sessionFiles(sid, r.top) };
+        if (!v.dirty && !v.ahead) v.landed = await holdsWork(sid, main);
+      } else {
+        v = { kind: 'main', top: r.top, branch: r.branch, files: await sessionFiles(sid, r.top) };
+        if (!v.files.length) v.landed = await holdsWork(sid, r.top);
+      }
     }
   }
   return v;
@@ -224,8 +234,8 @@ export async function listReplies() {
   return { replies: out.filter(Boolean) };
 }
 function planView(p) {
-  if (p.kind === 'worktree') return { kind: 'worktree', branch: p.branch, base: p.base, dirty: p.dirty, ahead: p.ahead, can: p.dirty > 0 || p.ahead > 0 };
-  if (p.kind === 'main') return { kind: 'main', branch: p.branch, files: p.files.slice(0, 30), count: p.files.length, can: p.files.length > 0 };
+  if (p.kind === 'worktree') return { kind: 'worktree', branch: p.branch, base: p.base, dirty: p.dirty, ahead: p.ahead, can: p.dirty > 0 || p.ahead > 0, ...(p.landed ? { landed: true } : null) };
+  if (p.kind === 'main') return { kind: 'main', branch: p.branch, files: p.files.slice(0, 30), count: p.files.length, can: p.files.length > 0, ...(p.landed ? { landed: true } : null) };
   return { kind: 'none', why: p.why, can: false };
 }
 

@@ -67,6 +67,12 @@
 .bd-state.needs-you, .bd-state.unrouted { color: #fff; background: var(--red); box-shadow: none; }
 .bd-state.failed { color: var(--red-ink); box-shadow: inset 0 0 0 1px var(--red); }
 .bd-state.done, .bd-state.routing, .bd-state.queued { color: var(--muted); background: rgba(0, 0, 0, 0.06); box-shadow: none; }
+/* how far finished work got (landmark.ts): live is a full disc in black, the rest are outlines in grey */
+.bd-state.land { display: inline-flex; align-items: center; gap: 5px; }
+.bd-state.done.live { color: var(--text); }
+.ld-i { flex: none; display: inline-flex; width: 13px; height: 13px; margin: -1px 0; }
+.ld-i svg { display: block; width: 100%; height: 100%; }
+.bd-fan-p .ld-i { width: 12px; height: 12px; margin: -2px 4px -2px -1px; vertical-align: middle; }
 .bd-body { min-width: 0; }
 .bd-text-1 { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bd-line { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

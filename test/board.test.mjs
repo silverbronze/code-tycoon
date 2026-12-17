@@ -658,6 +658,7 @@ test('the light list says how a task\'s merge and ship stand, and nothing more o
   assert.ok(full, 'an earlier test merged and shipped a task');
   const l = lite.find(t => t.id === full.id);
   assert.deepEqual(l.wt, { merge: { state: full.wt.merge.state } });
-  assert.deepEqual(l.ship, { state: full.ship.state });
+  const { proof, back } = full.ship;
+  assert.deepEqual(l.ship, { state: full.ship.state, shas: full.ship.shas.slice(-1), ...(back?.ok ? { back: { ok: true } } : null), ...(proof ? { proof: { at: proof.at } } : null) });
   assert.equal(lite.length, listBoard().tasks.length); // no pid: every project's tasks
 });

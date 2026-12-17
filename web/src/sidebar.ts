@@ -18,6 +18,7 @@ import { notify } from './notify';
 import { Place } from './place';
 import { ChatSearch } from './chatsearch';
 import { showEl } from './motion';
+import { statePill } from './landmark';
 import { looking, markRead, readAllButton, unreadDot } from './unread';
 
 const PAGE = 100; // finished rows at first, and how many "Show older" adds
@@ -164,7 +165,7 @@ export class TaskSidebar {
   private row(r: SideRow, need = false) {
     return h(r.href ? 'a' : 'div', { class: 'sd-row ' + r.cls + (need ? ' need' : '') + (r.unread ? ' unread' : ''), 'data-key': r.key, href: r.href, 'aria-current': r.href && tabKey(r.href) === this.current ? 'page' : null,
       title: r.href ? r.full : r.full + '\nIts project is not tracked: answer it in its own window' },
-      h('span', { class: 'sd-top' }, h('span', { class: 'bd-state ' + r.cls }, r.label), h('span', { class: 'sd-proj' }, r.project), h('span', { class: 'sd-age' }, ago(r.at)), r.unread ? unreadDot() : null),
+      h('span', { class: 'sd-top' }, statePill([r.cls, r.label], r.land), h('span', { class: 'sd-proj' }, r.project), h('span', { class: 'sd-age' }, ago(r.at)), r.unread ? unreadDot() : null),
       h('span', { class: 'sd-title' }, r.title));
   }
 
