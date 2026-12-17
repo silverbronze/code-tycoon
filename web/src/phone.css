@@ -130,6 +130,7 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .bd-fold { display: block; width: 100%; min-height: 44px; padding: 10px 14px; border: 0; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
 .bd-fold:active, .phone-board .bd-task-row.lean .bd-main:active { background: rgba(0, 0, 0, 0.05); }
 .bd-fold .bd-proj { display: block; font-size: 12px; color: var(--muted); }
+.bd-fold .bd-state { margin-right: 8px; vertical-align: middle; }
 .bd-fask { display: block; margin-top: 3px; font-size: 15px; font-weight: 500; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .phone-board .bd-item.folded .bd-err { padding: 0 14px 10px; }
 .phone-board .bd-task-row.lean .bd-text-1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

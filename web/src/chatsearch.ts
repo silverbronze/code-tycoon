@@ -6,6 +6,7 @@ import './chatsearch.css';
 import { api, live, type SearchResult } from './api';
 import { h, morph, heldBy, ago, skeleton } from './util';
 import { showEl } from './motion';
+import { statePill } from './landmark';
 import { keepSearch, takeSearch } from './nav';
 import { foundHead, foundRow, stillReading, type Known } from './searchrow';
 
@@ -108,7 +109,7 @@ export class ChatSearch {
       ...r.rows.map(x => {
         const f = foundRow(x, this.o.known);
         return h(f.href ? 'a' : 'div', { class: 'cs-row', 'data-key': 'f:' + f.key, href: f.href, title: f.name, 'aria-current': cur && cur === f.href ? 'page' : null },
-          h('span', { class: 'cs-top' }, h('span', { class: 'bd-state ' + f.cls }, f.label), h('span', { class: 'cs-proj' }, f.project), h('span', { class: 'cs-age' }, f.at ? ago(f.at) : '')),
+          h('span', { class: 'cs-top' }, statePill([f.cls, f.label], f.land), h('span', { class: 'cs-proj' }, f.project), h('span', { class: 'cs-age' }, f.at ? ago(f.at) : '')),
           h('span', { class: 'cs-title' }, marked(f.title)),
           ...f.previews.map(p => h('span', { class: 'cs-p' }, h('b', {}, p.who), ' ', marked(p.text))),
           f.more ? h('span', { class: 'cs-n' }, `${f.more} more ${f.more === 1 ? 'message' : 'messages'}`) : null);

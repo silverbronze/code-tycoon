@@ -101,7 +101,7 @@ function save(t, pub = true) {
 // steps or questions, of the worktree and the ship only their state, and without the picker lists; the whole board was ~330 KB a refresh
 const liteView = t => ({ id: t.id, pid: t.pid, project: t.project, state: t.state, text: t.text.slice(0, 300), tldr: t.tldr || null,
   summary: t.summary ? t.summary.slice(0, 300) : null, error: t.error ? String(t.error).slice(0, 300) : null,
-  created: t.created, updated: t.updated, open: openAsks(t).length, asks: [], runs: [], steps: [], wt: t.wt?.merge ? { merge: { state: t.wt.merge.state } } : null, ship: t.ship ? { state: t.ship.state, ...(t.ship.wait ? { wait: t.ship.wait } : null) } : null,
+  created: t.created, updated: t.updated, open: openAsks(t).length, asks: [], runs: [], steps: [], wt: t.wt?.merge ? { merge: { state: t.wt.merge.state } } : null, ship: t.ship ? { state: t.ship.state, shas: (t.ship.shas || []).slice(-1), ...(t.ship.back?.ok ? { back: { ok: true } } : null), ...(t.ship.proof ? { proof: { at: t.ship.proof.at } } : null), ...(t.ship.wait ? { wait: t.ship.wait } : null) } : null,
   group: t.group ? { id: t.group.id, i: t.group.i, n: t.group.n, fan: t.group.fan } : null, ran: t.runs.length > 0, seen: t.seen, ended: t.runs.at(-1)?.ended || null });
 // The user has looked at these finished tasks (or at these sessions of theirs): they are not unread any
 // more, on any screen. Not a change of the task, so `updated` (the order of the lists) stays.
