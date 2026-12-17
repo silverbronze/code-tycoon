@@ -14,6 +14,7 @@ import { keepRead } from './convfold';
 import { keepConv, keptConv } from './convcache';
 import { looking, markRead } from './unread';
 import { isSend, sendTip, SEND_KEY } from './enter';
+import { titleTab } from './tabs';
 import { keepDraft, stash, unstash } from './drafts';
 import { opening, showEl } from './motion';
 import { GitChip } from './gitchip';
@@ -42,7 +43,7 @@ export class ChatView {
   private replyMsg = '';
   private replyBusy = false;
   private replyAt = 0;
-  private list = h('div', { class: 'ch-list' });
+  private list = h('div', { class: 'ch-list', 'data-flow': '' });
   private scroller: HTMLElement;
   private data: Conversation | null = null;
   // a phone (often on a slow line through the relay) gets the last 80 messages first; "Show
@@ -82,8 +83,8 @@ export class ChatView {
     this.ready = opening(this.root);
     parent.appendChild(this.root);
     this.waiting();
+    this.load(true); // asked first, so nothing else is ahead of it
     this.replyCame = this.loadReply();
-    this.load(true);
     this.offViewport = fitKeyboard(this.root);
     const tick = every(3000, () => { this.load(false); if (this.perm || this.sentAt || this.state === 'working' || this.state === 'needs-you') this.loadPerms(); });
     const off = live.on(m => {
@@ -109,8 +110,8 @@ export class ChatView {
     this.place = this.kept();
     this.ready(); this.ready = opening(this.root);
     this.waiting();
-    this.reply = null; this.replyMsg = ''; this.replyAt = 0; this.drawReply(); this.replyCame = this.loadReply();
-    this.busy = false; this.load(true); this.git.reset();
+    this.reply = null; this.replyMsg = ''; this.replyAt = 0; this.drawReply();
+    this.busy = false; this.load(true); this.replyCame = this.loadReply(); this.git.reset();
     this.perm = null; this.permEl.replaceChildren(); this.loadPerms();
   }
 
@@ -170,7 +171,7 @@ export class ChatView {
       this.see('same' in r ? this.data!.state : r.state);
       if ('same' in r) { if (this.sentAt && Date.now() - this.sentAt > 90e3) { this.sentAt = 0; this.render(); } return; }
       // what stands under the conversation comes with it, or its arrival pushes the last lines up
-      if (!this.data) { await Promise.race([this.replyCame, new Promise(res => setTimeout(res, 300))]); if (this.disposed || sid !== this.sid) return; }
+      if (!this.data) { await Promise.race([this.replyCame, new Promise(res => setTimeout(res, 120))]); if (this.disposed || sid !== this.sid) return; }
       if (!first && heldBy(this.root, () => this.load(false))) return; // being scrolled: asked again once it rests
       const atEnd = !this.place.coming && (first || this.atEnd);
       // reading further up: what is on screen stays, though the server now sends a later stretch
@@ -267,6 +268,7 @@ export class ChatView {
         h('div', { class: 'ch-sub' }, facts)),
       state ? h('span', { class: 'chip' + (d.state === 'needs-you' ? ' alarm' : d.state === 'working' ? ' working' : '') }, state) : null,
       s.unindexed ? null : this.city());
+    if (s.title) titleTab('#/p/' + encodeURIComponent(this.pid) + '/chat/' + encodeURIComponent(this.sid), s.title);
     this.composer.about([s.title, facts].filter(Boolean).join('\n'));
     // a task's session in an untracked project: the board goes on with it, this page can't
     showEl(this.composer.el, !s.unindexed);
@@ -332,7 +334,7 @@ class Composer {
   private get words() { return !!(promptOf(this.ta) || notReady(this.ta)); }
 
   constructor(private view: ChatView) {
-    this.ta = h('textarea', { class: 'ch-input', rows: 1, 'data-k': this.key, placeholder: 'Next prompt…' }) as HTMLTextAreaElement;
+    this.ta = h('textarea', { class: 'ch-input', rows: 1, 'data-k': this.key, placeholder: 'Next prompt…', 'aria-label': 'Next prompt' }) as HTMLTextAreaElement;
     this.sendBtn = h('button', { class: 'ch-send', onclick: () => this.send(), title: `Send (${SEND_KEY})` }, 'Send') as HTMLButtonElement;
     this.modes = h('div', { class: 'ch-modes', role: 'radiogroup', 'aria-label': 'How to send it' });
     this.hint = h('div', { class: 'ch-hint' });
@@ -428,7 +430,7 @@ class Composer {
     else this.hint.textContent = hint;
     this.hint.classList.toggle('warn', !!(blockContinue || (noResume && this.mode === 'continue')));
     this.sendBtn.disabled = this.sending || !(promptOf(this.ta) || notReady(this.ta)) || blockContinue || !!(noResume && this.mode === 'continue');
-    this.sendBtn.textContent = this.sending ? 'Sending…' : r ? (r === 'continue' ? 'Continue' : 'Start fresh') : 'Send';
+    this.sendBtn.textContent = this.sending ? 'Sending…' : r === 'fresh' ? 'Start fresh' : 'Send';
   }
 
   private async send() {

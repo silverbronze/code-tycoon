@@ -15,6 +15,7 @@ import { Pulse } from './pulse';
 import { HealthChip } from './health';
 import { h, skeleton, put, morph, heldBy, ago, dur, clock, shortTime, bytes, tail } from './util';
 import { goBack } from './nav';
+import { cityError } from './cityerror';
 import { cost as spend, costLabel, costTip } from './view';
 import { settingsButton } from './settings';
 import { openHistory } from './history';
@@ -118,20 +119,33 @@ export class CityView {
     if (last) this.openTask(last);
   }
 
+  // Before the city is here. One screen for all of it: a check every 1.5 s only changes its words.
+  // With a way back, since the page has no sidebar; again: what went wrong can be tried again
+  private waitText: HTMLElement | null = null;
+  private waiting(words: string, again?: () => void) {
+    if (this.waitText && !again) { this.waitText.textContent = words; return; }
+    this.waitText = h('p', { role: again ? 'alert' : null }, words);
+    this.root.replaceChildren(h('div', { class: 'loading' },
+      h('a', { class: 'chip map-back', href: '#/analytics/projects', onclick: goBack }, '← Back'),
+      h('div', { class: 'map-wait' }, again ? null : skeleton(7, 'Building the city'), this.waitText,
+        again ? h('button', { class: 'chip go', onclick: again }, 'Try again') : null)));
+  }
+
   private async load() {
-    this.root.appendChild(h('div', { class: 'loading' }, h('div', { class: 'spinner' }), 'Building the city…'));
+    if (!this.waitText) this.waiting('Building the city…');
     let city: City, data: Timeline, liveRes: { sessions: LiveSession[] };
     try {
       [city, data, liveRes] = await Promise.all([api.city(this.pid), api.timeline(this.pid, Date.now() - FIRST_LOAD), api.live(this.pid)]);
     } catch (e: any) {
+      if (this.disposed) return;
       if (e.status === 409) { // still indexing or untracked
-        this.root.innerHTML = '';
-        this.root.appendChild(h('div', { class: 'loading' }, h('div', { class: 'spinner' }), e.body?.indexing ? `Indexing transcripts… ${e.body.indexing.done}/${e.body.indexing.total}` : 'Starting to track this project…'));
-        if (e.body?.untracked) await api.track(this.pid);
-        setTimeout(() => { if (!this.disposed) { this.root.innerHTML = ''; this.load(); } }, 1500);
+        this.waiting(e.body?.indexing ? `Reading the sessions… ${e.body.indexing.done} of ${e.body.indexing.total}` : 'Starting to track this project…');
+        if (e.body?.untracked) await api.track(this.pid).catch(() => {});
+        setTimeout(() => { if (!this.disposed) this.load(); }, 1500);
         return;
       }
-      this.root.innerHTML = ''; this.root.appendChild(h('div', { class: 'loading' }, 'Could not load: ' + e.message)); return;
+      this.waiting(cityError(e), () => { this.waitText = null; this.load(); });
+      return;
     }
     applyLayout(city);
     if (this.disposed) return;
@@ -304,7 +318,7 @@ export class CityView {
     e.log = h('div', { class: 'list' });
     e.inspect = h('div', { class: 'list' });
     e.digest = h('div', { class: 'list' });
-    e.search = h('input', { class: 'search', placeholder: 'Search tasks, prompts…', oninput: (ev: Event) => { this.logQuery = (ev.target as HTMLInputElement).value.toLowerCase(); this.renderLog(); } }) as HTMLInputElement;
+    e.search = h('input', { class: 'search', placeholder: 'Search tasks, prompts…', 'aria-label': 'Search tasks and prompts', oninput: (ev: Event) => { this.logQuery = (ev.target as HTMLInputElement).value.toLowerCase(); this.renderLog(); } }) as HTMLInputElement;
     e.tabLog = h('button', { class: 'tab on', onclick: () => this.tab('log') }, 'Task log');
     e.tabInspect = h('button', { class: 'tab', onclick: () => this.tab('inspect') }, 'Inspect');
     e.tabDigest = h('button', { class: 'tab', onclick: () => { this.tab('digest'); this.loadDigest(); } }, 'Digest');

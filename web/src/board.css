@@ -29,18 +29,17 @@
 .bd-todo-h .chip { margin-left: auto; align-self: center; }
 /* a session's last reply (replies.mjs): your turn, not an alarm */
 /* a task's page with several questions: the one the box at the foot answers */
-.bd-item.aimed { border-color: var(--text); border-left-color: var(--red); }
+.bd-item.aimed { border-color: var(--text); }
 .bd-item .bd-aim { margin-left: auto; }
-.bd-item.reply { border-left-color: var(--text); }
-.bd-item.reply.running { border-left-color: var(--line-2); }
 .bd-item.reply .bd-reply { max-height: 260px; }
 .bd-flash { border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 12px; margin-bottom: 8px; font-size: 13px; }
-.bd-item { border: 1px solid var(--line-2); border-left: 3px solid var(--red); border-radius: 12px; padding: 10px 14px; margin-bottom: 8px; background: var(--panel-solid); }
+/* a plain card: what waits on you is said by its label, never by a coloured edge (the user, 2026-12-17) */
+.bd-item { border: 1px solid var(--line-2); border-radius: 12px; padding: 10px 14px; margin-bottom: 8px; background: var(--panel-solid); }
 /* a path or a long id has no spaces to break at: wrap it inside its card */
 .bd-item, .bd-detail, .bd-flash, .bd-err, .bd-out-text { overflow-wrap: break-word; }
 .bd-q, .bd-why, .bd-reply, .bd-sum { overflow-wrap: anywhere; min-width: 0; }
 .bd-ihead { display: flex; align-items: center; gap: 10px; font-size: 12px; min-width: 0; }
-.bd-tag { font: 600 12px/1 var(--ui); letter-spacing: 0.06em; text-transform: uppercase; padding: 4px 7px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line-2); white-space: nowrap; }
+.bd-tag { font: 600 12px/1 var(--ui); padding: 4px 8px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line-2); white-space: nowrap; }
 .bd-tag.alarm { color: #fff; background: var(--red); box-shadow: none; }
 .bd-proj { color: var(--muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bd-ihead .bd-proj { flex-shrink: 0; max-width: 45%; }
@@ -48,11 +47,8 @@
 .bd-q { font-weight: 600; margin-top: 8px; }
 .bd-why { color: var(--muted); font-size: 12.5px; font-weight: 400; }
 /* the answer to a question the task asked: shown in full, scrolls when long */
-.bd-reply { margin: 8px 0 0; padding: 8px 10px; border-left: 2px solid var(--text); white-space: pre-wrap; font: 13px/1.5 var(--ui); color: var(--text); max-height: 320px; overflow: auto; }
-.bd-tbl { border-collapse: collapse; margin: 6px 0; font-size: 12.5px; white-space: normal; }
-.bd-tbl th, .bd-tbl td { border-bottom: 1px solid var(--line); padding: 3px 12px 3px 0; text-align: left; vertical-align: top; }
-.bd-tbl th { font-weight: 600; }
-.bd-reply code { font: 12px var(--mono); background: rgba(0, 0, 0, 0.05); border-radius: 4px; padding: 1px 4px; }
+.bd-reply { margin: 10px 0 0; font: 14px/1.55 var(--ui); color: var(--text); max-height: 320px; overflow: auto; scrollbar-width: thin; scrollbar-color: #cfcfcf transparent; }
+.bd-reply + .bd-q { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .bd-cmd { font: 12px/1.45 var(--mono); background: rgba(0, 0, 0, 0.04); border-radius: 8px; padding: 8px 10px; margin: 8px 0 0; white-space: pre-wrap; word-break: break-all; max-height: 160px; overflow: auto; }
 .bd-perm { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line-2); }
 .bd-opts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
@@ -69,7 +65,7 @@
 .bd-state { justify-self: start; font: 600 12px/1 var(--ui); padding: 4px 8px; border-radius: 999px; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--line-2); }
 .bd-state.running { color: #fff; background: var(--text); box-shadow: none; }
 .bd-state.needs-you, .bd-state.unrouted { color: #fff; background: var(--red); box-shadow: none; }
-.bd-state.failed { color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
+.bd-state.failed { color: var(--red-ink); box-shadow: inset 0 0 0 1px var(--red); }
 .bd-state.done, .bd-state.routing, .bd-state.queued { color: var(--muted); background: rgba(0, 0, 0, 0.06); box-shadow: none; }
 .bd-body { min-width: 0; }
 .bd-text-1 { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -132,7 +128,6 @@
 }
 
 /* a finished task's card: no alarm, just the one-liner */
-.bd-item.done { border-left-color: var(--line-2); }
 .bd-item.done .bd-q { font-weight: 500; }
 /* the session's full reply (showOutput), over the page */
 .bd-out-wrap { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, 0.25); display: flex; align-items: center; justify-content: center; padding: 16px; }
@@ -199,7 +194,7 @@
 /* a suggested next message (server/suggest.mjs, sugBox() in autosug.ts): slanted grey words in the
    empty box, and the button that makes them its text */
 .chip.bd-sug { gap: 8px; border-style: dashed; border-color: var(--line-2); color: var(--text); }
-.bd-sug kbd { font: 11px/1.5 var(--mono); padding: 0 5px; border: 1px solid var(--line-2); border-radius: 4px; color: var(--muted); }
+.bd-sug kbd { font: 12px/1.5 var(--mono); padding: 0 5px; border: 1px solid var(--line-2); border-radius: 4px; color: var(--muted); }
 @media (pointer: coarse) { .bd-sug kbd { display: none; } .chip.bd-sug { height: 44px; } }
 .bd-sug-wait { font-size: 12.5px; color: var(--muted); }
 .bd-sugs :is(.bd-sug, .bd-sug-wait), .tp-sug > * { margin: 4px 0 6px; }

@@ -78,7 +78,7 @@ function spotOf(el: Element): Spot {
   return { el, root, tag: el.tagName, cls: el.getAttribute('class') ?? '', text: (el.textContent ?? '').trim(), idx: same.indexOf(el) };
 }
 // the control again after a redraw replaced it: same keyed card, same tag, then the same label,
-// else the same class at the same place, else the same place
+// else the same class at the same place
 function find(s: Spot): Element | null {
   if (s.el.isConnected) return s.el;
   let scope: Element | null = document.body;
@@ -88,9 +88,10 @@ function find(s: Spot): Element | null {
     if (!scope) return null;
   }
   const same = [...scope.querySelectorAll(s.tag)];
-  const hit = same.find(e => (e.textContent ?? '').trim() === s.text && (e.getAttribute('class') ?? '') === s.cls)
-    ?? (same[s.idx] && (same[s.idx].getAttribute('class') ?? '') === s.cls ? same[s.idx] : null)
-    ?? same[s.idx] ?? null;
+  const cls = (e?: Element) => (e?.getAttribute('class') ?? '') === s.cls;
+  // another label at the same place is the same control only inside its own card: on the page at
+  // large, or with another class, it is a stranger, and the light jumped onto it
+  const hit = same.find(e => (e.textContent ?? '').trim() === s.text && cls(e)) ?? (s.root && same[s.idx] && cls(same[s.idx]) ? same[s.idx] : null);
   if (hit) s.el = hit;
   return hit;
 }
@@ -99,14 +100,32 @@ let tracker: Tracker<Spot> | null = null;
 let raf = 0;
 const flashing = new Set<Spot>();
 
+// What shows of a control: these overlays lie over the whole page, so a control that scrolled under
+// the edge of its list, or under something pinned or opened over it, must not shine through there.
+export type Edges = { left: number; top: number; right: number; bottom: number };
+export function shownOf(r: Edges, boxes: Edges[]): Edges | null {
+  const c = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  for (const b of boxes) { c.left = Math.max(c.left, b.left); c.top = Math.max(c.top, b.top); c.right = Math.min(c.right, b.right); c.bottom = Math.min(c.bottom, b.bottom); }
+  return c.right - c.left > 1 && c.bottom - c.top > 1 ? c : null;
+}
+function shown(el: Element, r: DOMRect): Edges | null {
+  const boxes: Edges[] = [{ left: 0, top: 0, right: innerWidth, bottom: innerHeight }];
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) { const o = getComputedStyle(p); if (/auto|scroll|hidden|clip/.test(o.overflowY + o.overflowX)) boxes.push(p.getBoundingClientRect()); }
+  const c = shownOf(r, boxes);
+  if (!c || getComputedStyle(el).pointerEvents === 'none') return c;
+  const top = document.elementFromPoint((c.left + c.right) / 2, (c.top + c.bottom) / 2);
+  return !top || el.contains(top) || top.contains(el) ? c : null;
+}
+const cutTo = (r: DOMRect, c: Edges) => `inset(${c.top - r.top}px ${r.right - c.right}px ${r.bottom - c.bottom}px ${c.left - r.left}px)`;
+
 function place(s: Spot) {
   const el = find(s);
   const r = el?.getBoundingClientRect();
-  const visible = !!r && (r.width > 0 || r.height > 0);
-  for (const node of [s.ring, s.badge]) if (node) node.style.display = visible ? 'block' : 'none';
-  if (!visible || !r || !el) return;
+  const c = el && r ? shown(el, r) : null;
+  for (const node of [s.ring, s.badge]) if (node) node.style.display = c ? 'block' : 'none';
+  if (!c || !r || !el) return;
   if (s.ring) {
-    Object.assign(s.ring.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', borderRadius: getComputedStyle(el).borderRadius });
+    Object.assign(s.ring.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', borderRadius: getComputedStyle(el).borderRadius, clipPath: cutTo(r, c) });
   }
   if (s.badge) { s.badge.style.left = r.right - 8 + 'px'; s.badge.style.top = r.top - 8 + 'px'; }
 }
@@ -161,6 +180,15 @@ function press(e: PointerEvent) {
   const dot = box.appendChild(document.createElement('i'));
   Object.assign(dot.style, { left: x - d / 2 + 'px', top: y - d / 2 + 'px', width: d + 'px', height: d + 'px' });
   if (still()) dot.style.animation = 'none';
+  // it stays on its control when that moves, and goes with it: left behind it lay over whatever came there
+  const stay = () => {
+    if (!box.isConnected) return;
+    const q = el.getBoundingClientRect(), c = el.isConnected ? shown(el, q) : null;
+    if (!c) { box.remove(); return; }
+    Object.assign(box.style, { left: q.left + 'px', top: q.top + 'px', clipPath: cutTo(q, c) });
+    requestAnimationFrame(stay);
+  };
+  requestAnimationFrame(stay);
   // the ripple holds while the finger is down, then fades out
   const up = () => { removeEventListener('pointerup', up, true); removeEventListener('pointercancel', up, true); box.classList.add('out'); setTimeout(() => box.remove(), 400); };
   addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true);

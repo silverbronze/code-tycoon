@@ -6,11 +6,14 @@ import './tabs.css';
 import { h, morph, tail } from './util';
 import { onSent } from './sending';
 import { docRoute, projectRoute, taskHash } from './routes';
-import { closeTab, openTab, readTabs, swapTab, tabAt, tabKey, type Tab } from './tablist';
+import { closeTab, openTab, readTabs, swapTab, nameTab, tabAt, tabKey, type Tab } from './tablist';
 
 const KEPT = 'vz-tabs';
 // what the sidebar knows about the page of a tab (tabKey -> its title and state)
 export type TabInfo = Map<string, { title: string; need: boolean; works: boolean }>;
+
+const TITLE = 'vz-title';
+export const titleTab = (hash: string, title: string) => window.dispatchEvent(new CustomEvent(TITLE, { detail: { hash, title } }));
 
 export class Tabs {
   el = h('nav', { class: 'tabs', 'aria-label': 'Open tabs' });
@@ -24,6 +27,7 @@ export class Tabs {
     try { kept = sessionStorage.getItem(KEPT); } catch { /* blocked: they last until a reload */ }
     this.tabs = readTabs(kept);
     host.prepend(this.el);
+    window.addEventListener(TITLE, e => { const { hash, title } = (e as CustomEvent).detail; this.set(nameTab(this.tabs, hash, title)); });
     onSent(e => {
       if (!('settled' in e)) return;
       const was = taskHash(e.settled);

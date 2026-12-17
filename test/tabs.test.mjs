@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const store = new Map();
 globalThis.sessionStorage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
 globalThis.addEventListener ||= () => {};
-const { tabKey, openTab, closeTab, swapTab, readTabs } = await import('../web/src/tablist.ts');
+const { tabKey, openTab, closeTab, swapTab, nameTab, readTabs } = await import('../web/src/tablist.ts');
 const { stash, unstash, keepDraft } = await import('../web/src/drafts.ts');
 const tab = id => ({ hash: '#/task/' + id, title: id });
 const abc = [tab('a'), tab('b'), tab('c')];
@@ -29,6 +29,16 @@ test('the task the server made instead takes over the tab, or the one it has alr
   assert.deepEqual(swapTab(abc, '#/task/b', '#/task/z').map(t => t.hash), ['#/task/a', '#/task/z', '#/task/c']);
   assert.deepEqual(swapTab(abc, '#/task/b', '#/task/a').map(t => t.hash), ['#/task/a', '#/task/c']);
 });
+// regression: the tab of a session too old for the sidebar read "Session"
+test('a page names its own tab', () => {
+  const at = '#/p/x/chat/s1', tabs = openTab(openTab([], '#/task/a', 'A'), at);
+  const named = nameTab(tabs, at, 'Fix the gate');
+  assert.deepEqual(named.map(t => t.title), ['A', 'Fix the gate']);
+  assert.equal(nameTab(named, at, 'Fix the gate'), named); // nothing new: nothing to draw
+  assert.equal(nameTab(named, at, ''), named);
+  assert.equal(nameTab(named, '#/p/x/chat/other', 'No tab'), named);
+});
+
 test('kept tabs that make no sense are dropped', () => {
   assert.deepEqual(readTabs(JSON.stringify([tab('a'), { hash: '#/' }, null, 4])), [tab('a')]);
   for (const x of [null, '{', '{}']) assert.deepEqual(readTabs(x), []);

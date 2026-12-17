@@ -4,7 +4,9 @@ import type { BoardTask } from './api';
 import { waitsOnYou } from './phonelist';
 import type { AnswerBar } from './answer';
 
-export const STATE: Record<BoardTask['state'], string> = { routing: 'Finding project', unrouted: 'Pick project', targets: 'Pick projects', ready: 'Ready', queued: 'Queued', running: 'Running',
+// a task of several steps shows its plan on its page until it is finished
+export const planShown = (t: Pick<BoardTask, 'steps' | 'state'>) => (t.steps?.length || 0) > 1 && t.state !== 'done';
+export const STATE: Record<BoardTask['state'], string> = { routing: 'Finding project', unrouted: 'Pick project', targets: 'Pick projects', ready: 'Ready', queued: 'Queued', running: 'Working',
   'needs-you': 'Needs you', done: 'Done', failed: 'Failed', stopped: 'Stopped' };
 
 // a task's own branch (git projects): where its merge into the main folder stands

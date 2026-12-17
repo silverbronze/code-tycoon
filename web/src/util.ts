@@ -72,7 +72,8 @@ function patchKids(el: Element, fresh: Node[]) {
     if (!o || n.isConnected) { changed = true; return { n, how: 'new' }; }
     if (sig(o) === sig(n)) { if (o !== old[i]) changed = true; return { n, o, how: 'keep' }; }
     changed = true;
-    if (k == null && o instanceof Element && n instanceof Element && plain(o, n)) return { n, o, how: 'patch' };
+    // a drawer (data-fold) is keyed, but only a box around keyed items: the ones in it are kept too
+    if ((k == null || n instanceof Element && n.hasAttribute('data-fold')) && o instanceof Element && n instanceof Element && plain(o, n)) return { n, o, how: 'patch' };
     return { n, how: 'new' };
   });
   if (changed) for (const s of steps) if (s.o && s.o !== s.n && keyOf(s.n) == null && loose(s.o)) { s.how = 'new'; s.o = undefined; }

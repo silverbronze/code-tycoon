@@ -4,6 +4,8 @@
 // - lists and panels drawn with morph() (util.ts): every item that comes, goes, moves or changes
 //   height. morph() calls moving() before it touches the page; the rest happens in a microtask,
 //   after the whole redraw (and keepPlace's scroll correction), before the browser paints.
+// - a conversation that is being written (data-flow on its list): its items move as one column, so
+//   nothing that comes is drawn over the line under it (flows() in motionplan.ts).
 // - popups, menus and dialogs put straight on <body>: watched by installMotion().
 // - something switched by style.display or hidden: use showEl(), never style.display by hand
 //   (test/motion.test.mjs checks). Other one-off changes: slideIn(), swap().
@@ -13,7 +15,7 @@
 // positions and measuring code never see a half-way state. What leaves is a copy, drawn over the
 // page until it is gone; the real element goes at once, so nothing waits for an animation.
 // "Reduce motion" in the system settings turns all of it off.
-import { plan, OUT_MS, MOVE_MS, IN_MS, type Box } from './motionplan';
+import { plan, OUT_MS, MOVE_MS, IN_MS, type Box, type View } from './motionplan';
 // (no util.ts import: util.ts imports this, and node tests load modules that use it)
 
 // The element that scrolls el: el itself, an ancestor, or the page.
@@ -36,10 +38,15 @@ const tops = new WeakMap<Element, number>();
 const ours = new WeakSet<Node>(); // copies this module put on the page
 
 // at: how far its slide-in had come; wait: how long its move still held back for what was leaving
-type Unit = Box & { el: HTMLElement; at: number | null; wait?: number };
+// par: what it was in (an element taken off the page no longer knows)
+type Unit = Box & { el: HTMLElement; par: HTMLElement | null; at: number | null; wait?: number };
 type Batch = { root: Element; around: Set<Element>; units: Map<string, Unit> };
 const running = new Map<Element, { kind: 'in' | 'move'; anim: Animation }>();
 const lists = new Set<Element>(); // every element morph() has drawn into
+// copies of what is leaving: when it comes back before its copy is gone, there would be two of it
+const copies = new Map<string | Element, HTMLElement>();
+const copyKey = (el: Element) => el.getAttribute('data-key') ?? el;
+const back = (el: Element) => { const k = copyKey(el); copies.get(k)?.remove(); copies.delete(k); };
 let batches: Batch[] = [];
 
 function run(el: HTMLElement, kind: 'in' | 'move', frames: Keyframe[], o: KeyframeAnimationOptions, at: number | null = null) {
@@ -52,6 +59,7 @@ function run(el: HTMLElement, kind: 'in' | 'move', frames: Keyframe[], o: Keyfra
   anim.onfinish = end; anim.oncancel = end;
 }
 export const slideIn = (el: HTMLElement, delay = 0, at: number | null = null) => {
+  back(el);
   if (!still()) run(el, 'in', [{ opacity: 0, transform: 'translateX(-28px)' }, { opacity: 1, transform: 'none' }], { duration: IN_MS, delay }, at);
 };
 
@@ -89,7 +97,9 @@ function measure(root: Element, around: Set<Element>): Map<string, Unit> | null 
     const a = running.get(el);
     // half uncovered: as tall as what shows of it
     const cut = a?.kind === 'move' ? parseFloat(/^inset\(\S+ \S+ (-?[\d.]+)px/.exec(getComputedStyle(el).clipPath)?.[1] || '0') : 0;
-    units.set(id, { el, up, x: r.left, y: r.top, w: r.width, h: r.height - Math.max(0, cut), at: a?.kind === 'in' ? Number(a.anim.currentTime) || 0 : null,
+    const fold = el.getAttribute('data-fold');
+    const flow = el.parentElement!.hasAttribute('data-flow') ? { flow: numOf(el.parentElement!), pin: getComputedStyle(el).position === 'sticky', part: cut > 1 } : {};
+    units.set(id, { el, par: el.parentElement, ...(fold != null ? { fold: 'k:' + fold } : {}), ...flow, up, x: r.left, y: r.top, w: r.width, h: r.height - Math.max(0, cut), at: a?.kind === 'in' ? Number(a.anim.currentTime) || 0 : null,
       wait: a?.kind === 'move' ? Math.max(0, (a.anim.effect?.getTiming().delay || 0) - (Number(a.anim.currentTime) || 0)) : 0 });
   }
   return units;
@@ -130,26 +140,55 @@ function play() {
       const was = units.get(m.id), is = after.get(m.id);
       if (m.kind === 'in') { fresh.add(m.id); slideIn(is!.el, m.delay); }
       else if (m.kind === 'out') leave(was!, root, v, units, after);
+      else if (m.kind === 'shut') shut(m.from, m.to, was!, root, v, units, after);
+      else if (m.kind !== 'move') {
+        const b = is!; back(b.el);
+        const clip = (e: [number, number], dy: number) => `inset(${e[0] - b.y - dy}px -20px ${b.y + dy + b.h - e[1]}px)`;
+        run(b.el, 'move', [{ transform: `translate(0, ${m.dy}px)`, clipPath: clip(m.from, m.dy), ...(m.fade ? { opacity: 0 } : {}) }, { transform: 'none', clipPath: clip(m.to, 0), ...(m.fade ? { opacity: 1 } : {}) }], { duration: MOVE_MS });
+      }
       else {
         const from = `translate(${m.dx}px, ${m.dy}px)`, pad = '-20px -20px ', grows = m.grow > 0;
-        run(is!.el, 'move', grows ? [{ transform: from, clipPath: `inset(${pad}${m.grow}px)` }, { transform: 'none', clipPath: `inset(${pad}-20px)` }]
-          : [{ transform: from }, { transform: 'none' }], { duration: MOVE_MS, delay: Math.max(m.delay, was!.wait || 0) });
-        // folded up: its old self closes over the new one
-        if (m.grow < 0 && was!.el !== is!.el && !was!.el.isConnected) leave(was!, root, v, units, after, is!);
+        if (m.grow) back(is!.el);
+        run(is!.el, 'move', grows ? [{ transform: from, clipPath: `inset(${pad}${m.cut?.[0] ?? m.grow}px)` }, { transform: 'none', clipPath: `inset(${pad}${m.cut?.[1] ?? 0}px)` }]
+          : [{ transform: from }, { transform: m.ty ? `translate(0, ${m.ty}px)` : 'none' }], { duration: MOVE_MS, delay: Math.max(m.delay, was!.wait || 0) });
+        // folded up: its old self closes down to the new one's size, and only then the new one shows
+        // (a fade from one to the other drew their last lines over each other)
+        if (m.grow < 0 && was!.el !== is!.el && !was!.el.isConnected) {
+          leave(was!, root, v, units, after, is!, m.cut);
+          is!.el.animate([{ opacity: 0 }, { opacity: 0 }], { duration: MOVE_MS });
+        }
       }
     }
     for (const [id, u] of units) if (u.at != null && !fresh.has(id) && after.has(id)) slideIn(after.get(id)!.el, 0, u.at);
   }
 }
 
+// A drawer closes: a copy of it stands still while its edges meet under its line, and what was
+// under it comes up with the edge. The copy hangs in the list itself, so a pinned prompt covers it.
+function shut(from: [number, number], to: [number, number], u: Unit, root: Element, v: View, units: Map<string, Unit>, after: Map<string, Unit>) {
+  const { el, layer } = ghost(u, root, v, units, after, u.par?.isConnected ? u.par : root);
+  const clip = (e: [number, number]) => `inset(${e[0] - u.y}px -20px ${u.y + u.h - e[1]}px)`;
+  const a = el.animate([{ clipPath: clip(from) }, { clipPath: clip(to) }], { duration: MOVE_MS, easing: EASE, fill: 'forwards' });
+  a.onfinish = a.oncancel = () => gone(u.el, layer);
+}
+
 // A copy of what left, where it stood, sliding out to the right. It hangs under copies of the
 // elements it was in (display: contents), so the styles that depend on them still hold, and inside
 // the box that scrolled it, so a pinned header stays on top of it.
-function leave(u: Unit, root: Element, v: { top: number; bottom: number; left: number; right: number }, units: Map<string, Unit>, after: Map<string, Unit>, into?: Unit) {
+function leave(u: Unit, root: Element, v: View, units: Map<string, Unit>, after: Map<string, Unit>, into?: Unit, cut?: [number, number]) {
+  const { el, layer } = ghost(u, root, v, units, after, into && u.par?.isConnected ? u.par : root);
+  const a = into
+    ? el.animate([{ clipPath: `inset(0 0 ${cut?.[0] ?? 0}px 0)`, transform: 'none' }, { clipPath: `inset(0 0 ${cut?.[1] ?? Math.max(0, u.h - into.h)}px 0)`, transform: `translate(${into.x - u.x}px, ${into.y - u.y}px)` }], { duration: MOVE_MS, easing: EASE, fill: 'forwards' })
+    : el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(56px)' }], { duration: OUT_MS, easing: LEAVE, fill: 'forwards' });
+  a.onfinish = a.oncancel = () => gone(u.el, layer);
+}
+const gone = (el: Element, layer: HTMLElement) => { layer.remove(); const k = copyKey(el); if (copies.get(k) === layer) copies.delete(k); };
+function ghost(u: Unit, root: Element, v: View, units: Map<string, Unit>, after: Map<string, Unit>, host: Element) {
+  back(u.el);
   const el = copy(u.el);
   Object.assign(el.style, { position: 'absolute', margin: '0', width: u.w + 'px', height: u.h + 'px', boxSizing: 'border-box', maxWidth: 'none', display: el.style.display === 'none' ? '' : el.style.display });
   let top: HTMLElement = el;
-  for (let p = u.el.parentElement; p && p !== root; ) {
+  for (let p = u.par; p && p !== root && p !== host; ) {
     const c = p.cloneNode(false) as HTMLElement;
     bare(c); c.style.setProperty('display', 'contents', 'important');
     c.append(top); top = c;
@@ -161,16 +200,13 @@ function leave(u: Unit, root: Element, v: { top: number; bottom: number; left: n
   layer.setAttribute('data-side', ''); layer.setAttribute('aria-hidden', 'true'); layer.inert = true;
   layer.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;margin:0;padding:0;border:0;pointer-events:none;';
   layer.append(top);
-  ours.add(layer);
-  root.append(layer);
+  ours.add(layer); copies.set(copyKey(u.el), layer);
+  if (host === root) root.append(layer); else host.prepend(layer);
   const o = layer.getBoundingClientRect(), x0 = v.left - o.left, x1 = v.right - o.left, y0 = v.top - o.top, y1 = v.bottom - o.top;
   layer.style.clipPath = `polygon(${x0}px ${y0}px, ${x1}px ${y0}px, ${x1}px ${y1}px, ${x0}px ${y1}px)`;
   el.style.left = u.x - o.left + 'px'; el.style.top = u.y - o.top + 'px';
   rescroll(u.el, el);
-  const a = into
-    ? el.animate([{ opacity: 1, clipPath: 'inset(0 0 0 0)', transform: 'none' }, { opacity: 0, clipPath: `inset(0 0 ${Math.max(0, u.h - into.h)}px 0)`, transform: `translate(${into.x - u.x}px, ${into.y - u.y}px)` }], { duration: MOVE_MS, easing: EASE, fill: 'forwards' })
-    : el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(56px)' }], { duration: OUT_MS, easing: LEAVE, fill: 'forwards' });
-  a.onfinish = a.oncancel = () => layer.remove();
+  return { el, layer };
 }
 
 const bare = (el: Element) => { for (const a of ['id', 'data-key', 'data-k', 'data-conv']) el.removeAttribute(a); };
@@ -202,6 +238,8 @@ export function opening(root: HTMLElement) {
 }
 
 // ------------------------------------------------------------------ one element
+// An arrow that a redraw replaced by one pointing another way turns there. from: its old `rotate`
+export const turned = (el: Element | null | undefined, from: string | undefined) => { if (el && from && !still()) el.animate([{ rotate: from === 'none' ? '0deg' : from }, {}], { duration: 200, easing: EASE }); };
 // Show or hide an element that stays on the page. `as` is its display while shown ('' = what the
 // stylesheet says; a rule with display: none needs a value).
 export function showEl(el: HTMLElement, on: boolean, as = '') {
@@ -211,7 +249,7 @@ export function showEl(el: HTMLElement, on: boolean, as = '') {
     const r = el.getBoundingClientRect();
     if (r.width && r.height) {
       const sc = scrollerOf(el), root = sc === document.documentElement || sc === document.body || sc === el ? el.parentElement! : sc;
-      leave({ el, up: null, x: r.left, y: r.top, w: r.width, h: r.height, at: null }, root, { top: 0, left: 0, right: innerWidth, bottom: innerHeight }, new Map(), new Map());
+      leave({ el, par: el.parentElement, up: null, x: r.left, y: r.top, w: r.width, h: r.height, at: null }, root, { top: 0, left: 0, right: innerWidth, bottom: innerHeight }, new Map(), new Map());
     }
   }
   el.hidden = false;

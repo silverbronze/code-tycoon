@@ -89,7 +89,7 @@
 .dm-body h2 { font: 600 18px/1.25 var(--ui); margin: 2px 0 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dm-body h2.sm { font-size: 15px; line-height: 1.35; }
 .dm-body p { margin: 0 0 8px; line-height: 1.5; } .dm-body .dim { color: var(--muted); }
-.dm-help { color: var(--muted); font-size: 12.5px; }
+.dm-help { color: var(--muted); font-size: 14px; }
 .dm-sum { font-size: 13.5px; }
 .dm-kicker { font: 600 12px/1 var(--ui); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); margin-top: 6px; }
 .dm-back { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 6px 0; font-size: 12.5px; }
@@ -151,7 +151,7 @@
 .dm-actions { display: flex; gap: 6px; align-items: center; margin: 8px 0 4px; flex-wrap: wrap; }
 .dm-actions .chip.mini { margin: 0; }
 .dm-working { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); padding: 4px 0; }
-.spinner.sm { width: 12px; height: 12px; border-width: 2px; flex: none; }
+.spinner.sm { width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid rgba(0, 0, 0, 0.15); border-top-color: var(--cyan); animation: spin 0.9s linear infinite; }
 .dm-err { color: var(--red); font-size: 12.5px; padding: 4px 0; }
 .dm-warn { color: var(--red); }
 .dm-link { border: 0; background: none; cursor: pointer; color: var(--muted); padding: 0 2px; }

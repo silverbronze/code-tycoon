@@ -3,7 +3,8 @@
 A full `ux-guide` audit of the local app as it stands after the December redesign (plain home,
 sidebar and tabs, task and session pages, Analytics), plus the landing page in `site/`. Four stages:
 route inventory, probe measurements, a look at every render plus the heuristics, and a check of each
-finding against the source. **Nothing is fixed in this change.** The fixes are listed per finding,
+finding against the source. **Everything below was fixed on 2026-12-17** (see [What was done](#what-was-done)); the findings
+are kept as they were written. The fixes are listed per finding,
 for a later task.
 
 ## Method & limits
@@ -158,7 +159,7 @@ prompt is the wrapper. The session already carries `task` (its board task id).
 Fix: show the task's own words (as the sidebar does), or strip the wrapper the way
 `server/boardprompt.mjs` does for conversations.
 
-**F-02 · Medium · Bug.** The message box of every task page at 768 px: the model picker shrinks to
+**F-02 · Medium · Bug · fixed 2026-12-17 (the UI gate checks it).** The message box of every task page at 768 px: the model picker shrinks to
 a 41 px bar button that wraps under the row, and the docked mic overlaps it and the permission
 switch. Measured in the live page: the mic (`.vc.docked`) is at x 307–341, y 930, and the model
 button (`.mp-btn`) is at x 277–318, y 951.
@@ -177,7 +178,7 @@ Source: November's F-02 drops controls only at ≤760 px. The header has since g
 History, the alert bell and Uncommitted.
 Fix: wrap or fold the lower-priority chips (rotate, colour) below about 1360 px.
 
-**F-04 · Medium.** Text under the 12 px floor is back. This undoes November's F-05 fix:
+**F-04 · Medium · the 12 px floor fixed 2026-12-17 (the UI gate checks it; body text is as it was).** Text under the 12 px floor is back. This undoes November's F-05 fix:
 - the state pills in the sidebar and in search results: 11 px (`sidebar.css:16`, `chatsearch.css:18`);
 - the Analytics table headers and state tags: 11 px (`styles.css:317`, `:328`);
 - the chart tick labels: 10.5 px (`styles.css:357`; the session-length buckets "10–30 min" and
@@ -321,6 +322,41 @@ named only by `title` (tooltip-only). Two links on `/` have no accessible name (
 icon and the setup.txt link). The probe counts 50 small targets on `/` (footer links 26–47 px
 wide, badges 32 px tall) and 11 px text in the product mock-ups (state chips and plan badges),
 which are illustrations. The © line is 12 px. The marquee stops under reduced motion.
+
+## What was done
+
+| Finding | Fix |
+|---|---|
+| F-01 | A session the board runs is listed by its task's words (`asListed()` in board.mjs) |
+| F-02 | Under 1000 px the pickers of a task's message box have a line of their own |
+| F-03 | The rotate buttons leave the city's header under 1400 px (Q and E still turn it) |
+| F-04 | No words under 12 px, explanations and conversations at 14 px (`test/look.test.mjs` guards the floor); the bar label is "30–60 min" |
+| F-05 | The send hint is 12 px in `--dim` |
+| F-06 | Analytics' ask box is one line until it is used |
+| F-07 | The task box has the strongest border and a larger button; the setup card's buttons are secondary |
+| F-08 | Task and session pages are a 760 px column |
+| F-09 | The session page's button says "Send", or "Start fresh" when that is what it does |
+| F-10 | One pill for every state, and work under way is "Working" everywhere |
+| F-11 | No "Esc to cancel" on touch; the command box grows to the whole command |
+| F-12 | The mic sits in Analytics' header |
+| F-13 | The city opens on a placeholder, not a spinner |
+| F-14 | The three boxes have names, "untrack" is always visible, and the first Tab offers "Skip to the page" |
+| F-15 | Darker words on the pink rows and a darker red (`--red-ink`) on pale red |
+| F-16 | "Failed" stands out in red and its reason is in full black. The limit's reset time is shown only when the run's own error names it |
+| F-17 | A task with steps shows its plan above the message box until it is done |
+| S-01 | The hero's button is black |
+| S-02 | The directory badges are an even grid in grey, in colour under the pointer |
+| S-03 | The product mock-ups' words are 12 px. The logo links keep their images' alt text as names, and the strip still fades at its edges: on a second look neither needed a change |
+
+The session page and the city's loading screen were looked at afterwards, which found five more
+things, fixed on the same day: an older session's tab read "Session" instead of its name; the line
+that says where a prompt goes was cut off after a few words (on the desktop it has a line of its own now); the
+city's loading screen had no way back; a city that failed to load showed the request's address and
+nothing to press (now the reason, and "Try again"); its placeholder was lines of text (now a row of
+houses, kept in place while the numbers count). The UI gate has both screens as scenes.
+
+Found on the way: git's icon was a filled blob at 16 px; it is now a line-drawn branch, like the
+other icons.
 
 ## Good
 

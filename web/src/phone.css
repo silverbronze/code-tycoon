@@ -29,7 +29,7 @@
 .ph-card { cursor: pointer; }
 /* a press shows at once, as in an app */
 .ph-card:active, .ph-task.needs-you:active, .ph-prow:active, .ph-back:active { background: rgba(0, 0, 0, 0.05); }
-.ph-card.needs-you, .ph-task.needs-you { border-color: var(--red); box-shadow: inset 3px 0 0 var(--red); }
+.ph-card.needs-you, .ph-task.needs-you { border-color: var(--line-2); }
 .ph-card.focus { box-shadow: 0 0 0 2px var(--text); }
 .ph-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .ph-age { font: 12px var(--mono); color: var(--dim); white-space: nowrap; flex: none; }
@@ -40,7 +40,7 @@
 .ph-facts { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 13px; color: var(--muted); }
 .ph-facts b { color: var(--text); }
 .ph-prompt { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line-2); font-size: 13px; line-height: 1.45; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
-.ph-tstate { font: 600 12px/1 var(--ui); padding: 4px 7px; border-radius: 6px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); background: rgba(0, 0, 0, 0.06); }
+.ph-tstate { font: 600 12px/1 var(--ui); padding: 4px 8px; border-radius: 999px; white-space: nowrap; color: var(--muted); background: rgba(0, 0, 0, 0.06); }
 .ph-tstate.running { color: #fff; background: var(--text); }
 .ph-tstate.needs-you, .ph-tstate.failed { color: #fff; background: var(--red); }
 .ph-task.needs-you, .ph-task.link { cursor: pointer; }
@@ -164,6 +164,10 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .phone.desk .ph-logo { height: 28px; }
 .ph-analytics { height: 40px; padding: 0 16px; font-size: 14px; text-decoration: none; }
 .phone.desk .setup { margin: 18px 0 0; }
+/* the task box is what this page is for: it outweighs the cards around it */
+.phone.home.desk .bd-compose { border-color: #8a8a8a; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.07); }
+.phone.home.desk .bd-compose:focus-within { border-color: var(--text); }
+.phone.home.desk .bd-compose .chip.go { padding: 0 22px; font-size: 15px; }
 /* attached files (attach.ts) sit inside the text box, at its top, like Gemini: the tray lies over the box and the text starts under it */
 .phone-board .bd-compose > .att-tray { grid-row: 1; grid-column: 1 / -1; align-self: start; z-index: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 10px 12px 8px; }
 .phone-board .bd-compose > .att-tray + .bd-text { padding-top: 84px; min-height: 150px; }

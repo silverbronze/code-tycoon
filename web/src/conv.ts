@@ -14,7 +14,7 @@ import { fileIn, fileLink, linkFiles } from './filelink';
 import { api, type Conversation, type ConvMsg } from './api';
 import { h, morph, every, heldBy, keepPlace, shortTime, scrollerOf, skeleton } from './util';
 import { md } from './md';
-import { glide } from './motion';
+import { glide, settle, turned } from './motion';
 import { thinking } from './thinking';
 import { Follow } from './follow';
 import { Place } from './place';
@@ -47,13 +47,23 @@ export class ConvList {
   reset() { this.open.clear(); this.cut.clear(); }
   dispose() { this.ro.disconnect(); }
   private toggle(key: string) {
+    const k = CSS.escape(key), line = () => this.list.querySelector<HTMLElement>(`[data-key="${k}"], [data-cut="${k}"]`) || this.list.querySelector<HTMLElement>(`[data-key="${CSS.escape(key.replace(/:[a-z]+$/, ''))}"]`);
+    const arrow = () => line()?.querySelector('.cv-chev');
+    settle(this.list);
+    const was = line()?.getBoundingClientRect().top, from = arrow() && getComputedStyle(arrow()!).rotate;
     if (this.open.has(key)) this.open.delete(key); else this.open.add(key);
     this.redraw();
-    // closed from its far end ("Collapse", "Show less"): bring its line back on screen
-    const k = CSS.escape(key), el = this.list.querySelector(`[data-key="${k}"], [data-cut="${k}"]`);
-    if (!el || this.open.has(key)) return;
-    const sc = scrollerOf(this.list), up = el.getBoundingClientRect().top - sc.getBoundingClientRect().top;
-    if (up < 0) sc.scrollTop += up - 8;
+    const el = line();
+    if (!el || was == null) return;
+    turned(arrow(), from || undefined);
+    // The line pressed stays where it is. Closed from its far end ("Collapse") it was out of sight:
+    // it comes back under the prompt pinned over it, not behind it
+    const sc = scrollerOf(this.list), top = sc.getBoundingClientRect().top;
+    let item: Element | null = el.closest('.cv-user') ? null : el;
+    while (item && !item.classList.contains('cv-user')) item = item.previousElementSibling || (item.parentElement === this.list ? null : item.parentElement);
+    const pin = item && getComputedStyle(item).position === 'sticky' ? item.getBoundingClientRect().height : 8;
+    const want = this.open.has(key) || el.closest('.cv-user') ? was : Math.max(was, top + pin), off = el.getBoundingClientRect().top - want;
+    if (Math.abs(off) >= 1) sc.scrollTop += off;
   }
 
   // after each draw: a box that holds more than it shows says so ("Show more", a pointer)
@@ -135,10 +145,12 @@ export class ConvList {
       ...f.ends.map(e => h('span', { class: 'cv-end ' + e[1] }, ' · ', h('i', {}, endWords(f, e)))),
       chevron());
     if (!on) return [line];
+    // what is under the line is one drawer (motion.ts): it opens and closes in place
+    const kids = (...c: Child[]) => h('div', { class: 'cv-kids', 'data-key': f.key + ':in', 'data-fold': f.key, 'data-flow': '' }, ...c);
     // a lone thought opens to its words, with no row in between
-    if (!f.tools.length) return [line, h('div', { class: 'cv-thought cv-in', 'data-key': f.key + ':w' }, ...f.steps.flatMap(s => s.k === 'think' ? md(s.text) : []))];
-    return [line, ...f.steps.map((s, i) => this.step(s, f.key + ':' + i, o)),
-      h('button', { class: 'cv-fold cv-step cv-close none', 'data-key': f.key + ':end', onclick: flip }, 'Collapse', chevron())];
+    if (!f.tools.length) return [line, kids(h('div', { class: 'cv-thought cv-in', 'data-key': f.key + ':w' }, ...f.steps.flatMap(s => s.k === 'think' ? md(s.text) : [])))];
+    return [line, kids(...f.steps.map((s, i) => this.step(s, f.key + ':' + i, o)),
+      h('button', { class: 'cv-fold cv-step cv-close none', 'data-key': f.key + ':end', onclick: flip }, 'Collapse', chevron()))];
   }
 
   private step(s: Step, at: string, o: Opts): Child {
@@ -222,8 +234,11 @@ const diff = (s: string) => h('pre', {}, ...s.split('\n').map(l => h('span', { c
 // there with its scroll position after a redraw (data-side: morph() never looks at it).
 export type BoxTask = { sid: string | null; pid: string | null; text: string; live: boolean; stage: string | null; fresh?: boolean; term?: Term | null;
   end?: { dot: string; text: string } | null }; // where it stands now that it does not work: the last line
+// "Failed · why": the state stands out from its reason
+const endLine = (s: string) => { const i = s.indexOf(' · '); return i < 0 ? [h('b', {}, s)] : [h('b', {}, s.slice(0, i)), s.slice(i)]; };
+
 export class ConvBox {
-  private list = h('div', { class: 'cv-list' });
+  private list = h('div', { class: 'cv-list', 'data-flow': '' });
   private conv = new ConvList(this.list, () => {
     // opened or closed by the reader: they look at that now, not at the last line
     this.follow.on = false; this.draw(); this.scrolled();
@@ -340,7 +355,7 @@ export class ConvBox {
       this.t.live ? null : docCards(this.t.sid, d?.docs),
       term ? h('div', { class: 'cv-work', 'data-key': 'working' }, thinking(this.t.sid || this.t.text.slice(0, 40), this.t.stage || 'Claude is working on it'), h('span', { class: 'tm-meta' }, this.meta())) :
       this.t.live ? h('div', { class: 'cv-work', 'data-key': 'working' }, thinking(this.t.sid || this.t.text.slice(0, 40), this.t.stage || 'Claude is working on it'), this.t.stage ? h('span', {}, ' · ' + this.t.stage) : null) :
-      this.t.end ? h('div', { class: 'cv-step cv-state ' + this.t.end.dot, 'data-key': 'state' }, this.t.end.text) : null);
+      this.t.end ? h('div', { class: 'cv-step cv-state ' + this.t.end.dot, 'data-key': 'state' }, ...endLine(this.t.end.text)) : null);
     this.conv.measure();
     if (end && this.el.isConnected) this.el.scrollTop = this.el.scrollHeight;
   }

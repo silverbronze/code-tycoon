@@ -35,6 +35,7 @@
     "prepublishOnly": "npm run gate && vite build",
     "test": "node scripts/test.mjs",
     "typecheck": "tsc --noEmit -p .",
+    "ui": "node scripts/ui.mjs",
     "gate": "node scripts/gate.mjs",
     "start": "node --no-warnings server/index.mjs",
     "index": "node --no-warnings server/cli.mjs index",

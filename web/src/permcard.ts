@@ -76,7 +76,7 @@ export class PermCard {
   private edited() { return !!this.cmd && this.cmd.value !== this.p.cmd; }
   private tick() {
     const s = Math.max(0, Math.round((this.p.until - Date.now()) / 1000));
-    const t = s > 3600 ? '' : ` · waits ${s >= 90 ? Math.round(s / 60) + ' min' : s + ' s'} more` + (this.p.owner.kind === 'session' ? ', then only the session’s own window asks' : '');
+    const t = s > 3600 ? '' : `waits ${s >= 90 ? Math.round(s / 60) + ' min' : s + ' s'} more` + (this.p.owner.kind === 'session' ? ', then only the session’s own window asks' : '');
     if (this.left.textContent !== t) this.left.textContent = t;
   }
   private go(b: PermAnswer) { if (this.sent) return; this.sent = true; this.err.textContent = ''; this.send(b); }
@@ -103,7 +103,7 @@ export class PermCard {
       onkeydown: (e: KeyboardEvent) => { if (isSend(e)) { e.preventDefault(); e.stopPropagation(); this.no(); } } }) as HTMLTextAreaElement;
     this.el.replaceChildren(h('div', { class: 'pm-h' }, p.head[0], p.head[1] ? h('span', { class: 'pm-path', title: p.path || '' }, p.head[1]) : null, p.head[2]),
       p.why ? h('div', { class: 'pm-why' }, p.why) : '', ...body, h('div', { class: 'pm-acts' }, ...this.buttons, this.instead || ''), this.err,
-      h('div', { class: 'pm-foot' }, 'Esc to cancel', this.left, p.canBypass ? h('button', { class: 'pm-link', title: 'Yes, and nothing more is asked here: switches to Bypass permissions', onclick: () => this.yes('bypass') }, 'Bypass permissions from here on') : null));
+      h('div', { class: 'pm-foot' }, h('span', { class: 'pm-esc' }, 'Esc to cancel'), this.left, p.canBypass ? h('button', { class: 'pm-link', title: 'Yes, and nothing more is asked here: switches to Bypass permissions', onclick: () => this.yes('bypass') }, 'Bypass permissions from here on') : null));
     this.check(); this.tick();
   }
   // "Yes, allow npm test * for this project (just you)": a click on the place changes it

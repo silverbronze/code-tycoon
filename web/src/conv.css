@@ -3,26 +3,33 @@
    the dots and the +/- counts read as they do in VS Code. */
 .cv-list, .ch-list { --cv-ok: #2b9459; --cv-bad: #c74e39; --cv-warn: #b98a2f; --cv-add: #22713f; --cv-del: #a8321f; --cv-quiet: #6b6b6b; --cv-well: #f8f8f8; --cv-rail: #d9d9d9;
   --cv-ui: 'Segoe UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; --cv-bg: var(--bg);
-  isolation: isolate; display: flex; flex-direction: column; gap: 0; font: 13px/1.5 var(--cv-ui); color: var(--text); }
+  isolation: isolate; display: flex; flex-direction: column; gap: 0; font: 14px/1.5 var(--cv-ui); color: var(--text); }
 
 /* the rail: each step and each reply has a dot, and a thin line joins it to the next one. It is the
    item's background, so it needs no element of its own; it starts at the first dot after a prompt
    and ends at the last. --dot: from the item's top to the middle of its dot */
-:is(.cv-list, .ch-list) > :is(.cv-text, .cv-step, .cv-thought) { --dot: calc(4px + 0.75em); background: linear-gradient(var(--cv-rail), var(--cv-rail)) 6px 0 / 1px 100% no-repeat; }
+:is(.cv-list, .ch-list) > :is(.cv-text, .cv-step, .cv-kids) { --dot: calc(4px + 0.75em); background: linear-gradient(var(--cv-rail), var(--cv-rail)) 6px 0 / 1px 100% no-repeat; }
 :is(.cv-list, .ch-list) > .cv-text { --dot: calc(6px + 0.775em); position: relative; padding-left: 20px; }
 :is(.cv-list, .ch-list) > .cv-text::before { content: ''; position: absolute; left: 3px; top: calc(var(--dot) - 3.5px); width: 7px; height: 7px; border-radius: 50%; background: #a5a5a5; }
-:is(.cv-list, .ch-list) > :is(.cv-text, .cv-step, .cv-thought):not(:has(+ :is(.cv-text, .cv-step, .cv-thought, .cv-work, .ch-working))) { background-size: 1px var(--dot); }
-:is(.cv-list, .ch-list) > :is(.cv-text, .cv-step, .cv-thought):not(:is(.cv-text, .cv-step, .cv-thought) + *) { background-position: 6px var(--dot); }
-:is(.cv-list, .ch-list) > :is(.cv-text, .cv-step, .cv-thought):not(:is(.cv-text, .cv-step, .cv-thought) + *):not(:has(+ :is(.cv-text, .cv-step, .cv-thought, .cv-work, .ch-working))) { background-size: 0 0; }
+:is(.cv-list, .ch-list) > :is(.cv-text, .cv-step, .cv-kids):not(:has(+ :is(.cv-text, .cv-step, .cv-kids, .cv-work, .ch-working))) { background-size: 1px var(--dot); }
+:is(.cv-list, .ch-list) > :is(.cv-text, .cv-step, .cv-kids):not(:is(.cv-text, .cv-step, .cv-kids) + *) { background-position: 6px var(--dot); }
+:is(.cv-list, .ch-list) > :is(.cv-text, .cv-step, .cv-kids):not(:is(.cv-text, .cv-step, .cv-kids) + *):not(:has(+ :is(.cv-text, .cv-step, .cv-kids, .cv-work, .ch-working))) { background-size: 0 0; }
+/* what a folded line opens to: one box, so it opens and closes as a drawer (data-fold, motion.ts) */
+:is(.cv-list, .ch-list) > .cv-kids { --dot: calc(100% - 2.2em); min-width: 0; }
+/* a copy that is closing (motion.ts) has no neighbours to join its line to */
+[data-side] > :is(.cv-text, .cv-step, .cv-kids) { background: linear-gradient(var(--cv-rail), var(--cv-rail)) 6px 0 / 1px 100% no-repeat; }
 /* where a task stands, after its last words */
 .cv-state { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--cv-quiet); }
+.cv-state b { font-weight: 600; color: var(--text); }
+.cv-state.bad { color: var(--text); } /* a failure is the line to see first: its word in red, its reason in full black */
+.cv-state.bad b { color: var(--red); }
 
 /* your prompt: pinned at the top while its turn scrolls by, the next one takes its place */
 .cv-user { position: sticky; top: 0; z-index: 2; padding: 10px 0; background: linear-gradient(var(--cv-bg) calc(100% - 10px), transparent); }
 .cv-prompt { position: relative; border: 1px solid var(--line); border-radius: 12px; background: #f3f3f3; padding: 7px 11px; }
 .cv-words { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .cv-prompt.open .cv-words { display: block; max-height: 40vh; overflow-y: auto; overscroll-behavior: contain; }
-.cv-more { display: none; align-items: center; gap: 2px; margin: 4px -3px -2px auto; height: 24px; padding: 0 4px 0 8px; border: 0; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line-2); background: #f3f3f3; font: 11.5px/1 var(--cv-ui); color: var(--text); cursor: pointer; }
+.cv-more { display: none; align-items: center; gap: 2px; margin: 4px -3px -2px auto; height: 24px; padding: 0 4px 0 8px; border: 0; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line-2); background: #f3f3f3; font: 12px/1 var(--cv-ui); color: var(--text); cursor: pointer; }
 .cv-more:hover { background: #e9e9e9; }
 .cv-prompt.more .cv-more, .cv-prompt.open .cv-more { display: flex; width: max-content; }
 .cv-prompt.more .cv-more .cv-chev { rotate: 90deg; }
@@ -77,9 +84,9 @@
 .cv-well { border: 1px solid var(--line); border-radius: 8px; background: var(--cv-well); margin: 6px 0 4px; overflow: hidden; }
 .cv-row { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; min-width: 0; }
 .cv-row + .cv-row { border-top: 1px solid var(--line); }
-.cv-lbl { flex: none; font: 11px var(--mono); color: var(--cv-quiet); user-select: none; }
+.cv-lbl { flex: none; font: 12px var(--mono); color: var(--cv-quiet); user-select: none; }
 .cv-io { flex: 1 1 auto; min-width: 0; }
-.cv-io pre { margin: 0; font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cv-io pre { margin: 0; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* a few lines, the last one fading, until clicked */
 .cv-io:not(.open) pre { max-height: 6em; overflow: hidden; }
 .cv-io.err:not(.open) pre { max-height: 12em; }
@@ -113,27 +120,27 @@
 .cv-brief { border-left: 2px solid var(--line-2); padding: 2px 0 2px 12px; margin: 6px 0; color: var(--cv-quiet); font-size: 12px; }
 
 /* Markdown (md.ts), in replies, thoughts, briefs and a plan waiting for approval */
-:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) :is(p, ul, ol, blockquote, .ch-tblw, .ch-pre) { margin: 0.65em 0 0; }
-:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) :is(ul, ol) { padding-left: 1.8em; }
-:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) p + :is(ul, ol) { margin-top: 0.35em; }
-:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) li { margin: 0.25em 0; }
-:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) li > :is(ul, ol, p) { margin: 0.2em 0 0; }
-:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) :is(h3, h4) { margin: 1.2em 0 0; font-weight: 600; line-height: 1.35; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan, .bd-reply) :is(p, ul, ol, blockquote, .ch-tblw, .ch-pre) { margin: 0.65em 0 0; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan, .bd-reply) :is(ul, ol) { padding-left: 1.8em; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan, .bd-reply) p + :is(ul, ol) { margin-top: 0.35em; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan, .bd-reply) li { margin: 0.25em 0; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan, .bd-reply) li > :is(ul, ol, p) { margin: 0.2em 0 0; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan, .bd-reply) :is(h3, h4) { margin: 1.2em 0 0; font-weight: 600; line-height: 1.35; }
 .cv-text h3 { font-size: 1.21em; }
 .cv-text h4 { font-size: 1.08em; }
-:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) blockquote { padding-left: 12px; border-left: 2px solid var(--line-2); color: var(--cv-quiet, var(--muted)); }
-:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) hr { border: 0; border-top: 1px solid var(--line); margin: 1em 0; }
-:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) code { font: 0.9em var(--mono); background: rgba(0, 0, 0, 0.06); padding: 1px 4px; border-radius: 4px; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan, .bd-reply) blockquote { padding-left: 12px; border-left: 2px solid var(--line-2); color: var(--cv-quiet, var(--muted)); }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan, .bd-reply) hr { border: 0; border-top: 1px solid var(--line); margin: 1em 0; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan, .bd-reply) code { font: 0.9em var(--mono); background: rgba(0, 0, 0, 0.06); padding: 1px 4px; border-radius: 4px; }
 .cv-text a { color: var(--text); }
 .ch-link { text-decoration: underline dotted; }
 .ch-tblw { overflow-x: auto; }
 .ch-tblw table { border-collapse: collapse; }
 .ch-tblw th, .ch-tblw td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
 .ch-tblw th { font-weight: 600; }
-.ch-pre { font: 11.5px/1.5 var(--mono); background: #f8f8f8; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; overflow: auto; white-space: pre; max-height: 420px; }
+.ch-pre { font: 12px/1.5 var(--mono); background: #f8f8f8; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; overflow: auto; white-space: pre; max-height: 420px; }
 .ch-pre.diff .add { background: #e4f3e7; display: block; }
 .ch-pre.diff .del { background: #fbe5e2; display: block; }
-:is(.cv-text, .cv-thought, .cv-brief, .pm-plan) > :first-child { margin-top: 0; }
+:is(.cv-text, .cv-thought, .cv-brief, .pm-plan, .bd-reply) > :first-child { margin-top: 0; }
 
 /* an open task on the board: the conversation in its own box, like the panel beside the code */
 .cv-box { isolation: isolate; max-height: min(66vh, 720px); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--line-2); border-radius: 12px; background: var(--bg); padding: 0 14px 12px; outline: 0; }
