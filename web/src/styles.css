@@ -1011,7 +1011,12 @@ html[data-turn=back] { --turn: -1; }
 /* attachments (attach.ts): a box that files are dragged over, and the Attach button */
 textarea.drop-on { outline: 2px dashed var(--text); outline-offset: -2px; }
 .attach { display: contents; }
-.attach-btn { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text); }
+/* a bare icon by a prompt box (Attach, the git status; the mic looks the same, voice.css): no edge and no
+   ground until the mouse is on it. They stand in one run (.box-icons), and the buttons come after them */
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex: none; min-width: 34px; height: 34px; padding: 0 7px; border: 0; border-radius: 9px; background: none; color: var(--text); font: 13px var(--ui); cursor: pointer; }
+.icon-btn[aria-expanded="true"] { background: rgba(0, 0, 0, 0.07); }
+.box-icons { display: flex; align-items: center; gap: 2px; flex: none; }
+@media (pointer: coarse) { .icon-btn { min-width: 44px; height: 44px; } }
 .attach-btn svg { flex: none; display: block; width: 18px; height: 18px; }
 /* the tray of attached files above a prompt box (Gemini style): a thumbnail per file, a ring
    that fills while it uploads, an x to take it off. morph() leaves it alone (data-side). */

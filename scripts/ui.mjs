@@ -45,6 +45,8 @@ const SCENES = w => {
     'task-asks': { hash: '#/task/uiask', ready: '.cv-fold' },
     'task-answer': { hash: '#/task/uianswer', ready: '.bd-reply', open: 0 }, // its folds are task-asks' own
     'task-failed': { hash: '#/task/uifail', ready: '.cv-fold' },
+    // finished, its branch not merged: the message box says so, no card above it
+    'task-unmerged': { hash: '#/task/uidone', ready: '.tp-box .tp-merge', open: 0, task: { wt: { branch: 'task/4bec050030', base: 'main', merge: { state: 'conflict', why: 'uncommitted changes in the main folder touch the same files', files: ['docs/history/mbe-and-retail.md'] } } } },
     'task-working': { hash: '#/task/uidone', ready: '.tm-cmd', open: 2, task: { state: 'running', finished: null, tldr: null, summary: null } },
     // written while you look: one step at a time comes in (grow: the list they come into)
     'session-writing': { hash: `${p}/chat/${w.sids.short}`, ready: '.ch-working .th', grow: '.ch-list' },
@@ -115,7 +117,7 @@ async function look({ scene, s, screen }) {
   await ctx.route(u => /^\/api\/board/.test(u.pathname), async r => {
     if (r.request().method() !== 'GET') return s.send ? sent(r) : r.abort(); // it looks, it starts nothing
     const res = await r.fetch(), j = await res.json().catch(() => null);
-    const fix = t => s.task && t?.id === s.hash.split('/').pop() ? { ...t, ...s.task, runs: t.runs?.map(x => ({ ...x, ended: null })) } : t;
+    const fix = t => s.task && t?.id === s.hash.split('/').pop() ? { ...t, ...s.task, runs: s.task.state === 'running' ? t.runs?.map(x => ({ ...x, ended: null })) : t.runs } : t;
     if (j?.tasks) j.tasks = j.tasks.map(fix); else if (j?.task) j.task = fix(j.task);
     if (j?.groups) { Object.assign(j, MODELS); if ('project' in j) j.project = PROJECT_MODEL; for (const p of j.projects || []) p.model = PROJECT_MODEL; }
     return r.fulfill({ response: res, json: j });

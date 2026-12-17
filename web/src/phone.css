@@ -95,7 +95,7 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .phone-board .bd-compose .bd-row .bd-sel { grid-row: 2; grid-column: 1; width: 100%; min-width: 0; max-width: none; height: 44px; font-size: 16px; }
 .phone-board .bd-compose .bd-row .perm-sw { grid-row: 3; grid-column: 1; justify-self: start; height: 44px; }
 .phone-board .bd-compose .bd-row > .attach { grid-row: 3; grid-column: 3; display: block; }
-.phone-board .bd-compose .bd-row .attach-btn { width: 100%; height: 44px; padding: 0 14px; justify-content: center; }
+.phone-board .bd-compose .bd-row .attach-btn { width: 44px; height: 44px; }
 .phone-board .bd-compose .bd-row .chip.go { grid-row: 3; grid-column: 4; flex: none; height: 44px; padding: 0 18px; justify-content: center; }
 /* narrow: project + permissions, the model, then Attach + a wide Add task */
 @media (max-width: 600px) {
@@ -172,4 +172,4 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .phone-board .bd-compose > .att-tray { grid-row: 1; grid-column: 1 / -1; align-self: start; z-index: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 10px 12px 8px; }
 .phone-board .bd-compose > .att-tray + .bd-text { padding-top: 84px; min-height: 150px; }
 .ph-add > .att-tray { flex: 1 1 100%; padding: 0 2px; }
-.ph-addrow .attach-btn { height: 44px; padding: 0 12px; font-size: 14px; }
+.ph-addrow .attach-btn { width: 44px; height: 44px; }

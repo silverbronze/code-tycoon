@@ -146,6 +146,8 @@ export class BoardPanel {
   private barTop = h('div', { class: 'tp-sug' });
   private barOpts = h('div', { class: 'tp-opts' });
   private barStop = h('div', { class: 'tp-stop' });
+  private barMerge = h('div', {}); // its work is not in the main folder, and why
+  private icons = h('div', { class: 'box-icons' }); // mic, Attach, git: in one run, before the buttons
   private git: GitChip | null = null; // where its folder stands in git
   private gitAt = '';
   mic = h('span', {}); // where the page puts the mic: it has no header on the desktop (taskpage.ts)
@@ -198,7 +200,7 @@ export class BoardPanel {
     if (opts.task) {
       this.convEl.dataset.conv = opts.task;
       this.convEl.append(this.jumpBtn);
-      this.barEl.append(this.barAim, h('div', { class: 'tp-box' }, this.text, this.barTop, h('div', { class: 'tp-row' }, this.barOpts, this.mic, h('div', { class: 'tp-acts' }, this.barStop), attachButton(() => this.text), this.addBtn)), sendTip(), this.addErr);
+      this.barEl.append(this.barAim, h('div', { class: 'tp-box' }, this.barMerge, this.text, this.barTop, h('div', { class: 'tp-row' }, this.barOpts, this.icons, h('div', { class: 'tp-acts' }, this.barStop), this.addBtn)), sendTip(), this.addErr);
       this.text.rows = 1;
       // Tab in the empty box takes the suggested follow-up
       this.text.addEventListener('keydown', e => {
@@ -225,7 +227,7 @@ export class BoardPanel {
     if (opts.task) {
       this.want = unstash('aim:' + opts.task) || null;
       this.git = new GitChip(trees => api.git({ task: opts.task! }, trees));
-      this.barStop.before(this.git.el);
+      this.icons.append(this.mic, attachButton(() => this.text), this.git.el);
     }
     this.offDraft = keepDraft(() => this.keepWords());
     this.load();
@@ -370,6 +372,7 @@ export class BoardPanel {
     // a stopped task goes on without a word too; everything else needs one
     this.addBtn.disabled = busy || b.kind === 'wait' || !(b.bare || b.kind === 'follow' && t.state !== 'done') && !promptOf(this.text) && !notReady(this.text);
     this.addErr.textContent = this.errors.get(key) || this.errors.get(t.id) || '';
+    morph(this.barMerge, stuck(t) ? h('div', { class: 'tp-merge', 'data-key': 'merge' }, statePill(chipOf(t)), h('span', {}, mergeLine(t))) : null);
     morph(this.barStop, ...this.actsOf(t, set, true));
     morph(this.barAim, aimLine(to ? to.p && this.permCards.get(to.p.id)?.card.asking || to.q : null, this.asksHere.length, barOf(t).kind === 'say' ? 'Message the task instead' : null, answer => this.aimAt(answer ? this.asksHere[0].key : null)));
     // the next step, or the likely answer to a question (not for a secret or a thing only the user
@@ -665,7 +668,8 @@ export class BoardPanel {
         else { items.push(this.askItem(t, a, [], first)); first = false; }
       }
       // finished, but its work never reached the main folder: that needs the user, it is not done
-      if (stuck(t)) items.push(this.mergeItem(t));
+      // (on its own page the message box says it, beside its Merge button: drawBar)
+      if (stuck(t)) { if (!this.opts.task) items.push(this.mergeItem(t)); }
       else if (t.state === 'done' && t.seen === false && !shipPending(t) && (!this.opts.phone || this.opts.analytics) && !this.opt.hides(t.id + ':seen')) finished.push(this.doneItem(t));
     }
     // projects whose finished tasks wait for the user to confirm, once, how the project goes live
@@ -921,7 +925,7 @@ export class BoardPanel {
       h('div', { class: 'bd-why' }, mergeLine(t)),
       t.tldr ? h('div', { class: 'bd-why' }, 'The session said: ' + t.tldr) : null,
       h('div', { class: 'bd-opts' },
-        h('button', { class: 'chip go', disabled: busy, title: `Merge ${t.wt!.branch} into the branch the main folder is on now`, onclick: () => this.act(t, 'merge', {}, key) }, busy ? 'Merging…' : 'Merge now'),
+        h('button', { class: 'chip go', disabled: busy, title: `Merge ${t.wt!.branch} into the branch the main folder is on now`, onclick: () => this.act(t, 'merge', {}, key) }, busy ? 'Merging…' : 'Merge'),
         t.sid ? h('button', { class: 'chip', onclick: () => showOutput(t, this.data?.projects.find(p => p.id === t.pid)?.tracked ?? false) }, 'Full output') : null,
         this.openBtn(t)),
       this.err(key));
@@ -1372,7 +1376,7 @@ export class BoardPanel {
   private conv(t: BoardTask) {
     const run = t.runs.at(-1);
     const b = { sid: sessionOf(t, this.taskSid.get(t.id)), pid: t.pid, text: t.text, live: working(t), fresh: t.state === 'running' && t.runs.length === 1 && Date.now() - run!.started < 60e3, stage: startStage(t), term: this.opts.task === t.id ? termOf(t) : null,
-      end: this.opts.task === t.id && !working(t) ? { dot: dotOf(t), text: [chipOf(t)[1], this.lineOf(t)].filter(Boolean).join(' · ') } : null };
+      end: this.opts.task === t.id && !working(t) ? { dot: dotOf(t), text: [chipOf(t)[1], stuck(t) ? `The work is only on ${t.wt!.branch}, not in ${t.wt!.base} yet` : this.lineOf(t)].filter(Boolean).join(' · ') } : null };
     const c = this.convs.get(t.id);
     if (c) { c.set(b); return c; }
     const made = new ConvBox(t.id, b, t.id === this.opts.task ? on => showEl(this.jumpBtn, !on) : undefined, () => { if (t.id === this.opts.task) this.opts.onReady?.(this.convEl); });
@@ -1486,7 +1490,7 @@ function mergeLine(t: BoardTask) {
     case 'nothing': return 'Changed no tracked files, so there was nothing to merge';
     case 'resolving': return `Resolving conflicts with ${w.base}${fs}`;
     case 'waiting': return `Waits to merge into ${w.base}: ${m.why || 'not yet'}${fs}. Tried again every 3 minutes`;
-    case 'conflict': return `Can't merge into ${w.base}: ${m.why || 'conflicts'}${fs}. ${/folder is gone/.test(m.why || '') ? `Merge ${w.branch} by hand, then press Merge now` : 'Press Merge now and its session sorts it out'}`;
+    case 'conflict': return `Can't merge into ${w.base}: ${m.why || 'conflicts'}${fs}. ${/folder is gone/.test(m.why || '') ? `Merge ${w.branch} by hand, then press Merge` : 'Press Merge and its session sorts it out'}`;
     case 'failed': return `Merge failed: ${m.why || 'unknown error'}`;
   }
 }
