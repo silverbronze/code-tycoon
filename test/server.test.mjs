@@ -83,6 +83,13 @@ test('/api/session/<sid>/conversation answers 404 for an unknown session', async
   assert.equal(r.status, 404);
 });
 
+test('/api/seen takes a JSON POST of what was looked at', async () => {
+  assert.equal((await fetch(base + '/api/seen')).status, 405);
+  assert.equal((await fetch(base + '/api/seen', { method: 'POST', body: '{}' })).status, 415);
+  const r = await fetch(base + '/api/seen', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tasks: ['x', 1], sids: [SID] }) });
+  assert.deepEqual([r.status, await r.json()], [200, { ok: true }]);
+});
+
 test('/api/attach saves a pasted screenshot and answers its path', async () => {
   const png = Buffer.from('89504e470d0a1a0a', 'hex');
   const r = await fetch(base + '/api/attach?name=' + encodeURIComponent('../evil:shot.png'), { method: 'POST', headers: { 'content-type': 'image/png' }, body: png });

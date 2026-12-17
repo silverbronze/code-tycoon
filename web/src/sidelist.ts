@@ -8,7 +8,8 @@ import { chipOf, isFinished, taskNeeds, titleOf, waits } from './taskstate';
 
 // href null: a session Code Tycoon can't open (its project isn't tracked)
 export type SideRow = { key: string; href: string | null; cls: string; label: string; project: string; title: string; full: string; at: number; i: number;
-  asks?: boolean }; // Claude waits for an answer right now
+  asks?: boolean; // Claude waits for an answer right now
+  unread?: boolean }; // finished, and not looked at yet (unread.ts)
 export type SideList = { needs: SideRow[]; working: SideRow[]; finished: SideRow[] };
 
 const endOf = (t: BoardTask) => t.ended ?? t.runs.at(-1)?.ended ?? t.updated;
@@ -26,7 +27,7 @@ export function sideList(tasks: BoardTask[], sessions: OpenSession[], replies: R
     const [cls, label] = needs && !waits(t) && t.ship?.state !== 'unconfirmed' ? ['needs-you', 'Needs you'] : chip;
     out[needs ? 'needs' : done ? 'finished' : 'working'].push({ key: 't:' + t.id, href: taskHash(t.id), cls, label, project: t.project || '', title: titleOf(t), full: t.text.slice(0, 300),
       // while it works a row stays where the task was given; a finished one stands by when it ended
-      at: needs || done ? endOf(t) : t.created, i: t.group?.i ?? 0, asks: askedTasks.has(t.id) });
+      at: needs || done ? endOf(t) : t.created, i: t.group?.i ?? 0, asks: askedTasks.has(t.id), ...(!needs && done && t.seen === false ? { unread: true } : null) });
   }
   // the user's own sessions: what is open now, the last reply of each finished turn, what Claude asks
   const own = new Map<string, { s?: OpenSession; r?: Reply; p?: PermRequest }>();
@@ -41,7 +42,7 @@ export function sideList(tasks: BoardTask[], sessions: OpenSession[], replies: R
     const pid = p?.pid || s?.pid || r?.pid, full = s?.title || r?.title || p?.title || s?.prompt || r?.prompt || 'Session ' + sid.slice(0, 8);
     out[part].push({ key: 's:' + sid, href: pid && (p || r || s?.tracked !== false) ? chatHash(pid, sid) : null,
       cls: part === 'needs' ? 'needs-you' : part === 'working' ? 'running' : 'done', label: part === 'needs' ? 'Needs you' : part === 'working' ? 'Working' : 'Finished',
-      project: s?.project || r?.project || p?.project || '', title: titleOf({ text: full }), full: full.slice(0, 300), at: p?.at ?? (part === 'finished' || !s ? r!.at : s.since), i: 0, asks: !!p });
+      project: s?.project || r?.project || p?.project || '', title: titleOf({ text: full }), full: full.slice(0, 300), at: p?.at ?? (part === 'finished' || !s ? r!.at : s.since), i: 0, asks: !!p, ...(part === 'finished' && r!.seen === false ? { unread: true } : null) });
   }
   for (const l of Object.values(out)) l.sort((a, b) => b.at - a.at || a.i - b.i);
   return out;

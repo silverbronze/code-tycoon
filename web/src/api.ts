@@ -279,7 +279,7 @@ export interface BoardTask {
   // the model and effort level picked for it (null: the project's model, the CLI's level)
   model?: string | null; effort?: string | null; runs: BoardRun[]; sid: string | null; cost: number;
   asks: BoardAsk[]; summary: string | null; error: string | null; open: number;
-  // tldr: one line on what was done; seen: false while a finished task's TL;DR waits in the to-do
+  // tldr: one line on what was done; seen: false while a finished task has not been looked at (unread.ts)
   tldr?: string | null; seen?: boolean;
   // ended: when its last run did (the light list, which leaves the runs out)
   ended?: number | null;
@@ -353,6 +353,7 @@ export type Reply = {
     asks: { id: string; tool: string; cmd: string | null; detail: string | null; why: string }[] } | null; canFollow: boolean;
   // follow-ups of this session: bypass permissions, or ask (blocked commands come back as Allow / Deny)
   perm: PermMode;
+  seen?: boolean; // false: not opened since this turn ended (unread.ts)
 };
 
 // the modes of Claude Code's menu (server/permmodes.mjs): 'ask' = Accept edits, 'full' = Bypass permissions
@@ -451,6 +452,8 @@ export const api = {
     return d as { text: string };
   },
   repliesOkAll: async () => { const r = await post('/api/replies/ok-all', {}); if (!r.ok) throw new Error(String(r.status)); },
+  // finished tasks and sessions the user has looked at (unread.ts)
+  markSeen: async (b: { tasks: string[]; sids: string[] }) => { const r = await post('/api/seen', b); if (!r.ok) throw new Error(String(r.status)); },
   // every message of every chat
   search: (q: string, limit = 30) => get<SearchResult>(`/api/search?q=${enc(q)}&limit=${limit}`),
   // one project's tasks as one-liners (phone): no runs, steps, questions or picker lists

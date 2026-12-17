@@ -34,10 +34,10 @@ export function shipNowTip(t: BoardTask): string | null {
   return t.ship!.state === 'queued' ? 'Ship it next, without waiting for running tasks'
     : 'Restart Code Tycoon now: running tasks are paused and go on by themselves after it';
 }
-// What Stop asks before it stops (stopask.ts); null: there is nothing to stop
+// What Stop asks before it stops (stopask.ts); null: no Stop. Only a running task has one, not one
+// that ships or waits to ship (the user, 2026-12-17)
 export const stopAsk = (t: BoardTask): { title: string; text: string } | null =>
-  t.state === 'running' ? { title: 'Stop this task?', text: 'Claude stops where it is. You can continue it later.' }
-    : shipBusy(t) ? { title: 'Stop shipping?', text: 'The change stays merged, but may not go live. You can ship it again later.' } : null;
+  t.state === 'running' ? { title: 'Stop this task?', text: 'Claude stops where it is. You can continue it later.' } : null;
 export const canClose = (t: Pick<BoardTask, 'state' | 'pending'>) => !t.pending && t.state !== 'running' && t.state !== 'done';
 // an open row's Details wait until it has stopped working (the user, 2026-12-16); a task's page has none
 export const hasDetails = (t: Pick<BoardTask, 'state' | 'pending'>) => !t.pending && t.state !== 'running';

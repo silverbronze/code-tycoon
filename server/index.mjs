@@ -30,11 +30,11 @@ import { modelFor, providersChanged } from './llm.mjs';
 import { setOpenRouterKey } from './gateways.mjs';
 import { onDomain, domainView, domainModel, build as buildDomain, stop as stopDomain, brief, dropBrief, settleInterrupted, watchCommits, checkCommits, setAuto } from './domain.mjs';
 import { autostartSupported, autostartInstalled, setAutostart } from './autostart.mjs';
-import { onReplies, listReplies, okAll as okAllReplies, repliesAction, replyContext, sessionFolders } from './replies.mjs';
+import { onReplies, listReplies, seeReplies, okAll as okAllReplies, repliesAction, replyContext, sessionFolders } from './replies.mjs';
 import { onPerms, listPerms, onPermissionRequest, onPermTool, answerPerm, dropFor, dropRequest } from './perms.mjs';
 import { setPermBase } from './permrun.mjs';
 import { toMode } from './permmodes.mjs';
-import { onBoard, listBoard, taskModels, taskOfSession, pendingTask, taskSession, taskFolders, foldersOfSession, taskOfFolder, sessionRuns, refreshProjectNames, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
+import { onBoard, listBoard, seeTasks, taskModels, taskOfSession, pendingTask, taskSession, taskFolders, foldersOfSession, taskOfFolder, sessionRuns, refreshProjectNames, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
 import { suggestNext } from './suggest.mjs';
 import { shotFile, headSha, SELF_ROOT } from './ship.mjs';
 import { voiceStatus, voiceCommand } from './voice.mjs';
@@ -111,7 +111,7 @@ const clients = new Set();
 // Pages without a map (the overview, both phone views) subscribe `quiet`: they get what changes
 // a list (sessions, alerts, the board, git sync) but not the stream of map events (one message
 // per tool call in every project), which on a phone through the relay was most of the traffic.
-const QUIET_OK = new Set(['session', 'alert', 'alert-resolved', 'alerts-dismissed', 'board', 'board-removed', 'ship', 'indexed', 'sync', 'replies', 'perms', 'prefs']);
+const QUIET_OK = new Set(['session', 'alert', 'alert-resolved', 'alerts-dismissed', 'board', 'board-removed', 'ship', 'indexed', 'sync', 'replies', 'perms', 'prefs', 'seen']);
 function broadcast(msg, pid) {
   const s = JSON.stringify(msg);
   for (const c of clients) if (c.readyState === 1 && (!pid || !c.pid || c.pid === pid) && (!c.quiet || QUIET_OK.has(msg.type))) c.send(s);
@@ -601,6 +601,16 @@ const server = http.createServer(async (req, res) => {
         const b = JSON.parse(await readBody(req) || '{}');
         const r = parts[2] === 'ok-all' ? okAllReplies() : repliesAction(parts[2] || '', parts[3], b);
         return send(res, r.error === 'busy' ? 409 : r.error ? 400 : 200, r, req);
+      }
+      // finished tasks and sessions the user has looked at, or marked as read: { tasks: [id], sids: [sid] }
+      if (parts[1] === 'seen') {
+        if (req.method !== 'POST') return send(res, 405, { error: 'POST only' }, req);
+        if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
+        const b = JSON.parse(await readBody(req) || '{}'), list = v => Array.isArray(v) ? v.filter(x => typeof x === 'string').slice(0, 5000) : [];
+        const sids = list(b.sids), tasks = seeTasks(list(b.tasks), sids);
+        seeReplies(sids);
+        if (tasks.length || sids.length) broadcast({ type: 'seen', tasks, sids });
+        return send(res, 200, { ok: true }, req);
       }
       if (parts[1] === 'board') {
         // a project's ship recipe (ship.mjs): GET it, POST {recipe, confirmed, off}, POST .../detect

@@ -142,7 +142,14 @@ export class PhoneHome {
     if (!desk) this.render();
     this.loadLimits();
     warmChat();
+    if (desk) { this.board.focusBox(); document.addEventListener('click', this.toBox); }
   }
+
+  // Home or New task pressed while the home is already open: the link goes nowhere, the cursor goes to the box
+  private toBox = (e: MouseEvent) => {
+    if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || !(e.target as Element).closest?.('a[href="#/"]')) return;
+    this.board.focusBox();
+  };
 
   async render() {
     try { this.sessions = (await api.projects(false, true)).sessions; } catch { return; }
@@ -173,7 +180,7 @@ export class PhoneHome {
     this.place.back();
   }
 
-  dispose() { this.place.dispose(); this.search?.dispose(); this.offPull?.(); this.tick.stop(); this.stopLimits(); this.off(); this.ro.disconnect(); this.board.dispose(); this.setup?.dispose(); this.root.remove(); }
+  dispose() { document.removeEventListener('click', this.toBox); this.place.dispose(); this.search?.dispose(); this.offPull?.(); this.tick.stop(); this.stopLimits(); this.off(); this.ro.disconnect(); this.board.dispose(); this.setup?.dispose(); this.root.remove(); }
 }
 
 // ------------------------------------------------------------------ one project
