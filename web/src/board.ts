@@ -263,7 +263,10 @@ export class BoardPanel {
     });
   }
 
+  // a maker connected in the model picker (modelpick.ts): its models are in the next lists
+  private onModels = () => { if (!this.disposed) this.load(); };
   private async load() {
+    if (!this.loadedAt) addEventListener('vz-models', this.onModels);
     this.loadedAt = Date.now();
     this.loadReplies();
     this.loadPerms();
@@ -1449,7 +1452,7 @@ export class BoardPanel {
   }
 
   private offView: () => void;
-  dispose() { this.git?.dispose(); this.offDraft(); this.disposed = true; this.offSent(); this.off(); this.offView(); this.stopTick(); for (const c of this.convs.values()) c.dispose(); this.convs.clear(); this.el.remove(); }
+  dispose() { removeEventListener('vz-models', this.onModels); this.git?.dispose(); this.offDraft(); this.disposed = true; this.offSent(); this.off(); this.offView(); this.stopTick(); for (const c of this.convs.values()) c.dispose(); this.convs.clear(); this.el.remove(); }
 }
 
 function mergeLine(t: BoardTask) {

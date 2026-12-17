@@ -26,7 +26,8 @@ import { coach, sessionCoach, onPrompt, checkCoach, resetCoach } from './coach.m
 import { trends } from './trends.mjs';
 import { onOptimize, getJob, projectModel, survey, apply, stop as stopOptimize, undo as undoOptimize, solveDrift, driftPrompt } from './optimize.mjs';
 import { allHooksInstalled, setAllHooks } from './hooks-install.mjs';
-import { modelFor } from './llm.mjs';
+import { modelFor, providersChanged } from './llm.mjs';
+import { setOpenRouterKey } from './gateways.mjs';
 import { onDomain, domainView, domainModel, build as buildDomain, stop as stopDomain, brief, dropBrief, settleInterrupted, watchCommits, checkCommits, setAuto } from './domain.mjs';
 import { autostartSupported, autostartInstalled, setAutostart } from './autostart.mjs';
 import { onReplies, listReplies, okAll as okAllReplies, repliesAction, replyContext, sessionFolders } from './replies.mjs';
@@ -619,6 +620,14 @@ const server = http.createServer(async (req, res) => {
         if (req.method !== 'POST' && parts[2] && parts[3] === 'output') { const r = taskOutput(parts[2]); return send(res, r.error ? 404 : 200, r, req); }
         // the model and effort picker (GET .../models?pid=)
         if (req.method !== 'POST' && parts[2] === 'models') return send(res, 200, taskModels(u.searchParams.get('pid')), req);
+        // the OpenRouter key from the picker (gateways.mjs): POST .../models/openrouter { key } ('' forgets it); never sent back
+        if (req.method === 'POST' && parts[2] === 'models' && parts[3] === 'openrouter') {
+          if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
+          const b = JSON.parse(await readBody(req) || '{}');
+          const r = await setOpenRouterKey(typeof b.key === 'string' ? b.key : '');
+          providersChanged();
+          return send(res, r.error ? 400 : 200, r.error ? r : { ...r, ...taskModels(u.searchParams.get('pid')) }, req);
+        }
         if (req.method !== 'POST') return send(res, 200, listBoard({ pid: u.searchParams.get('pid'), lite: u.searchParams.get('lite') === '1', id: u.searchParams.get('id') }), req);
         if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
         const b = JSON.parse(await readBody(req) || '{}');

@@ -457,6 +457,11 @@ export const api = {
   boardLite: (pid?: string) => get<Board>(`/api/board?${pid ? `pid=${enc(pid)}&` : ''}lite=1`),
   // every installed CLI's models and effort levels, and what this project's tasks run on by default
   taskModels: (pid: string) => get<ModelData>('/api/board/models?pid=' + enc(pid)),
+  connectOpenRouter: async (key: string, pid: string | null) => {
+    const r = await post('/api/board/models/openrouter' + (pid ? '?pid=' + enc(pid) : ''), { key }), d = await r.json();
+    if (!r.ok) throw new Error(d.error || String(r.status));
+    return d as ModelData;
+  },
   addTask: async (b: { id?: string; text: string; pid?: string | null; mode: PermMode; autoRun: boolean; model?: string | null; effort?: string | null;
     // written on the Analytics page, which shows amounts in this unit
     scope?: 'analytics'; unit?: 'plan' | 'api' }) => {

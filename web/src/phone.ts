@@ -242,10 +242,13 @@ export class PhoneProject {
     this.addMsg = h('div', { class: 'ph-msg' }) as HTMLDivElement;
     const sw = permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, box: this.text });
     this.model = modelPick(() => this.models);
-    api.taskModels(this.pid).then(d => { this.models = d; this.model.paint(); }, () => {});
+    const models = () => api.taskModels(this.pid).then(d => { this.models = d; this.model.paint(); }, () => {});
+    models();
+    addEventListener('vz-models', models); // a maker connected in the picker
     const box = h('section', { class: 'ph-add' }, this.text, h('div', { class: 'ph-addrow' }, this.model.el, sw, attachButton(() => this.text), this.addBtn), sendTip(), this.addMsg);
     this.text.value = unstash('project:' + this.pid);
-    this.offDraft = keepDraft(() => stash('project:' + this.pid, this.text.value));
+    const offDraft = keepDraft(() => stash('project:' + this.pid, this.text.value));
+    this.offDraft = () => { removeEventListener('vz-models', models); offDraft(); };
     attachable(box);
     return box;
   }
