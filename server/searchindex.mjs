@@ -14,7 +14,7 @@ import { parseGeminiRecord, geminiQuickSkip, geminiLines } from './gemini.mjs';
 import { readable } from './sessioncopy.mjs';
 import { fold, inWord, parseQuery, snippet, findHits, ranges, slips } from './searchtext.mjs';
 
-const VERSION = 2; // raise it when what is indexed changes: the index is then built again
+const VERSION = 3; // raise it when what is indexed changes: the index is then built again
 const CHUNK = 8 * 1024 * 1024, MAX_LINE = 256 * 1024 * 1024, MAX_TEXT = 100e3;
 const DAY = 864e5;
 const WEIGHT = { title: 2.5, user: 1.4, text: 1 };

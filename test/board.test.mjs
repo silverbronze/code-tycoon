@@ -427,6 +427,16 @@ test('questions become the user\'s to-do; the answer resumes the session once', 
   assert.equal(answer(t.id, w.asks[0].id, 'Blue').error, 'already answered');
 });
 
+test('the answer to a question is the reply itself, and the prompt adds little to the task', async () => {
+  agent.task('[t-plain]', { text: 'There are two ways: a and b.\n\n{"status": "done", "tldr": "Two ways.", "summary": "Explained.", "answer": true, "asks": []}' });
+  const t = create({ text: '[t-plain] how is it installed?', pid: P.plainproj.pid, autoRun: true }).task;
+  const r = await settle(t.id);
+  assert.deepEqual([r.state, r.answer, r.tldr], ['done', 'There are two ways: a and b.', 'Two ways.']);
+  const { boardTurn } = await import('../server/boardprompt.mjs'), p = agent.runs('[t-plain]')[0].prompt;
+  assert.equal(boardTurn(p).text, '[t-plain] how is it installed?', 'the page shows only your words');
+  assert.ok(p.length < 2600, 'the board wrote ' + p.length + ' characters around the task');
+});
+
 // regression: the project's folder had been renamed when the answer came: the answer was saved, the
 // session never started, and the task stayed under Needs you with nothing left to answer
 test('a task with every question answered never stays under Needs you', async () => {
