@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { db, kvGet, kvSet } from './db.mjs';
 import { planUsage, planUsageNow } from './planshare.mjs';
-import { PORT, TRANSCRIPT_DIRS, transcriptSlug, rel } from './paths.mjs';
+import { PORT, TRANSCRIPT_DIRS, transcriptSlug, rel, projectId } from './paths.mjs';
 import { CODEX_DIRS, isCodexFile, codexCwd, codexSlug } from './codex.mjs';
 import { startCopies } from './sessioncopy.mjs';
 import { GEMINI_DIR, isGeminiFile, geminiCwd, geminiSlug } from './gemini.mjs';
@@ -36,6 +36,8 @@ import { setPermBase } from './permrun.mjs';
 import { toMode } from './permmodes.mjs';
 import { onBoard, listBoard, seeTasks, taskModels, taskOfSession, pendingTask, taskSession, taskFolders, foldersOfSession, taskOfFolder, sessionRuns, refreshProjectNames, create as createTask, boardAction, taskOutput, taskContext, askContext, getShip, putShip, detectShip } from './board.mjs';
 import { suggestNext } from './suggest.mjs';
+import { taskSaid } from './board.mjs';
+import { docsOf, findDoc, rawDoc, readDoc, wroteIn } from './docview.mjs';
 import { shotFile, headSha, SELF_ROOT } from './ship.mjs';
 import { voiceStatus, voiceCommand } from './voice.mjs';
 import { saveAttachment, ATTACH_MAX } from './attach.mjs';
@@ -505,10 +507,28 @@ const server = http.createServer(async (req, res) => {
         const sid = decodeURIComponent(parts[2]);
         const ver = u.searchParams.get('ver');
         if (ver && ver === conversationVersion(sid)) return send(res, 200, { same: true }, req);
-        const c = conversation(sid, { limit: Math.min(5000, Math.max(50, Number(u.searchParams.get('limit')) || 400)), known: taskSession(sid) });
+        const c = conversation(sid, { limit: Infinity, known: taskSession(sid) });
         if (!c) { const p = pendingConversation(sid) || pendingTask(sid); return p ? send(res, 200, p, req) : send(res, 404, { error: 'not found' }, req); }
         c.state = openSessions(c.session.pid).find(x => x.id === sid)?.state || (sessionRuns(sid) ? 'working' : null);
+        // at rest: the documents it wrote, over all of it, not only the part this page gets
+        if (c.state !== 'working' && c.state !== 'needs-you') c.docs = await docsOf(c.messages, foldersOfSession(sid) || sessionFolders(sid), taskSaid(sid));
+        c.messages = c.messages.slice(-Math.min(5000, Math.max(50, Number(u.searchParams.get('limit')) || 400)));
         return send(res, 200, c, req);
+      }
+      // a file a session wrote or named (docview.mjs): ?sid=&path=, &ver= its mtime (same: true while it is
+      // unchanged), &raw=1 its bytes, &download=1 as a download
+      if (parts[1] === 'doc' && req.method === 'GET') {
+        const q = u.searchParams, sid = q.get('sid') || '', dirs = foldersOfSession(sid) || sessionFolders(sid);
+        if (!dirs?.length) return send(res, 404, { error: 'The folder of this session is not known.' }, req);
+        const f = await findDoc(dirs, q.get('path'), () => wroteIn(conversation(sid, { limit: Infinity, known: taskSession(sid) })?.messages || [], dirs.at(-1)));
+        if (!f.file) return send(res, 404, f, req);
+        if (q.get('raw')) {
+          const r = rawDoc(f, q.get('download') === '1');
+          if (!r) return send(res, 413, { error: 'This file is larger than 25 MB.' }, req);
+          res.writeHead(200, r.headers); return res.end(r.body);
+        }
+        const d = readDoc(f);
+        return send(res, 200, q.get('ver') === String(d.mtime) ? { same: true } : { ...d, pid: taskSession(sid)?.pid || projectId(dirs.at(-1)) }, req);
       }
       // where the folder of a session (?sid=) or a board task (?task=) stands in git (gitstatus.mjs);
       // &trees=1: with the files its work touches and the repo's worktrees

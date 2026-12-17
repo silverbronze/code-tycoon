@@ -62,7 +62,7 @@ export class Tracker<T> {
 
 // The home, a task and a session open the moment they are clicked: the page is the answer, and what it
 // reads for itself is not the link's work (a sweep ran over the row just left).
-export const opensPage = (href: string | null) => !!href && /^#(\/?$|\/task\/|\/p\/[^/]+\/chat\/)/.test(href);
+export const opensPage = (href: string | null) => !!href && /^#(\/?$|\/task\/|\/doc\/|\/p\/[^/]+\/chat\/)/.test(href);
 
 // ---- DOM glue ----
 

@@ -10,7 +10,7 @@ import { analyticsHash } from './analytics';
 import { TaskSidebar } from './sidebar';
 import { Tabs } from './tabs';
 import { TaskPage } from './taskpage';
-import { projectRoute, taskRoute } from './routes';
+import { docRoute, projectRoute, taskRoute } from './routes';
 import { installMotion, turnPage } from './motion';
 import { installScrollHold } from './util';
 import { lastPage, notePage } from './place';
@@ -36,6 +36,7 @@ const desktopOverview = () => import('./overview').then(m => m.Overview);
 const desktopCity = () => import('./cityview').then(m => m.CityView);
 // one session as a conversation: plain DOM, so phones get it too
 const chatView = () => import('./chat').then(m => m.ChatView);
+const docPage = () => import('./docpage').then(m => m.DocPage);
 
 // The addresses: routes.ts (projects) and analytics.ts. The city and the maps are desktop views.
 async function route() {
@@ -57,6 +58,16 @@ async function route() {
     show(() => new TaskPage(app, task), 'task:' + task, TaskPage);
     return;
   }
+  // #/doc/<sid>/<path>: a file a session wrote or named (docpage.ts)
+  const doc = docRoute(location.hash);
+  if (doc) {
+    const id = 'doc:' + doc.sid + ':' + doc.path;
+    if (viewPid === id && viewKind === 'doc' && view) return;
+    const my = ++seq;
+    const Kind = await busyWhile(docPage());
+    if (my === seq) show(() => new Kind(app, doc.sid, doc.path), id, 'doc');
+    return;
+  }
   const r = projectRoute(location.hash);
   const pid = r?.pid ?? null, sid = r?.sid ?? null;
   const phone = isPhone();
@@ -73,10 +84,10 @@ async function route() {
   show(() => pid ? new Kind(app, pid, sid) : new Kind(app), id, key);
 }
 // how deep a page sits: going to a shallower one slides back
-const depth = (key: unknown) => key === PhoneHome ? 0 : key === 'chat' || key === 'city' ? 2 : 1;
+const depth = (key: unknown) => key === PhoneHome ? 0 : key === 'doc' ? 3 : key === 'chat' || key === 'city' ? 2 : 1;
 function show(make: () => View, pid: string | null, key: unknown) {
   const first = !view, at = location.hash;
-  const beside = !isPhone() && (key === PhoneHome || key === PhoneProject || key === TaskPage || key === 'chat');
+  const beside = !isPhone() && (key === PhoneHome || key === PhoneProject || key === TaskPage || key === 'chat' || key === 'doc');
   let back = depth(key) < depth(viewKind);
   if (beside) {
     tabs ||= new Tabs(app);

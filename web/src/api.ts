@@ -392,7 +392,9 @@ export type Conversation = {
     // a board task's session in an untracked project: read from its file, in no other list
     unindexed?: boolean };
   total: number; messages: ConvMsg[]; ver: string; state: string | null;
+  docs?: { path: string; title: string }[]; // once it rests: what it wrote to be read (server/docview.mjs)
 };
+export type Doc = { path: string; name: string; kind: 'md' | 'text' | 'html' | 'pdf' | 'image' | 'other'; size: number; mtime: number; text?: string; cut?: boolean; pid: string | null };
 
 export const api = {
   nextPreview: (sid: string, prompt: string, warm = false) => get<NextPreview>(`/api/session/${enc(sid)}/next?prompt=${enc(prompt.slice(0, 2000))}${warm ? '&warm=1' : ''}`),
@@ -401,6 +403,8 @@ export const api = {
     if (!r.ok || d.error) throw new Error(d.error || String(r.status));
     return d as { ok: true; mode: 'continue' | 'fresh'; why: string; sid: string | null };
   },
+  doc: (sid: string, path: string, ver?: number) => get<Doc | { same: true }>(`/api/doc?sid=${enc(sid)}&path=${enc(path)}${ver ? '&ver=' + ver : ''}`),
+  docRaw: (sid: string, path: string) => `/api/doc?sid=${enc(sid)}&path=${enc(path)}&raw=1`,
   conversation: (sid: string, limit = 400, ver = '') => get<Conversation | { same: true }>(`/api/session/${enc(sid)}/conversation?limit=${limit}${ver ? '&ver=' + enc(ver) : ''}`),
   // where the folder of a session or a task stands in git (gitchip.ts)
   // trees: with the files its work touches and the repo's worktrees (the popup)

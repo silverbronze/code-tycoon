@@ -4,7 +4,9 @@ type Child = Node | string | null | false;
 
 // Markdown as DOM, never as HTML: fenced code, headings, lists, quotes, tables, paragraphs,
 // and inline **bold**, *italic*, `code` and [links](url).
-export function md(src: string): Node[] {
+// flow: a document, whose lines are wrapped for an editor: they run on, as Markdown says. In a
+// session's words each line break is meant.
+export function md(src: string, flow = false): Node[] {
   const out: Node[] = [], lines = src.replace(/\r\n/g, '\n').split('\n');
   const isTable = (l: string) => /^\s*\|.*\|\s*$/.test(l);
   const isList = (l: string) => /^\s*([-*+]|\d+[.)])\s+/.test(l);
@@ -32,7 +34,7 @@ export function md(src: string): Node[] {
     if (/^\s*>/.test(l)) {
       const q: string[] = [];
       for (; i < lines.length && /^\s*>/.test(lines[i]); i++) q.push(lines[i].replace(/^\s*>\s?/, ''));
-      out.push(h('blockquote', {}, ...md(q.join('\n'))));
+      out.push(h('blockquote', {}, ...md(q.join('\n'), flow)));
       continue;
     }
     if (isList(l)) {
@@ -49,21 +51,37 @@ export function md(src: string): Node[] {
         } else break;
       }
       const start = ordered ? parseInt(l.trim(), 10) : 1;
-      out.push(h(ordered ? 'ol' : 'ul', start > 1 ? { start } : {}, ...items.map(t => h('li', {}, ...inline(t.text), ...(t.sub.length ? md(t.sub.join('\n')) : [])))));
+      out.push(h(ordered ? 'ol' : 'ul', start > 1 ? { start } : {}, ...items.map(t => h('li', {}, ...inline(t.text), ...(t.sub.length ? md(t.sub.join('\n'), flow) : [])))));
       continue;
     }
     const para: string[] = [];
     for (; i < lines.length && lines[i].trim() && !/^\s*(```|~~~|#{1,6}\s|>)/.test(lines[i]) && !isTable(lines[i]) && !isList(lines[i]); i++) para.push(lines[i]);
     const p = h('p', {});
+    if (flow) para.splice(0, para.length, ...joined(para));
     para.forEach((t, k) => { if (k) p.appendChild(h('br', {})); inline(t).forEach(n => { if (n) p.append(n); }); });
     out.push(p);
   }
   return out;
 }
 
+// lines that run on become one; two spaces or a backslash at the end keep the break
+export function joined(lines: string[]): string[] {
+  const out: string[] = [];
+  let on = false;
+  for (const l of lines) {
+    const t = l.replace(/(\s+|\\)$/, '');
+    if (on) out[out.length - 1] += ' ' + t.trimStart(); else out.push(t);
+    on = !/( {2,}|\\)$/.test(l);
+  }
+  return out;
+}
+
 function inline(s: string): Child[] {
-  return s.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\)|(?<![\w*])\*[^*\n]+\*(?![\w*]))/).map(p => {
+  return s.split(/(!\[[^\]\n]*\]\([^)\s]+\)|`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\)|(?<![\w*])\*[^*\n]+\*(?![\w*]))/).map(p => {
     if (!p) return null;
+    // a picture: its words, and where it is (docpage.ts shows it)
+    const img = /^!\[([^\]]*)\]\(([^)\s]+)\)$/.exec(p);
+    if (img) return h('span', { class: 'ch-link', title: img[2], 'data-img': img[2] }, img[1] || img[2].split('/').pop()!);
     if (p.length > 2 && p.startsWith('`') && p.endsWith('`')) return h('code', {}, p.slice(1, -1));
     if (p.length > 4 && p.startsWith('**') && p.endsWith('**')) return h('b', {}, p.slice(2, -2));
     const a = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(p);

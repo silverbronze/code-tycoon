@@ -1,0 +1,39 @@
+/* one file on a page of its own (docpage.ts); the frame is the session page's (chat.css) */
+.docpage .ch-col { padding-top: 24px; }
+.docpage .ph-top { flex: none; margin: 0; padding-left: 8px; padding-right: 12px; }
+.docpage .ph-back { display: grid; place-items: center; text-decoration: none; }
+.docpage .ph-name { flex: 1; font-size: 16px; }
+.doc-body { font-size: 15px; padding: 0; }
+.doc-body > h3:first-child { font-size: 1.5em; }
+.doc-body .ch-pre { max-height: none; font-size: 13px; }
+/* a table keeps its columns readable on a phone and scrolls by itself */
+.doc-body .ch-tblw table { font-size: 14px; }
+.doc-body .ch-tblw :is(th, td) { min-width: 72px; }
+.doc-code { margin: 0; font: 13px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
+.doc-img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+.doc-frame { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+.docpage.framed .ch-col { max-width: none; height: 100%; padding: 0; box-sizing: border-box; }
+.docpage.framed .doc-body { height: 100%; }
+.doc-none { color: var(--muted); padding: 24px 0; }
+.doc-none ul { margin: 12px 0 0; padding: 0; list-style: none; }
+.doc-none li a { display: block; padding: 12px 0; overflow-wrap: anywhere; }
+.doc-facts { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-facts.warn { color: var(--red); white-space: normal; }
+.doc-acts { display: contents; }
+.docpage .ch-cmeta .chip { height: 28px; font-size: 12px; text-decoration: none; flex: none; }
+.docpage .ch-cmeta { flex-wrap: nowrap; }
+.docpage .ch-cmeta::before { content: none; }
+.doc-jump { border: 0; background: none; padding: 0; font: inherit; color: var(--text); text-decoration: underline; text-align: left; cursor: pointer; }
+@media (pointer: coarse) { .docpage .ch-cmeta .chip { height: 44px; font-size: 14px; } }
+
+/* names of files in a conversation, and the documents a session wrote */
+.doc-link { color: inherit; text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 3px; }
+.doc-link:hover { text-decoration-color: currentColor; }
+.cv-docs { display: flex; flex-direction: column; gap: 8px; padding: 12px 0 8px 20px; }
+.cv-doc { display: flex; align-items: center; gap: 12px; min-height: 52px; max-width: 520px; box-sizing: border-box; padding: 8px 14px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--panel-solid); color: var(--text); text-decoration: none; }
+.cv-doc:hover { border-color: var(--text); }
+.cv-doc > span { flex: 1; min-width: 0; }
+.cv-doc b, .cv-doc small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-doc b { font-size: 14px; font-weight: 600; }
+.cv-doc small { color: var(--muted); font-size: 12px; }
+.cv-doc i { font-style: normal; font-size: 13px; font-weight: 600; }

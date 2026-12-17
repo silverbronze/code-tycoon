@@ -9,6 +9,8 @@
 // No three.js here: the phone uses this too.
 import './conv.css';
 import './term.css';
+import './docpage.css';
+import { fileIn, fileLink, linkFiles } from './filelink';
 import { api, type Conversation, type ConvMsg } from './api';
 import { h, morph, every, heldBy, keepPlace, shortTime, scrollerOf, skeleton } from './util';
 import { md } from './md';
@@ -20,7 +22,7 @@ import type { Term } from './taskstate';
 import { keepConv, keptConv } from './convcache';
 import { keepRead, endOf, endWords, foldTurns, keyOf, thoughtWords, callArg, cutRows, resultWords, elapsed, type Ended, type Fold, type Step, type ToolMsg } from './convfold';
 
-type Opts = { from: number; live: boolean; pid: string | null; term?: boolean };
+type Opts = { from: number; live: boolean; pid: string | null; sid?: string | null; term?: boolean };
 type Child = Node | string | null | false;
 
 const chevron = () => { const s = h('span', { class: 'cv-chev', 'aria-hidden': 'true' }); s.innerHTML = '<svg viewBox="0 0 16 16" width="12" height="12"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'; return s; };
@@ -73,7 +75,7 @@ export class ConvList {
   private msg(m: ConvMsg, i: number, o: Opts): Child {
     const key = keyOf(m, i);
     if (m.k === 'user') return this.prompt(key, m.text, m.ts, !!m.queued);
-    if (m.k === 'text') return h('div', { class: 'cv-text' + (m.summed ? ' summed' : ''), 'data-key': key }, ...md(m.text));
+    if (m.k === 'text') return h('div', { class: 'cv-text' + (m.summed ? ' summed' : ''), 'data-key': key }, ...linkFiles(md(m.text), o.sid));
     if (m.k === 'handoff') {
       const on = this.open.has(key);
       return h('div', { class: 'cv-hand', 'data-key': key },
@@ -104,7 +106,7 @@ export class ConvList {
   private line(m: ConvMsg, i: number, o: Opts): Child {
     const key = keyOf(m, i);
     if (m.k === 'user') return this.you(key, m.text);
-    if (m.k === 'text') return h('div', { class: 'cv-text', 'data-key': key }, ...md(m.text));
+    if (m.k === 'text') return h('div', { class: 'cv-text', 'data-key': key }, ...linkFiles(md(m.text), o.sid));
     if (m.k === 'note') return h('div', { class: 'cv-step tm-quiet none', 'data-key': key }, m.text);
     if (m.k === 'think') return h('div', { class: 'cv-step tm-quiet none', 'data-key': key }, thoughtWords(m.ms), m.text ? h('div', { class: 'cv-thought' }, ...md(m.text)) : null);
     if (m.k !== 'tool') return this.msg(m, i, o);
@@ -112,7 +114,7 @@ export class ConvList {
     const arg = cutRows(callArg(m), 4), on = this.open.has(key);
     const out = (cls: string, ...kids: Child[]) => h('div', { class: 'tm-out' + cls }, ...kids);
     return h('div', { class: 'cv-step ' + (end === 'live' ? 'live' : end === 'failed' ? 'bad' : end ? 'warn' : 'ok'), 'data-key': key },
-      h('div', { class: 'tm-cmd' }, h('b', {}, m.name), arg.text ? h('span', { class: m.tool === 'Agent' ? 'cv-plain' : 'cv-mono' }, on ? callArg(m) : arg.text + (arg.more ? '…' : '')) : null),
+      h('div', { class: 'tm-cmd' }, h('b', {}, m.name), arg.text ? h('span', { class: m.tool === 'Agent' ? 'cv-plain' : 'cv-mono' }, named(m, o.sid) || (on ? callArg(m) : arg.text + (arg.more ? '…' : ''))) : null),
       m.tool === 'TodoWrite' ? out('', pre(m.input.replace(/^\[x\]/gm, '☒').replace(/^\[[~ ]\]/gm, '☐')))
         : end === 'live' ? out('', 'Running…')
         : end === 'stopped' && !m.out ? out('', 'Stopped')
@@ -153,7 +155,7 @@ export class ConvList {
     // a command with no description is only in its box, not twice
     const title = shell && s.input.replace(/\s+/g, ' ').trim().startsWith(s.title) ? '' : s.title;
     return h('div', { class: 'cv-step cv-in ' + dot, 'data-key': key },
-      h('div', { class: 'cv-head' }, h('b', {}, s.name), title ? h('span', { class: shell || s.tool === 'Agent' ? 'cv-plain' : 'cv-mono' }, title) : null,
+      h('div', { class: 'cv-head' }, h('b', {}, s.name), title ? h('span', { class: shell || s.tool === 'Agent' ? 'cv-plain' : 'cv-mono' }, named(s, o.sid) || title) : null,
         s.add ? h('span', { class: 'cv-add' }, '+' + s.add) : null, s.del ? h('span', { class: 'cv-del' }, '−' + s.del) : null),
       ...this.body(s, key, end));
   }
@@ -195,6 +197,21 @@ export class ConvList {
       h('div', { class: `cv-io ${cls}` + (on ? ' open' : this.cut.has(key) ? ' more' : ''), 'data-cut': key,
         onclick: () => { if (!selecting() && (on || this.cut.has(key))) this.toggle(key); } }, body));
   }
+}
+
+// the file a call read or wrote, as a link to its page
+const FILES = new Set(['Read', 'Write', 'Edit', 'MultiEdit']);
+function named(t: ToolMsg, sid?: string | null) {
+  const f = sid && FILES.has(t.tool) ? fileIn(t.title.replace(/ \((from line|lines) [^)]*\)$/, '')) : null;
+  return f ? fileLink(sid!, f, t.title) : null;
+}
+// under a conversation that rests: what it wrote to be read, one card each
+export function docCards(sid: string | null, docs: Conversation['docs']): Child {
+  return !sid || !docs?.length ? null : h('div', { class: 'cv-docs', 'data-key': 'docs' }, ...docs.map(d => {
+    const a = fileLink(sid, d.path, h('span', {}, h('b', {}, d.title), d.title === d.path ? null : h('small', {}, d.path)), 'cv-doc');
+    a.append(h('i', { 'aria-hidden': 'true' }, 'Open'));
+    return a;
+  }));
 }
 
 const pre = (s: string) => h('pre', {}, s);
@@ -319,7 +336,8 @@ export class ConvBox {
         this.limit += 1000; if (this.data) this.data.ver = ''; const keep = this.el.scrollHeight - this.el.scrollTop;
         this.load().then(() => { this.el.scrollTop = this.el.scrollHeight - keep; });
       } }, `Show earlier messages (${more})`) : null,
-      ...(d?.messages.length ? this.conv.nodes(d.messages, { from: more, live: this.t.live, pid: this.t.pid, term }) : [term ? this.conv.you('first', this.t.text) : this.conv.prompt('first', this.t.text, null)]),
+      ...(d?.messages.length ? this.conv.nodes(d.messages, { from: more, live: this.t.live, pid: this.t.pid, sid: this.t.sid, term }) : [term ? this.conv.you('first', this.t.text) : this.conv.prompt('first', this.t.text, null)]),
+      this.t.live ? null : docCards(this.t.sid, d?.docs),
       term ? h('div', { class: 'cv-work', 'data-key': 'working' }, thinking(this.t.sid || this.t.text.slice(0, 40), this.t.stage || 'Claude is working on it'), h('span', { class: 'tm-meta' }, this.meta())) :
       this.t.live ? h('div', { class: 'cv-work', 'data-key': 'working' }, thinking(this.t.sid || this.t.text.slice(0, 40), this.t.stage || 'Claude is working on it'), this.t.stage ? h('span', {}, ' · ' + this.t.stage) : null) :
       this.t.end ? h('div', { class: 'cv-step cv-state ' + this.t.end.dot, 'data-key': 'state' }, this.t.end.text) : null);
