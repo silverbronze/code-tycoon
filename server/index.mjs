@@ -850,6 +850,8 @@ const server = http.createServer(async (req, res) => {
       return send(res, 404, { error: 'not found' }, req);
     }
     // static (production build)
+    // code of an older build: gone, not the page in its place (the app then loads anew, web/src/line.ts)
+    if (parts[0] === 'assets' && !fs.existsSync(path.join(DIST, ...parts))) { res.writeHead(404, { 'content-type': 'text/plain', 'cache-control': 'no-store' }); return res.end('not found'); }
     let f = path.join(DIST, u.pathname === '/' ? 'index.html' : u.pathname);
     if (!f.startsWith(DIST) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) f = path.join(DIST, 'index.html');
     if (!fs.existsSync(f)) { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('Run `npm run build` first, or use `npm run dev`.'); }
@@ -864,7 +866,7 @@ const wss = new WebSocketServer({ server, path: '/ws', verifyClient: ({ req }) =
 wss.on('error', () => {}); // ws re-emits the http server's errors; handled on `server` below
 wss.on('connection', ws => {
   clients.add(ws);
-  ws.on('message', m => { try { const j = JSON.parse(m); if (j.type === 'subscribe') { ws.pid = j.pid || null; ws.quiet = !!j.quiet; } } catch {} });
+  ws.on('message', m => { try { const j = JSON.parse(m); if (j.type === 'subscribe') { ws.pid = j.pid || null; ws.quiet = !!j.quiet; } else if (j.type === 'ping') ws.send('{"type":"pong"}'); } catch {} });
   ws.on('close', () => clients.delete(ws));
 });
 
