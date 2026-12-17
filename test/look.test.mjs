@@ -66,3 +66,15 @@ test('arrows of what opens are drawn by arrow()', () => {
   for (const f of fs.readdirSync(dir).filter(f => /\.(ts|css)$/.test(f) && f !== 'schematic.ts')) fs.readFileSync(new URL(f, dir), 'utf8').split('\n').forEach((l, i) => { if (/[▸▾▴◂]/.test(l.replace(/\/\/.*/, ''))) bad.push(`${f}:${i + 1}`); });
   assert.deepEqual(bad, []);
 });
+
+// regression: the mode in use was marked with a thick bar at its side; a menu marks what is picked with a tick
+test('no menu marks the picked one with a bar', () => {
+  for (const f of ['permcard.css', 'modelpick.css', 'stopask.css']) assert.doesNotMatch(read(f), /box-shadow: inset [1-9]\d*px 0 0/, f);
+});
+
+// regression: the mic, Attach and git icons stood in boxes of their own, with Merge between them
+test('the icons by a prompt box are bare and stand together, the buttons after them', () => {
+  assert.match(read('styles.css'), /\.icon-btn \{[^}]*border: 0;[^}]*background: none;/);
+  assert.match(read('voice.css'), /\.vc\.docked \.vc-btn \{[^}]*border: 0;[^}]*background: none;/);
+  assert.match(read('board.ts'), /this\.barOpts, this\.icons, h\('div', \{ class: 'tp-acts' \}/);
+});

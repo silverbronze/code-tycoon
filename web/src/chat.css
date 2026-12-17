@@ -56,7 +56,6 @@
 .ch-ttl { flex-basis: 0; }
 .ch-git { flex: 0 0 100%; min-width: 0; display: flex; }
 .ch-git:not(:has(> :not([style*="none"]):not([hidden]))) { display: none; }
-.ch-git .chip { height: 32px; max-width: 100%; }
 /* the desktop: every control on one line, and under it, the whole width, where the prompt goes and
    why. Beside the controls it was cut off after a few words */
 @media (min-width: 641px) {
@@ -64,7 +63,6 @@
   .ch-cmeta > .send-tip { margin-left: auto; }
   .ch-cmeta .ch-hint { order: 2; flex: 0 0 100%; height: 18px; line-height: 18px; }
 }
-.ch-cmeta .git-chip { height: 26px; font-size: 12px; }
 
 @media (max-width: 640px) {
   .ch-col { padding: 12px 12px 40px; }
@@ -90,15 +88,15 @@
   .ch-rcol, .ch-reply > .ch-rline { padding: 8px 10px; }
   .ch-rcol .chip { height: 40px; min-width: 64px; justify-content: center; }
 }
-.ch-attach { flex: none; min-height: 32px; border: 1px solid var(--line-2); background: none; color: var(--text); border-radius: 8px; padding: 6px 10px; font-family: inherit; font-size: 13px; cursor: pointer; }
-.ch-attach:hover { border-color: var(--text); }
+.ch-cbox .icon-btn, .ch-cbox .vc.docked .vc-btn { height: 32px; }
 /* phone: the text takes the whole width and the buttons sit under it, Attach always bottom left.
    Beside the text, Attach moved sideways whenever Send changed its words (Continue, Start fresh). */
 @media (max-width: 760px) {
   .ch-cbox { padding: 6px 8px 8px; }
   .ch-cbox > .ch-input { flex: 1 0 100%; padding: 4px; }
   .ch-cbox > .ch-send { margin-left: auto; }
-  .ch-cbox .ch-attach, .ch-cbox > .ch-send { height: 40px; padding: 0 14px; font-size: 14px; }
+  .ch-cbox .icon-btn, .ch-cbox > .ch-send { height: 40px; font-size: 14px; }
+  .ch-cbox > .ch-send { padding: 0 14px; }
 }
 
 /* round buttons over the conversation: to its start, to its latest message */

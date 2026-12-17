@@ -44,7 +44,7 @@ export class DocPage {
     this.ta = h('textarea', { class: 'ch-input', rows: 1, 'data-k': this.key, 'aria-label': 'Write to the session about this file', placeholder: 'Say what to do with it…', ...enterSends(() => this.send()) });
     this.sendBtn = h('button', { class: 'ch-send', title: `Send to the session that wrote it (${SEND_KEY})`, onclick: () => this.send() }, 'Send');
     const foot = h('div', { class: 'ch-compose' }, h('div', { class: 'ch-ccol' },
-      h('div', { class: 'ch-cbox' }, this.ta, h('span', { class: 'vc-slot' }), attachButton(() => this.ta, 'ch-attach'), this.sendBtn),
+      h('div', { class: 'ch-cbox' }, this.ta, h('div', { class: 'box-icons' }, h('span', { class: 'vc-slot' }), attachButton(() => this.ta)), this.sendBtn),
       h('div', { class: 'ch-cmeta' }, this.facts, this.acts, sendTip())));
     this.root = h('div', { class: 'chat docpage', role: 'main' },
       isPhone() ? h('header', { class: 'ph-top' }, h('a', { class: 'ph-back', href: '#/', title: 'Back', 'aria-label': 'Back', onclick: goBack }, '←'), h('h1', { class: 'ph-name', title: path }, name)) : null,
