@@ -143,6 +143,13 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .ph-fin { margin-top: 18px; display: flex; flex-direction: column; gap: 8px; }
 .ph-fin-h { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-solid); font: 600 16px var(--ui); color: var(--text); text-align: left; cursor: pointer; }
 .ph-fin-h:active { background: rgba(0, 0, 0, 0.05); }
+.ph-fin-all { display: flex; justify-content: flex-end; }
+/* the desktop's home opens with the cursor in its box: the hint stays until something is typed */
+.phone.home .bd-compose .bd-text:focus::placeholder { color: var(--muted); }
+/* finished, not opened yet (unread.ts) */
+.phone-board :is(.bd-task-row, .bd-item.folded).unread { background: #f1f1f1; }
+.bd-proj > .un-dot { margin-left: 7px; vertical-align: 1px; }
+.un-dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text); }
 .ph-fin-arrow { width: 14px; color: var(--muted); }
 .ph-fin-n { margin-left: auto; font: 13px var(--mono); color: var(--dim); }
 /* home: a plan limit nearly used up (the only number a phone shows) */

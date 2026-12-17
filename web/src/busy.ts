@@ -60,6 +60,10 @@ export class Tracker<T> {
   private shownCount() { let n = 0; for (const j of this.jobs.values()) if (j.shown) n++; return n; }
 }
 
+// The home, a task and a session open the moment they are clicked: the page is the answer, and what it
+// reads for itself is not the link's work (a sweep ran over the row just left).
+export const opensPage = (href: string | null) => !!href && /^#(\/?$|\/task\/|\/p\/[^/]+\/chat\/)/.test(href);
+
 // ---- DOM glue ----
 
 const CONTROL = 'button, a[href], [role=button], [role=switch], select, input[type=checkbox], input[type=radio], .chip';
@@ -187,6 +191,7 @@ export function installBusy() {
   const t = tracker;
   const note = (target: EventTarget | null) => {
     const el = target instanceof Element ? target.closest(CONTROL) : null;
+    if (el && opensPage(el.getAttribute('href'))) { t.release(); return; }
     if (el && !(el as HTMLButtonElement).disabled) t.clicked(spotOf(el));
   };
   addEventListener('pointerdown', press, true);

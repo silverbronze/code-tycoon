@@ -192,6 +192,8 @@ export function listReplies() {
       follow: f ? { state: f.state, prompt: f.prompt, at: f.at, error: f.error || null,
         asks: (f.asks || []).filter(a => a.answer == null).map(a => ({ id: a.id, tool: a.tool, cmd: a.cmd, detail: a.detail, why: a.why })) } : null,
       perm: permMode(permOf(s.id)),
+      // false: unread, the user has not opened it since this turn ended
+      seen: Math.max(kvGet('reply-seen:' + s.id) || 0, kvGet('unread-since') || 0) >= Math.max(s.last_ts, f?.at || 0),
       canFollow: !codex && provider() === 'claude' && !!tail?.cwd && fs.existsSync(tail.cwd) });
   }
   return { replies: out };
@@ -219,6 +221,10 @@ export function ok(sid) {
   if (f && f.state !== 'running') drop(sid, f);
   changed();
   return { ok: true };
+}
+// The user has looked at these: not unread any more, but still listed (OK takes them off)
+export function seeReplies(sids) {
+  for (const sid of sids) kvSet('reply-seen:' + sid, Date.now());
 }
 // "OK" on every card at once
 export function okAll() {

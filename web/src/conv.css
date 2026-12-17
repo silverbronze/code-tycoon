@@ -154,6 +154,6 @@
   .cv-box { padding: 0 10px 10px; max-height: 45vh; overscroll-behavior: auto; }
 }
 /* a conversation on its way: only a slow one shows a placeholder, a quick one comes with the page */
-.cv-wait, .ch-loading { animation: vz-late 0.3s 0.5s both; }
+.cv-wait, .ch-loading { animation: vz-late 0.4s 1.5s both; }
 .cv-wait { max-width: 560px; padding-top: 12px; }
 @keyframes vz-late { from { opacity: 0; } }

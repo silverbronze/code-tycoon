@@ -10,16 +10,21 @@ export const stopButton = (label: string, disabled: boolean, onclick: (b: HTMLEl
   h('button', { type: 'button', class: 'stop-btn', disabled, title: label, 'aria-label': label, 'aria-haspopup': 'dialog',
     onclick: (e: Event) => { e.stopPropagation(); onclick(e.currentTarget as HTMLElement); } }, h('i', { 'aria-hidden': 'true' }));
 
+// Stop's question is red and Enter keeps the work going; any other (unread.ts) is plain and Enter says yes.
+export const askStop = (anchor: HTMLElement, key: string, q: { title: string; text: string }, yes: () => void) =>
+  askFirst(anchor, key, { ...q, yes: 'Stop', no: 'Keep going', red: true }, yes);
+
 // key: what it would stop. A second press on the same button takes the question back.
-export function askStop(anchor: HTMLElement, key: string, q: { title: string; text: string }, yes: () => void) {
+export function askFirst(anchor: HTMLElement, key: string, q: { title: string; text?: string; yes: string; no: string; red?: boolean }, yes: () => void) {
   const again = open?.key === key;
   open?.close();
   if (again) return;
-  const keep = h('button', { type: 'button', class: 'chip', onclick: () => { close(); back(); } }, 'Keep going');
+  const keep = h('button', { type: 'button', class: 'chip', onclick: () => { close(); back(); } }, q.no);
+  const go = h('button', { type: 'button', class: 'chip ' + (q.red ? 'stop-yes' : 'go'), onclick: () => { close(); yes(); } }, q.yes);
   // data-key: the click feedback (busy.ts) must not look for this button elsewhere once it is gone
   const el = h('div', { class: 'stop-ask', role: 'alertdialog', 'aria-label': q.title, 'data-key': 'stop-ask' },
-    h('b', {}, q.title), h('p', {}, q.text),
-    h('div', { class: 'stop-acts' }, keep, h('button', { type: 'button', class: 'chip stop-yes', onclick: () => { close(); yes(); } }, 'Stop')));
+    h('b', {}, q.title), q.text ? h('p', {}, q.text) : null,
+    h('div', { class: 'stop-acts' }, keep, go));
   const back = () => { if (anchor.isConnected) anchor.focus({ preventScroll: true }); };
   const place = () => {
     if (!anchor.isConnected) return; // redrawn under it: it stays where it was
@@ -40,7 +45,7 @@ export function askStop(anchor: HTMLElement, key: string, q: { title: string; te
   document.body.append(el);
   open = { key, title: q.title, close };
   place();
-  keep.focus({ preventScroll: true }); // Enter by habit keeps it going
+  (q.red ? keep : go).focus({ preventScroll: true }); // Enter by habit keeps it going
 }
 // The work it asks about ended, or went on to something else (a run that now ships): the question
 // goes, or its Stop would end what nobody asked about. now: the question that key would ask now.

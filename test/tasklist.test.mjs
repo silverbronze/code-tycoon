@@ -6,6 +6,7 @@ const { titleOf, chipOf, ofTask, isOf, termOf, dotOf, shipNowTip, queuedLine, ca
 const { pendingTask, withPending, onSent, tellSent, outbox, takeLost } = await import('../web/src/sending.ts');
 const { isFinished } = await import('../web/src/taskstate.ts');
 const { finishedCount } = await import('../web/src/phonelist.ts');
+const { keepConv, keptConv } = await import('../web/src/convcache.ts');
 const { sideList, homeless } = await import('../web/src/sidelist.ts');
 const { taskHash, taskRoute, projectRoute } = await import('../web/src/routes.ts');
 
@@ -58,6 +59,21 @@ test('a request of Claude\'s puts its task or session under Needs you, once, unt
   const lone = p(null, { kind: 'session', sid: null });
   assert.ok(homeless(lone));
   assert.deepEqual(at([lone]).needs, []);
+});
+
+test('a finished task or session that was not opened yet is unread, nothing else is', () => {
+  const l = sideList([t('new', 5, { seen: false }), t('old', 4, { seen: true }), t('before', 3), t('bad', 2, { state: 'failed', seen: false }), t('ship', 1, { seen: false, ship: { state: 'checking' } }), t('ask', 1, { seen: false, open: 1 })],
+    [], [{ ...r('a', 20), seen: false }, { ...r('b', 19), seen: true }, { ...r('q', 18, 'Which one?'), seen: false }], []);
+  assert.deepEqual([...l.needs, ...l.working, ...l.finished].filter(x => x.unread).map(x => x.key), ['s:a', 't:new', 't:bad']);
+});
+
+test('a conversation opened a moment ago is kept, up to twelve, and never with fewer messages than asked', () => {
+  const c = n => ({ ver: 'v' + n, total: 0, messages: [] });
+  for (let i = 0; i < 13; i++) keepConv('c' + i, c(i), 400);
+  assert.equal(keptConv('c0', 400), null);
+  assert.equal(keptConv('c12', 400).ver, 'v12');
+  assert.equal(keptConv('c12', 1400), null);
+  assert.equal(keptConv(null, 400), null);
 });
 
 // regression: the phone said 122 finished and the desktop 136: a change in 13 projects counted as one
