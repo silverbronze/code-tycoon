@@ -50,7 +50,7 @@ db.prepare('INSERT INTO board(id, created, v) VALUES(?,?,?)').run('old-answered'
 
 const board = await import('../server/board.mjs');
 await new Promise(r => setImmediate(r)); // the module re-routes saved tasks right after load
-const { refreshProjectNames, create, start, answer, fanOut, boardAction, listBoard, denialAsks, taskOfSession, pendingTask, taskSession, sessionRuns } = board;
+const { refreshProjectNames, create, start, answer, fanOut, boardAction, listBoard, denialAsks, taskOfSession, pendingTask, taskSession, sessionRuns, seeTasks } = board;
 const { conversation } = await import('../server/conversation.mjs');
 const { CLAUDE_PROJECT_DIRS } = await import('../server/paths.mjs');
 const { promptFor } = await import('../server/suggest.mjs');
@@ -612,6 +612,20 @@ test('a report after code with braces is still found', async () => {
   assert.equal(d.state, 'done');
   assert.equal(d.summary, 'Fixed with braces around.');
   assert.equal(d.tldr, 'Fixed.');
+});
+
+test('a finished task is unread until it is looked at, and reading it does not move it in the lists', async () => {
+  agent.task('[t-unread]', {});
+  const { task: t } = create({ text: '[t-unread] tidy', pid: P.plainproj.pid, autoRun: true });
+  await settle(t.id);
+  const lite = () => listBoard({ lite: true }).tasks.find(x => x.id === t.id), was = lite();
+  assert.equal(was.seen, false);
+  await sleep(5);
+  assert.deepEqual(seeTasks([t.id, 'nope']), [t.id]);
+  assert.equal(lite().seen, true);
+  assert.equal(lite().updated, was.updated);
+  assert.equal(JSON.parse(db.prepare('SELECT v FROM board WHERE id=?').get(t.id).v).seen, true);
+  assert.deepEqual(seeTasks([t.id]), []); // read already
 });
 
 // regression: another task merged while the session was resolving, so the result conflicted

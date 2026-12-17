@@ -9,6 +9,13 @@
 .sd-head .chip { height: 36px; padding: 0 12px; text-decoration: none; }
 .sd-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
 .sd-row { flex: none; display: block; padding: 9px 8px; border-radius: 10px; color: var(--text); text-decoration: none; }
+/* finished, not looked at yet (unread.ts) */
+.sd-row.unread { background: rgba(0, 0, 0, 0.05); }
+.sd-row.unread:hover { background: rgba(0, 0, 0, 0.09); }
+.un-dot { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text); }
+.sd-all { margin: -5px 0 -5px auto; padding: 5px 2px; border: 0; background: none; font: 500 12px/1 var(--ui); color: var(--muted); cursor: pointer; }
+.sd-all:hover { color: var(--text); text-decoration: underline; }
+.sd-all:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; border-radius: 4px; }
 .sd-row:hover { background: rgba(0, 0, 0, 0.05); }
 .sd-row[aria-current] { background: rgba(0, 0, 0, 0.07); }
 .sd-row:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }

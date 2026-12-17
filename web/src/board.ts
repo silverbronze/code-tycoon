@@ -28,6 +28,8 @@ import { ConvBox } from './conv';
 import { GitChip } from './gitchip';
 import { finishedCount } from './phonelist';
 import { isFinished } from './taskstate';
+import { looking, markRead, readAllButton, replyUnread, taskUnread, unreadDot } from './unread';
+import { isPhone } from './phonemq';
 import { glide, showEl, swap } from './motion';
 import { answered } from './busy';
 import { guess, pendingTask, startStage, withPending, idFor, sendTask, onSent, outbox, takeLost, tellSent, twinNote, type Unsent } from './sending';
@@ -250,6 +252,7 @@ export class BoardPanel {
       if (m.type === 'connected' && Date.now() - this.loadedAt > 3000) this.load(); // not twice on the first connect
       if (m.type === 'perms' && !this.permsSoon) this.permsSoon = window.setTimeout(() => { this.permsSoon = 0; this.loadPerms(); }, 100);
       if (m.type === 'replies' && !this.repliesSoon) this.repliesSoon = window.setTimeout(() => { this.repliesSoon = 0; this.loadReplies(); }, 300);
+      if (m.type === 'seen') this.setRead(m.tasks as string[], m.sids as string[]);
       if (m.type === 'board') this.over.delete((m.task as BoardTask).id);
       if (m.type === 'board' && this.data && (!opts.task || isOf(m.task as BoardTask, opts.task, this.task))) {
         const t = m.task as BoardTask, i = this.data.tasks.findIndex(x => x.id === t.id);
@@ -261,6 +264,27 @@ export class BoardPanel {
       if (m.type === 'ship' && this.data) { this.data.ships = { ...this.data.ships, [m.pid]: m.info as ShipInfo }; this.render(); }
       if (m.type === 'board-removed' && this.data) { this.data.tasks = this.data.tasks.filter(x => x.id !== m.id); this.render(); }
     });
+  }
+
+  // Finished and not looked at yet (unread.ts). The desktop's sidebar shows and marks them; without
+  // one (a phone) it is done here: for the rows that are open, and for the task whose page this is.
+  private get marks() { return isPhone() && !this.opts.analytics; }
+  private setRead(tasks: string[], sids: string[]) {
+    const ids = new Set(tasks), of = new Set(sids);
+    if (this.data) this.data.tasks = this.data.tasks.map(t => t.seen === false && ids.has(t.id) ? { ...t, seen: true } : t);
+    this.repliesList = this.repliesList.map(r => of.has(r.sid) ? { ...r, seen: true } : r);
+    this.render();
+  }
+  private see(tasks: BoardTask[], replies: Reply[]) {
+    const ids = tasks.filter(taskUnread).map(t => t.id), sids = replies.filter(replyUnread).map(r => r.sid);
+    if (!ids.length && !sids.length) return;
+    markRead(ids, sids); this.setRead(ids, sids);
+  }
+  private seeOpen() {
+    if (!this.marks || !this.data || !looking()) return;
+    const t = this.task;
+    if (this.opts.task) { if (t) this.see([t], []); return; }
+    this.see(this.data.tasks.filter(t => this.open.has(t.id)), this.repliesList.filter(r => this.unfolded.has('reply:' + r.sid)));
   }
 
   // a maker connected in the model picker (modelpick.ts): its models are in the next lists
@@ -296,6 +320,13 @@ export class BoardPanel {
     if (notify.side || !notify.on || (document.visibilityState === 'visible' && document.hasFocus())) return;
     const n = new Notification(t.state === 'unrouted' ? 'Which project is this task for?' : t.state === 'targets' ? 'Which projects should this task run in?' : 'A task needs you', { body: short(t.text, 120), tag: 'vz-board-' + t.id });
     n.onclick = () => { window.focus(); if (!this.opts.task) { location.hash = '#/'; scrollerOf(this.el).scrollTop = 0; } n.close(); };
+  }
+
+  // the desktop's home opens ready to type (not on touch: the keyboard would cover half the page)
+  focusBox() {
+    if (matchMedia('(pointer: coarse)').matches || this.opts.task) return;
+    this.text.focus({ preventScroll: true });
+    this.text.setSelectionRange(this.text.value.length, this.text.value.length);
   }
 
   // The overview rebuilds the page around this panel; keep the caret where it was.
@@ -559,6 +590,7 @@ export class BoardPanel {
       this.restoreFocus(focus);
     });
     this.autoSug();
+    this.seeOpen();
     // a task's page: all of it is here, unless its conversation is still on its way
     if (this.opts.task && this.data && !this.convs.get(this.opts.task)?.loading) this.opts.onReady?.();
     this.opts.onChange?.();
@@ -681,9 +713,9 @@ export class BoardPanel {
     // phone: the title only (the project and what you asked); a tap unfolds the reply and its buttons
     const phone = !!this.opts.phone;
     if (phone && foldReply({ asks: asks.length, running, failed: !!r.follow?.error, draft: !!this.drafts.get(key)?.trim(), error: this.errors.has(key) }, this.unfolded.has(key)))
-      return h('div', { class: 'bd-item reply folded', 'data-key': key },
+      return h('div', { class: 'bd-item reply folded' + (this.marks && !running && replyUnread(r) ? ' unread' : ''), 'data-key': key },
         h('button', { class: 'bd-fold', 'aria-expanded': 'false', title: 'Show the whole reply, OK, Commit and a follow-up', onclick: () => { this.unfolded.add(key); this.render(); } },
-          h('span', { class: 'bd-proj' }, r.project), h('span', { class: 'bd-fask' }, short(r.prompt, 140))),
+          h('span', { class: 'bd-proj' }, r.project, this.marks && !running && replyUnread(r) ? unreadDot() : null), h('span', { class: 'bd-fask' }, short(r.prompt, 140))),
         this.err(key));
     return h('div', { class: 'bd-item reply' + (running ? ' running' : ''), 'data-key': key },
       h('div', { class: 'bd-ihead' }, h('span', { class: 'bd-tag' + (asks.length ? ' alarm' : '') }, running ? 'Working' : asks.length ? 'Allow?' : 'Reply'), h('span', { class: 'bd-proj' }, r.project),
@@ -1148,11 +1180,13 @@ export class BoardPanel {
       const shown = this.sids(), reps = this.opts.analytics ? [] : this.repliesList.filter(r => !shown.has(r.sid)).sort((a, b) => b.at - a.at);
       // one change in several projects is one card here, but each of its tasks counts, as in the sidebar
       const n = finishedCount(done, reps.length);
+      const unread = this.marks ? done.flat().filter(taskUnread) : [], newReps = this.marks ? reps.filter(replyUnread) : [];
       // the home lists a task that waits on you under Needs you only
       const rows = this.opts.analytics ? active : active.filter(e => showsAsWorking(e.map(t => ({ waits: waits(t), finished: finished(t) }))));
       return { rows: [...going, ...rows.map(show)], fin: n ? h('div', { class: 'ph-fin' + (this.showDone ? ' open' : ''), 'data-key': 'finished' },
         h('button', { class: 'ph-fin-h', 'aria-expanded': String(this.showDone), onclick: () => { this.showDone = !this.showDone; this.render(); } },
-          h('span', { class: 'ph-fin-arrow', 'aria-hidden': 'true' }, this.showDone ? '▾' : '▸'), 'Finished', h('span', { class: 'ph-fin-n' }, n)),
+          h('span', { class: 'ph-fin-arrow', 'aria-hidden': 'true' }, this.showDone ? '▾' : '▸'), 'Finished', unread.length + newReps.length ? unreadDot() : null, h('span', { class: 'ph-fin-n' }, n)),
+        this.showDone && unread.length + newReps.length ? h('div', { class: 'ph-fin-all' }, readAllButton(unread.length + newReps.length, () => this.see(unread, newReps))) : null,
         ...(this.showDone ? [...reps.map(r => this.replyItem(r)), ...done.map(show)] : [])) : null };
     }
     return { fin: null, rows: [
@@ -1200,13 +1234,13 @@ export class BoardPanel {
     const merged = ts.filter(t => t.wt?.merge?.state === 'merged').length;
     const line = counts.map(([s, n]) => `${n} ${STATE[s].toLowerCase()}`).join(' · ') + (merged ? ` · ${merged} merged` : '');
     const cost = ts.reduce((a, t) => a + (t.cost || 0), 0);
-    const acts = this.fanActs(ts, key, busy);
+    const acts = this.fanActs(ts, key, busy), fresh = this.marks && ts.every(isFinished) && ts.some(taskUnread);
     const strip = h('div', { class: 'bd-fan-strip' }, ...ts.map(t => h('span', { class: 'bd-fan-p ' + t.state,
       title: `${t.project}: ${STATE[t.state]}${t.tldr ? '. ' + t.tldr : t.error ? '. ' + t.error : ''}` }, t.project || '?')));
-    return h('div', { class: 'bd-task-row bd-fan ' + st + (isOpen ? ' open' : ''), 'data-key': key },
+    return h('div', { class: 'bd-task-row bd-fan ' + st + (isOpen ? ' open' : '') + (fresh ? ' unread' : ''), 'data-key': key },
       h('div', { class: 'bd-main', onclick: () => { if (isOpen) this.open.delete(key); else this.open.add(key); this.render(); } },
         h('span', { class: 'bd-state ' + st }, STATE[st]),
-        h('span', { class: 'bd-proj' }, `${ts.length} projects`),
+        h('span', { class: 'bd-proj' }, `${ts.length} projects`, fresh ? unreadDot() : null),
         h('div', { class: 'bd-body' }, h('div', { class: 'bd-text-1' }, short(ts[0].text, 160)), h('div', { class: 'bd-line' }, line), strip),
         h('span', { class: 'bd-meta' }, cost ? spend(cost) : '', h('i', {}, ago(Math.max(...ts.map(t => t.updated))))),
         h('div', { class: 'bd-acts' }, ...acts)),
@@ -1292,13 +1326,13 @@ export class BoardPanel {
     const busy = this.busy.has(t.id), isOpen = this.open.has(t.id);
     const acts = [this.openBtn(t, t.state === 'running' ? 'chip go' : 'chip'), ...this.actsOf(t, busy), this.watchBtn(t)];
     const N = t.steps.length, line = this.lineOf(t);
-    const stage = startStage(t), fresh = t.pending ? ' sending' : '';
+    const stage = startStage(t), fresh = t.pending ? ' sending' : '', unread = this.marks && taskUnread(t);
     const toggle = t.pending ? null : () => { if (isOpen) this.open.delete(t.id); else this.open.add(t.id); this.render(); };
     // phone: the state, project and title only; a tap opens the rest (status line, buttons, details)
-    if (this.opts.phone && !isOpen) return h('div', { class: 'bd-task-row lean ' + t.state + fresh, 'data-key': 'row:' + t.id },
+    if (this.opts.phone && !isOpen) return h('div', { class: 'bd-task-row lean ' + t.state + fresh + (unread ? ' unread' : ''), 'data-key': 'row:' + t.id },
       h('div', { class: 'bd-main', 'aria-expanded': 'false', onclick: toggle },
         h('span', { class: 'bd-state ' + chipOf(t)[0] }, chipOf(t)[1]),
-        h('span', { class: 'bd-proj' }, t.project || '—'),
+        h('span', { class: 'bd-proj' }, t.project || '—', unread ? unreadDot() : null),
         h('div', { class: 'bd-body' }, h('div', { class: 'bd-text-1' }, short(t.text.split('\n')[0], 120)),
           // until its session starts: what is happening to it right now
           stage ? h('div', { class: 'bd-line bd-going' }, thinking(t.id, stage), h('span', {}, stage)) : null),
@@ -1338,7 +1372,8 @@ export class BoardPanel {
     for (const [id, c] of this.convs) if (!seen.has(id)) { c.dispose(); this.convs.delete(id); }
   }
   private conv(t: BoardTask) {
-    const b = { sid: sessionOf(t, this.taskSid.get(t.id)), pid: t.pid, text: t.text, live: working(t), stage: startStage(t), term: this.opts.task === t.id ? termOf(t) : null,
+    const run = t.runs.at(-1);
+    const b = { sid: sessionOf(t, this.taskSid.get(t.id)), pid: t.pid, text: t.text, live: working(t), fresh: t.state === 'running' && t.runs.length === 1 && Date.now() - run!.started < 60e3, stage: startStage(t), term: this.opts.task === t.id ? termOf(t) : null,
       end: this.opts.task === t.id && !working(t) ? { dot: dotOf(t), text: [chipOf(t)[1], this.lineOf(t)].filter(Boolean).join(' · ') } : null };
     const c = this.convs.get(t.id);
     if (c) { c.set(b); return c; }
