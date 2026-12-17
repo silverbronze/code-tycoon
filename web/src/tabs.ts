@@ -5,7 +5,7 @@
 import './tabs.css';
 import { h, morph, tail } from './util';
 import { onSent } from './sending';
-import { projectRoute, taskHash } from './routes';
+import { docRoute, projectRoute, taskHash } from './routes';
 import { closeTab, openTab, readTabs, swapTab, nameTab, tabAt, tabKey, type Tab } from './tablist';
 
 const KEPT = 'vz-tabs';
@@ -62,7 +62,7 @@ export class Tabs {
     const cur = tabKey(this.at);
     morph(this.el, h('a', { class: 'tb tb-home', 'data-key': 'home', href: '#/', 'aria-current': cur ? null : 'page' }, 'Home'), ...this.tabs.map(t => {
       const k = tabKey(t.hash)!, i = this.info.get(k), r = projectRoute(t.hash);
-      const title = i?.title || t.title || (k.startsWith('task:') ? 'Task' : r?.page === 'chat' ? 'Session' : tail(r!.pid, 1));
+      const title = i?.title || t.title || (k.startsWith('task:') ? 'Task' : k.startsWith('doc:') ? tail(docRoute(t.hash)!.path.replace(/\\/g, '/'), 1) : r?.page === 'chat' ? 'Session' : tail(r!.pid, 1));
       if (title !== t.title) { t.title = title; named = true; }
       return h('div', { class: 'tb' + (i?.need ? ' need' : i?.works ? ' works' : ''), 'data-key': 'tab:' + k, 'aria-current': k === cur ? 'page' : null },
         h('a', { href: t.hash, title: title + (i?.need ? '\nNeeds you' : ''), onauxclick: (e: MouseEvent) => { if (e.button === 1) { e.preventDefault(); this.close(t); } } }, title),

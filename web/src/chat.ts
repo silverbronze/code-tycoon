@@ -18,7 +18,7 @@ import { titleTab } from './tabs';
 import { keepDraft, stash, unstash } from './drafts';
 import { opening, showEl } from './motion';
 import { GitChip } from './gitchip';
-import { ConvList } from './conv';
+import { ConvList, docCards } from './conv';
 import { Place } from './place';
 import { goBack } from './nav';
 import { isPhone } from './phonemq';
@@ -278,7 +278,8 @@ export class ChatView {
         `Show ${Math.min(more, 1000)} earlier messages (${more} not shown)`) : null,
       s.source === 'index' ? h('div', { class: 'ch-note', 'data-key': 'src' }, 'This session’s file is gone, deleted before Code Tycoon could keep a copy: only your prompts and its tool calls are left.') : null,
       !d.messages.length ? h('div', { class: 'ch-empty' }, 'Nothing in this session yet.') : null,
-      ...this.conv.nodes(d.messages, { from: more, live: d.state === 'working' || d.state === 'needs-you', pid: this.pid }),
+      ...this.conv.nodes(d.messages, { from: more, live: d.state === 'working' || d.state === 'needs-you', pid: this.pid, sid: this.sid }),
+      docCards(this.sid, d.docs),
       d.state === 'working' || this.sentAt ? h('div', { class: 'ch-working', 'data-key': 'working' }, thinking(this.sid, 'Claude is working on it')) : null);
     this.conv.measure();
   }
@@ -467,7 +468,7 @@ class Composer {
 // Phones: when the keyboard opens, iOS keeps the layout the same height and scrolls the whole
 // page up under it (the header goes off screen, the page jumps). Size the page to what is
 // visible instead, so the prompt box sits right above the keyboard and nothing else moves.
-function fitKeyboard(root: HTMLElement) {
+export function fitKeyboard(root: HTMLElement) {
   const vv = window.visualViewport;
   if (!vv || !matchMedia('(pointer: coarse)').matches) return () => {};
   const fit = () => {

@@ -33,6 +33,7 @@ import { looking, markRead, readAllButton, replyUnread, taskUnread, unreadDot } 
 import { isPhone } from './phonemq';
 import { glide, showEl, swap } from './motion';
 import { answered } from './busy';
+import { linkFiles } from './filelink';
 import { guess, pendingTask, startStage, withPending, idFor, sendTask, onSent, outbox, takeLost, tellSent, twinNote, type Unsent } from './sending';
 import { attachable, attachButton, clearFiles, notReady, promptOf } from './attach';
 
@@ -719,7 +720,7 @@ export class BoardPanel {
       h('div', { class: 'bd-ihead' }, h('span', { class: 'bd-tag' + (asks.length ? ' alarm' : '') }, running ? 'Working' : asks.length ? 'Allow?' : 'Reply'), h('span', { class: 'bd-proj' }, r.project),
         h('span', { class: 'bd-task', title: r.prompt }, short(r.prompt, 140)), h('span', { class: 'bd-part', title: new Date(r.at).toLocaleString() }, ago(r.at))),
       running ? h('div', { class: 'bd-why bd-going' }, thinking('reply:' + r.sid + r.follow!.at, 'The session is working on your follow-up'), h('span', {}, `following up in the same session for ${dur(Date.now() - r.follow!.at)}`)) : null,
-      r.text ? h('div', { class: 'bd-reply' }, ...md(r.text)) : null,
+      r.text ? h('div', { class: 'bd-reply' }, ...linkFiles(md(r.text), r.sid)) : null,
       r.follow?.error ? h('div', { class: 'bd-err' }, r.follow.error) : null,
       ...asks.map(a => h('div', { class: 'bd-perm', 'data-key': key + ':' + a.id },
         h('div', { class: 'bd-q' }, a.cmd ? 'Blocked: allow this command?' : `Blocked: allow ${a.tool}?`, a.why ? h('span', { class: 'bd-why' }, ' ', a.why) : null),
@@ -936,7 +937,7 @@ export class BoardPanel {
       }
       text = this.replies.get(t.id) || null;
     }
-    return text ? h('div', { class: 'bd-reply' }, ...md(text)) : null;
+    return text ? h('div', { class: 'bd-reply' }, ...linkFiles(md(text), t.sid)) : null;
   }
 
   private head(t: BoardTask, tag: string, cls = '', step?: number | null, proj?: string) {
@@ -1544,7 +1545,7 @@ function showOutput(t: BoardTask, tracked: boolean) {
       h('div', { class: 'bd-ihead' }, h('span', { class: 'bd-tag' }, 'Output'), h('span', { class: 'bd-proj' }, t.project || ''),
         h('span', { class: 'bd-task', title: t.text }, short(t.text, 120))),
       t.tldr ? h('div', { class: 'bd-q' }, t.tldr) : null,
-      t.answer ? h('div', { class: 'bd-reply' }, ...md(t.answer)) : null,
+      t.answer ? h('div', { class: 'bd-reply' }, ...linkFiles(md(t.answer), t.sid)) : null,
       body,
       h('div', { class: 'bd-opts' },
         tracked && t.pid && t.sid ? h('button', { class: 'chip', onclick: () => { close(); location.hash = '#/p/' + encodeURIComponent(t.pid!) + '/chat/' + encodeURIComponent(t.sid!); } }, 'Open the session') : null,

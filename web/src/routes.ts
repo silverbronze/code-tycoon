@@ -23,4 +23,11 @@ export function taskRoute(hash: string): string | null {
   if (!m) return null;
   try { return decodeURIComponent(m[1]); } catch { return null; }
 }
+// a file a session wrote or named (docpage.ts)
+export const docHash = (sid: string, path: string) => '#/doc/' + encodeURIComponent(sid) + '/' + encodeURIComponent(path);
+export function docRoute(hash: string): { sid: string; path: string } | null {
+  const m = /^#\/doc\/([^/]+)\/([^/]+)$/.exec(hash);
+  if (!m) return null;
+  try { return { sid: decodeURIComponent(m[1]), path: decodeURIComponent(m[2]) }; } catch { return null; }
+}
 export const cityHash = (pid: string, sid?: string | null) => projectHash(pid) + (sid ? '/s/' + encodeURIComponent(sid) : '/city');
