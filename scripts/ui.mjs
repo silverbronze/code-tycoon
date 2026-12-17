@@ -48,14 +48,17 @@ const SCENES = w => {
     // finished, its branch not merged: the message box says so, no card above it
     'task-unmerged': { hash: '#/task/uidone', ready: '.tp-box .tp-merge', open: 0, task: { wt: { branch: 'task/4bec050030', base: 'main', merge: { state: 'conflict', why: 'uncommitted changes in the main folder touch the same files', files: ['docs/history/mbe-and-retail.md'] } } } },
     'task-working': { hash: '#/task/uidone', ready: '.tm-cmd', open: 2, task: { state: 'running', finished: null, tldr: null, summary: null } },
+    // fresh sessions: a brief at the top, the one they came from a link away, nested in the lists
+    'session-fresh': { hash: `${p}/chat/${w.sids.fresh}`, ready: '.cv-hline', open: 1 },
+    'task-fresh': { hash: '#/task/uichild', ready: '.cv-hline', open: 1 },
     // written while you look: one step at a time comes in (grow: the list they come into)
-    'session-writing': { hash: `${p}/chat/${w.sids.short}`, ready: '.ch-working .th', grow: '.ch-list' },
+    'session-writing': { hash: `${p}/chat/${w.sids.short}`, ready: '.cv-work .th', grow: '.cv-list' },
     'task-writing': { hash: '#/task/uidone', ready: '.cv-work .th', grow: '.cv-list', task: { state: 'running', finished: null, tldr: null, summary: null } },
     // from one to the next and back, as with clicks in the sidebar: each comes in once, as one page
     'open-session': { hash: '#/', ready: 'textarea', turns: [`${p}/chat/${w.sids.done}`, `${p}/chat/${w.sids.short}`, '#/task/uidone', `${p}/chat/${w.sids.done}`, '#/task/uiask', '#/task/uidone'] },
     // a follow-up is sent from the box at the foot (send: the box), on a slow line
     'task-send': { hash: '#/task/uidone', ready: '.cv-fold', send: '.tp-box textarea' },
-    'session-send': { hash: `${p}/chat/${w.sids.done}`, ready: '.cv-fold', send: '.ch-cbox textarea' },
+    'session-send': { hash: `${p}/chat/${w.sids.done}`, ready: '.cv-fold', send: '.tp-box textarea' },
     // the city itself is not looked at, but what stands there before it is, and when it fails
     'city-wait': { hash: p + '/city', ready: '.map-wait', not: 'phone', city: 'wait' },
     'city-fails': { hash: p + '/city', ready: '.map-wait [role=alert]', not: 'phone', city: 'fails' },
@@ -176,7 +179,7 @@ async function look({ scene, s, screen }) {
         if (how === 'button') await page.reload({ waitUntil: 'load' }).then(() => page.waitForSelector(s.ready));
         await page.fill(s.send, 'And the same for the footer, please.');
         await page.evaluate(() => { window.uiOver = new Set(); const t0 = performance.now(), see = () => { for (const e of document.querySelectorAll('.vz-busy-ring, .vz-busy-badge')) if (e.style.display !== 'none') window.uiOver.add(e.className); if (performance.now() - t0 < 4000) requestAnimationFrame(see); }; see(); });
-        if (how === 'key') await page.press(s.send, 'Control+Enter'); else await page.click('.tp-row > .chip.go, .ch-send');
+        if (how === 'key') await page.press(s.send, 'Control+Enter'); else await page.click('.tp-row > .chip.go');
         await page.waitForTimeout(500); await pic('sending-' + how);
         await page.waitForTimeout(700); await pic('sent-' + how);
         await page.waitForTimeout(1300);

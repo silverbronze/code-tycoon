@@ -11,9 +11,11 @@ import { api, type Doc } from './api';
 import { h, morph, every, ago, bytes, autoGrow, keepPlace, heldBy, skeleton } from './util';
 import { md } from './md';
 import { decode, fileLink, linkFiles, pathFrom } from './filelink';
-import { fitKeyboard } from './chat';
+import './chat.css';
+import { fitKeyboard } from './keyboard';
 import { attachable, attachButton, clearFiles, notReady, promptOf } from './attach';
 import { enterSends, sendTip, SEND_KEY } from './enter';
+import { taskHash } from './routes';
 import { keepDraft, stash, unstash } from './drafts';
 import { glide, opening } from './motion';
 import { Place } from './place';
@@ -143,6 +145,7 @@ export class DocPage {
       const p = await api.nextPreview(this.sid, words);
       const r = await api.sendNext(this.sid, `About the file \`${this.data?.path || this.path}\`:\n\n${words}`, p.canResume ? 'continue' : 'fresh', p.perm || 'full');
       this.ta.value = ''; clearFiles(this.ta); this.ta.dispatchEvent(new Event('input'));
+      if (r.mode === 'fresh' && r.task && !this.gone) { location.hash = taskHash(r.task); return; }
       this.note = r.mode === 'fresh' ? 'Sent to a fresh session.' : 'Sent to the session.';
       if (!this.gone && this.data?.pid) location.hash = this.chat(this.data.pid, r.sid || this.sid);
     } catch (e: any) {

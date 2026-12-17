@@ -4,7 +4,8 @@ export interface EffortLevel { id: string; desc: string }
 // prov: the CLI that runs it; effort: its level when none is picked (null: not known); more: older models
 export interface ModelOption { id: string; label: string; prov?: string; desc?: string | null; efforts?: EffortLevel[]; effort?: string | null; more?: boolean }
 // what a task runs on with no model picked: the project's latest session's model
-export interface ProjectModel { id: string | null; label: string; prov?: string; efforts?: EffortLevel[]; effort?: string | null; mostly?: boolean }
+export interface ProjectModel { id: string | null; label: string; prov?: string; efforts?: EffortLevel[]; effort?: string | null; mostly?: boolean;
+  session?: boolean } // what one session of the user's own runs on (chat.ts)
 // note: what the picker says under a group with nothing to pick (Ollama without a model)
 export interface ModelGroup { id: string; label: string; cli: string; note?: string }
 // offer: makers that can still be connected from the picker (OpenRouter, with a key)
@@ -48,7 +49,7 @@ export function stepKey(key: string, n: number, steps: number): number | null {
   if (key === 'ArrowLeft' || key === 'ArrowDown') return Math.max(1, n - 1);
   return key === 'Home' ? 1 : key === 'End' ? steps : null;
 }
-export const projectLabel = (p: ProjectModel | null) => 'Project’s model' + (p?.label ? ` (${p.mostly ? 'mostly ' : ''}${p.label})` : '');
+export const projectLabel = (p: ProjectModel | null) => (p?.session ? 'Session’s model' : 'Project’s model') + (p?.label ? ` (${p.mostly ? 'mostly ' : ''}${p.label})` : '');
 // the model alone, as the button shows it (the level is drawn as a small bar beside it)
 export const choiceName = (d: ModelData, c: ModelChoice) => c.model ? choiceModel(d, c).label : projectLabel(d.project);
 export function choiceLabel(d: ModelData, c: ModelChoice) {

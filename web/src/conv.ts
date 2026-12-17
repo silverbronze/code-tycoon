@@ -6,12 +6,16 @@
 // - ConvBox: a conversation that loads and follows itself, for an open task on the board.
 //   With `term` (a task's page while it works) nothing is folded: each call with its output (term.css).
 // Both are one column of text with a dot per step, joined by a thin line (the rail, conv.css).
+// Both pages use ConvBox, the session's (chat.ts: `own`) and the task's (board.ts), so what was started
+// in VS Code or a terminal reads exactly as what was started here.
 // No three.js here: the phone uses this too.
 import './conv.css';
 import './term.css';
 import './docpage.css';
 import { fileIn, fileLink, linkFiles } from './filelink';
-import { api, type Conversation, type ConvMsg } from './api';
+import { api, type Conversation, type ConvMsg, type Kin } from './api';
+import { chatHash } from './phonelist';
+import { taskHash } from './routes';
 import { arrow, h, morph, every, heldBy, keepPlace, shortTime, scrollerOf, skeleton } from './util';
 import { md } from './md';
 import { glide, settle } from './motion';
@@ -22,7 +26,7 @@ import type { Term } from './taskstate';
 import { keepConv, keptConv } from './convcache';
 import { keepRead, endOf, endWords, foldTurns, keyOf, thoughtWords, callArg, cutRows, resultWords, elapsed, type Ended, type Fold, type Step, type ToolMsg } from './convfold';
 
-type Opts = { from: number; live: boolean; pid: string | null; sid?: string | null; term?: boolean };
+type Opts = { from: number; live: boolean; pid: string | null; sid?: string | null; term?: boolean; kin?: Kin | null };
 type Child = Node | string | null | false;
 
 const plural = (n: number, one: string) => `${n.toLocaleString('en-US')} ${one}${n === 1 ? '' : 's'}`;
@@ -45,10 +49,20 @@ export class ConvList {
   reopen(keys: unknown) { if (Array.isArray(keys)) for (const k of keys) this.open.add(k); }
   reset() { this.open.clear(); this.cut.clear(); }
   dispose() { this.ro.disconnect(); }
+  // the place is kept by toggle() itself: the browser's own anchoring did it a second time, on a page
+  // near its end, and everything under the fold jumped
+  private held = 0;
+  private hold() {
+    const sc = scrollerOf(this.list) as HTMLElement;
+    sc.style.setProperty('overflow-anchor', 'none');
+    clearTimeout(this.held);
+    this.held = window.setTimeout(() => sc.style.removeProperty('overflow-anchor'), 600);
+  }
   private toggle(key: string) {
     const k = CSS.escape(key), line = () => this.list.querySelector<HTMLElement>(`[data-key="${k}"], [data-cut="${k}"]`) || this.list.querySelector<HTMLElement>(`[data-key="${CSS.escape(key.replace(/:[a-z]+$/, ''))}"]`);
     settle(this.list);
     const was = line()?.getBoundingClientRect().top;
+    this.hold();
     if (this.open.has(key)) this.open.delete(key); else this.open.add(key);
     this.redraw();
     const el = line();
@@ -84,10 +98,10 @@ export class ConvList {
     if (m.k === 'user') return this.prompt(key, m.text, m.ts, !!m.queued);
     if (m.k === 'text') return h('div', { class: 'cv-text' + (m.summed ? ' summed' : ''), 'data-key': key }, ...linkFiles(md(m.text), o.sid));
     if (m.k === 'handoff') {
-      const on = this.open.has(key);
+      const on = this.open.has(key), to = o.kin && kinHash(o.kin, o.pid) || m.from && o.pid && chatHash(o.pid, m.from);
       return h('div', { class: 'cv-hand', 'data-key': key },
         h('button', { class: 'cv-hline' + (on ? ' open' : ''), 'aria-expanded': String(on), onclick: () => this.toggle(key) },
-          'Fresh session with a handoff brief from ', m.from && o.pid ? h('a', { href: '#/p/' + encodeURIComponent(o.pid) + '/chat/' + encodeURIComponent(m.from), onclick: (e: Event) => e.stopPropagation() }, '“' + (m.title || 'the earlier session') + '”') : '“' + (m.title || 'an earlier session') + '”', arrow(on)),
+          'Fresh session with a brief of ', to ? h('a', { href: to, onclick: (e: Event) => e.stopPropagation() }, '“' + (m.title || 'the earlier session') + '”') : '“' + (m.title || 'an earlier session') + '”', arrow(on)),
         on ? h('div', { class: 'cv-brief' }, ...md(m.brief || '(the brief is still being written)')) : null,
         this.prompt(key + ':p', m.text, m.ts, false));
     }
@@ -223,6 +237,12 @@ export function docCards(sid: string | null, docs: Conversation['docs']): Child 
   }));
 }
 
+const kinHash = (k: Kin, pid: string | null) => k.task ? taskHash(k.task) : k.sid && pid ? chatHash(pid, k.sid) : null;
+// and what went on from it in a fresh session
+function nextLinks(next: Kin[] | undefined, pid: string | null): Child[] {
+  return (next || []).map(k => h('div', { class: 'cv-step cv-next none', 'data-key': 'next:' + (k.task || k.sid) }, 'Went on in a fresh session: ', h('a', { href: kinHash(k, pid) }, '“' + (k.title || 'Session') + '”')));
+}
+
 const pre = (s: string) => h('pre', {}, s);
 const diff = (s: string) => h('pre', {}, ...s.split('\n').map(l => h('span', { class: l.startsWith('+ ') || l === '+' ? 'add' : l.startsWith('- ') || l === '-' ? 'del' : l === '…' ? 'gap' : '' }, l + '\n')));
 
@@ -230,7 +250,10 @@ const diff = (s: string) => h('pre', {}, ...s.split('\n').map(l => h('span', { c
 // this element lives outside that: the row only holds an empty slot, and mount() puts it back
 // there with its scroll position after a redraw (data-side: morph() never looks at it).
 export type BoxTask = { sid: string | null; pid: string | null; text: string; live: boolean; stage: string | null; fresh?: boolean; term?: Term | null;
-  end?: { dot: string; text: string } | null }; // where it stands now that it does not work: the last line
+  end?: { dot: string; text: string } | null; // where it stands now that it does not work: the last line
+  // a session's own page: nothing tells when it goes on in its own window, so it is asked at rest
+  // too, and what went wrong is said here
+  own?: boolean };
 // "Failed · why": the state stands out from its reason
 const endLine = (s: string) => { const i = s.indexOf(' · '); return i < 0 ? [h('b', {}, s)] : [h('b', {}, s.slice(0, i)), s.slice(i)]; };
 
@@ -238,7 +261,10 @@ export class ConvBox {
   private list = h('div', { class: 'cv-list', 'data-flow': '' });
   private conv = new ConvList(this.list, () => {
     // opened or closed by the reader: they look at that now, not at the last line
-    this.follow.on = false; this.draw(); this.scrolled();
+    // (not through keepPlace(): the pressed line is held by toggle() itself, and both at once jumped on a short page)
+    // looked at once toggle() is over: what closed leaves a short page at its very end for a moment, and
+    // following from there pulled the pressed line away
+    this.follow.on = false; this.fill(); queueMicrotask(() => this.scrolled());
   });
   el = h('div', { class: 'cv-box', 'data-side': '', tabindex: '0', role: 'log', 'aria-label': 'The conversation' }, this.list);
   private t: BoxTask;
@@ -248,7 +274,11 @@ export class ConvBox {
   loading: boolean;
   private gone = false; // its transcript is not indexed: only the prompt shows
   private busy = false;
-  private limit = 400;
+  // a phone (often on a slow line through the relay) gets the last 80 messages first
+  private limit = matchMedia('(max-width: 760px)').matches ? 80 : 400;
+  private failed: string | null = null; // a session's page: why there is nothing
+  private slow = false;
+  private slowT = 0;
   private top = 0;
   private follow = new Follow();
   private ro: ResizeObserver;
@@ -258,14 +288,15 @@ export class ConvBox {
   // onFollow: it started or stopped following the last line (the task's page shows its ↓ button)
   private place: Place;
   // id: its task, for its place after a reload
-  constructor(id: string, t: BoxTask, private onFollow: (on: boolean) => void = () => {}, private onReady: () => void = () => {}) {
+  constructor(id: string, t: BoxTask, private onFollow: (on: boolean) => void = () => {}, private onReady: () => void = () => {}, private onData: (d: Conversation) => void = () => {}) {
     this.t = t;
+    if (t.own) this.slowT = window.setTimeout(() => { if (this.loading) { this.slow = true; this.draw(); } }, 8000);
     this.el.addEventListener('scroll', () => this.scrolled(), { passive: true });
     // a taller prompt box or a picture that loaded: the last line stays in view
     this.ro = new ResizeObserver(() => {
       if (!this.el.isConnected) return;
       this.follow.sized(this.el.scrollHeight, this.el.clientHeight);
-      if (this.follow.on) this.el.scrollTop = this.el.scrollHeight;
+      if (this.follow.on) this.el.scrollTop = this.bottom();
     });
     this.ro.observe(this.el); this.ro.observe(this.list);
     this.place = new Place('conv:' + id, this.el, { end: () => this.follow.on, state: () => ({ limit: this.limit, open: this.conv.opened }) });
@@ -274,10 +305,11 @@ export class ConvBox {
     // a run that has just begun has its prompt and nothing else yet: no wait to show
     this.data = keptConv(t.sid, this.limit); this.loading = !!t.sid && !this.data && !t.fresh;
     if (this.place.was && !this.place.was.end) this.follow.on = false; // it was being read further up
-    this.stop = every(1500, () => { if (this.t.live && (this.t.term || (this.beat = !this.beat))) this.load(); });
+    this.stop = every(1500, () => { if ((this.t.live || this.t.own) && (this.t.term || (this.beat = !this.beat))) this.load(); });
     // the terminal's clock, by itself: no redraw a second
     this.tock = every(1000, () => { const m = this.t.term && this.list.querySelector('.tm-meta'); if (m) m.textContent = this.meta(); });
     this.draw(); this.load();
+    if (this.data) queueMicrotask(() => { if (this.data) this.onData(this.data); });
   }
   private beat = false; // folded, it asks every other time
   private meta() {
@@ -291,8 +323,15 @@ export class ConvBox {
     this.follow.scrolled(this.top, this.el.scrollHeight, this.el.clientHeight);
     this.onFollow(this.follow.on);
   }
+  // the scroll position of the last line. Not scrollHeight: lines on their way up (a fold that closes)
+  // still count in it, and the page went past its end for as long as they moved
+  private bottom() {
+    const r = this.list.getBoundingClientRect();
+    return r.bottom - this.el.getBoundingClientRect().top + this.el.scrollTop + (parseFloat(getComputedStyle(this.el).paddingBottom) || 0) - this.el.clientHeight;
+  }
   // to the last line, and follow it from there
   toEnd() { this.follow.on = true; this.onFollow(true); this.el.scrollTo({ top: this.el.scrollHeight, behavior: glide() }); }
+  get conversation() { return this.data; }
   get missing() { return this.gone || !this.t.sid; }
   set(t: BoxTask) {
     const was = this.t;
@@ -309,7 +348,7 @@ export class ConvBox {
     this.el.scrollTop = end ? this.el.scrollHeight : top;
     this.place.back();
   }
-  dispose() { this.place.dispose(); this.stop(); this.tock(); this.ro.disconnect(); this.conv.dispose(); this.el.remove(); }
+  dispose() { clearTimeout(this.slowT); this.place.dispose(); this.stop(); this.tock(); this.ro.disconnect(); this.conv.dispose(); this.el.remove(); }
 
   private async load() {
     const sid = this.t.sid;
@@ -318,16 +357,18 @@ export class ConvBox {
     try {
       const r = await api.conversation(sid, this.limit, this.data?.ver || '');
       if (sid !== this.t.sid) return;
-      this.gone = false;
+      this.gone = false; this.failed = null;
       const first = this.loading; this.loading = false;
       // reading further up: what is on screen stays, though the server sends a later stretch
-      if (!('same' in r)) { this.data = this.follow.on || !this.data ? r : keepRead(this.data, r); keepConv(sid, this.data, this.limit); this.draw(); }
+      if (!('same' in r)) { this.data = this.follow.on || !this.data ? r : keepRead(this.data, r); keepConv(sid, this.data, this.limit); this.onData(this.data); this.draw(); }
       if (first) this.onReady();
     } catch (e: any) {
       if (sid !== this.t.sid || this.data) return;
       const first = this.loading; this.loading = false;
+      if (this.t.own && this.t.fresh && e.status === 404) return; // it has only just been started
       if (e.status === 404) this.gone = true;
-      if (first || this.gone) this.draw();
+      if (this.t.own) this.failed = e.status === 404 ? 'This session is not in Code Tycoon’s index.' : 'Could not load the conversation: ' + e.message;
+      if (first || this.gone || this.failed) this.draw();
       if (first) this.onReady();
     }
     finally { this.busy = false; if (sid !== this.t.sid) this.load(); }
@@ -339,17 +380,23 @@ export class ConvBox {
     if (this.follow.on || this.place.coming || !this.el.isConnected) this.fill(); else keepPlace(this.list, () => this.fill());
     this.place.back();
   }
+  private again() { return h('button', { class: 'chip cv-again', onclick: () => { this.failed = null; this.slow = false; this.loading = true; this.busy = false; this.draw(); this.load(); } }, 'Try again'); }
   private fill() {
     const d = this.data, more = d ? d.total - d.messages.length : 0, end = this.follow.on, term = !!this.t.term;
     this.el.classList.toggle('term', term);
-    if (this.loading) { morph(this.list, h('div', { class: 'cv-wait', 'data-key': 'wait' }, skeleton(5, 'Loading the conversation'))); return; }
+    if (this.loading) { morph(this.list, h('div', { class: 'cv-wait', 'data-key': 'wait' }, skeleton(5, 'Loading the conversation')),
+      this.slow ? h('div', { class: 'cv-none', 'data-key': 'slow' }, 'This is taking a while: the line to your PC is slow, or the session is long.', h('br', {}), this.again()) : null); return; }
+    if (this.failed && !d) { morph(this.list, h('div', { class: 'cv-none', 'data-key': 'failed' }, this.failed, this.gone ? null : h('br', {}), this.gone ? null : this.again())); return; }
     morph(this.list,
       more > 0 ? h('button', { class: 'chip cv-earlier', 'data-key': 'more', onclick: () => {
         this.limit += 1000; if (this.data) this.data.ver = ''; const keep = this.el.scrollHeight - this.el.scrollTop;
         this.load().then(() => { this.el.scrollTop = this.el.scrollHeight - keep; });
       } }, `Show earlier messages (${more})`) : null,
-      ...(d?.messages.length ? this.conv.nodes(d.messages, { from: more, live: this.t.live, pid: this.t.pid, sid: this.t.sid, term }) : [term ? this.conv.you('first', this.t.text) : this.conv.prompt('first', this.t.text, null)]),
+      d?.session.source === 'index' ? h('div', { class: 'cv-none', 'data-key': 'src' }, 'This session’s file is gone, deleted before Code Tycoon could keep a copy: only your prompts and its tool calls are left.') : null,
+      ...(d?.messages.length ? this.conv.nodes(d.messages, { from: more, live: this.t.live, pid: this.t.pid, sid: this.t.sid, term, kin: d.from })
+        : !this.t.text ? [h('div', { class: 'cv-none', 'data-key': 'none' }, 'Nothing in this session yet.')] : [term ? this.conv.you('first', this.t.text) : this.conv.prompt('first', this.t.text, null)]),
       this.t.live ? null : docCards(this.t.sid, d?.docs),
+      ...nextLinks(d?.next, this.t.pid),
       term ? h('div', { class: 'cv-work', 'data-key': 'working' }, thinking(this.t.sid || this.t.text.slice(0, 40), this.t.stage || 'Claude is working on it'), h('span', { class: 'tm-meta' }, this.meta())) :
       this.t.live ? h('div', { class: 'cv-work', 'data-key': 'working' }, thinking(this.t.sid || this.t.text.slice(0, 40), this.t.stage || 'Claude is working on it'), this.t.stage ? h('span', { class: 'cv-stage' }, this.t.stage) : null) :
       this.t.end ? h('div', { class: 'cv-step cv-state ' + this.t.end.dot, 'data-key': 'state' }, ...endLine(this.t.end.text)) : null);

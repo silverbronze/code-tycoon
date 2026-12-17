@@ -27,13 +27,14 @@ let closeMenu: (() => void) | null = null;
 // is this the button the open menu belongs to? (a redraw may have replaced it: then the one on the same card)
 let opener: ((sw: Element | null) => boolean) | null = null;
 const cardOf = (el: Element) => el.closest('[data-key]')?.getAttribute('data-key') ?? null;
-function openMenu(by: HTMLElement, cur: PermMode, scope: string, pick: (m: PermMode) => void) {
+export type MenuItem = [id: string, label: string, what: string, off?: boolean];
+function openMenu(by: HTMLElement, list: MenuItem[], cur: string, name: string, scope: string, pick: (m: string) => void) {
   closeMenu?.();
-  const items = MODES.map(([m, l, t]) => h('button', { type: 'button', role: 'menuitemradio', 'aria-checked': String(m === cur), onclick: () => { close(); pick(m); } }, l, h('span', {}, t)) as HTMLButtonElement);
-  const el = h('div', { class: 'perm-menu', role: 'menu', 'aria-label': 'Permissions mode', onkeydown: (e: KeyboardEvent) => {
-    const i = items.indexOf(document.activeElement as HTMLButtonElement);
+  const items = list.map(([m, l, t, off]) => h('button', { type: 'button', role: 'menuitemradio', disabled: !!off, 'aria-checked': String(m === cur), onclick: () => { close(); pick(m); } }, l, h('span', {}, t)) as HTMLButtonElement);
+  const el = h('div', { class: 'perm-menu', role: 'menu', 'aria-label': name, onkeydown: (e: KeyboardEvent) => {
+    const on = items.filter(x => !x.disabled), i = on.indexOf(document.activeElement as HTMLButtonElement);
     if (e.key === 'Escape') { e.stopPropagation(); close(); by.focus(); }
-    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); on[(i + (e.key === 'ArrowDown' ? 1 : -1) + on.length) % on.length].focus(); }
   } }, ...items, scope ? h('p', {}, scope[0].toUpperCase() + scope.slice(1) + '.') : null);
   const card = cardOf(by);
   const mine = (sw: Element | null) => !!sw && (sw === by || (!by.isConnected && cardOf(sw) === card));
@@ -47,7 +48,16 @@ function openMenu(by: HTMLElement, cur: PermMode, scope: string, pick: (m: PermM
   el.style.left = Math.max(8, Math.min(r.left, innerWidth - b.width - 8)) + 'px';
   el.style.top = Math.max(8, r.bottom + 4 + b.height > innerHeight || by.closest('.ch-compose, .tp-bar') && r.top > b.height + 12 ? r.top - b.height - 4 : r.bottom + 4) + 'px';
   addEventListener('pointerdown', away, true); addEventListener('resize', close);
-  items[at(cur)].focus();
+  items[Math.max(0, list.findIndex(x => x[0] === cur))].focus();
+}
+
+// the same button and menu for another short choice in a message box (nextmode.ts)
+export function menuButton(list: MenuItem[], cur: string, o: { label: string; disabled?: boolean; pick: (id: string) => void }) {
+  const m = list.find(x => x[0] === cur) || list[0];
+  const b = h('button', { type: 'button', class: 'perm-sw', 'aria-haspopup': 'menu', 'aria-expanded': 'false', disabled: !!o.disabled, title: `${o.label}: ${m[1]}. ${m[2]}`,
+    onclick: (e: Event) => { e.preventDefault(); if (opener?.(b)) closeMenu?.(); else openMenu(b, list, m[0], o.label, '', id => { if (id !== m[0]) o.pick(id); }); } },
+    h('span', { class: 'perm-lbl' }, m[1]), arrow('down')) as HTMLButtonElement;
+  return b;
 }
 
 // `onChange` gets the new mode. A `local` switch (a new-task box) repaints itself; a switch
@@ -58,7 +68,7 @@ export function permSwitch(mode: PermMode, onChange: (m: PermMode) => void,
   let cur = MODES[at(mode)][0];
   const lbl = h('span', { class: 'perm-lbl' });
   const b = h('button', { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', disabled: !!o.disabled,
-    onclick: (e: Event) => { e.preventDefault(); if (opener?.(b)) closeMenu?.(); else openMenu(b, cur, o.scope || '', pick); } },
+    onclick: (e: Event) => { e.preventDefault(); if (opener?.(b)) closeMenu?.(); else openMenu(b, MODES, cur, 'Permissions mode', o.scope || '', m => pick(m as PermMode)); } },
     h('span', { class: 'perm-dot', 'aria-hidden': 'true' }), lbl, arrow('down')) as HTMLButtonElement;
   const paint = () => {
     const m = MODES[at(cur)];

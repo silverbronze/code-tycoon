@@ -1,96 +1,30 @@
-/* One session as a conversation (chat.ts): Claude Code's panel look, black and white */
+/* The page of a document (docpage.ts): its column and the message box at its foot. A session's own
+   page (chat.ts) is drawn with the task page's styles (taskpage.css). */
 .chat { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
-.ch-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel-solid); }
-.ch-head .back { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; color: var(--muted); text-decoration: none; font-size: 18px; flex: none; }
-.ch-head .back:hover { background: rgba(0, 0, 0, 0.06); color: var(--text); }
-.ch-head a.chip { text-decoration: none; cursor: pointer; }
-.ch-head .chip.alarm { color: #fff; background: var(--red); border-color: var(--red); }
-.ch-hmain { display: contents; }
-.ch-ttl { min-width: 0; flex: 1 1 auto; }
-.ch-ttl h1 { margin: 0; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ch-sub { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ch-scroll { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; }
 .ch-col { max-width: 800px; margin: 0 auto; padding: 10px 20px 60px; }
-.ch-note { align-self: center; color: var(--muted); font-size: 12px; padding: 6px 10px; text-align: center; }
-.ch-empty { color: var(--muted); padding: 40px 0; text-align: center; }
-.ch-more { align-self: center; }
-
-.ch-working.ch-loading { justify-content: center; padding: 40px 0 8px; font-size: 14px; }
-.ch-retry { margin-top: 12px; height: 40px; }
-.ch-working { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; padding: 4px; }
-
-/* a finished turn's reply: OK and Commit / Merge, as on its to-do card */
-.ch-reply { flex: none; border-top: 1px solid var(--line); background: var(--panel-solid); }
-.ch-reply:empty { display: none; }
-.ch-rcol { max-width: 800px; margin: 0 auto; padding: 8px 20px; display: flex; align-items: center; gap: 8px; }
-.ch-reply > .ch-rline { display: block; max-width: 800px; margin: 0 auto; padding: 8px 20px; }
-.ch-rline { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* the mode picker as one button: only on a phone (below) */
-.ch-modebtn { display: none; }
-
-/* the next prompt, docked under the conversation */
 .ch-compose { flex: none; border-top: 1px solid var(--line); background: var(--panel-solid); }
 .ch-ccol { max-width: 800px; margin: 0 auto; padding: 10px 20px 12px; }
 .ch-cbox { display: flex; align-items: flex-end; gap: 8px; border: 1px solid var(--line-2); border-radius: 10px; padding: 6px 6px 6px 12px; background: var(--bg); }
 .ch-cbox:focus-within { border-color: var(--text); }
-/* attached files sit inside the box, on their own line above the text (attach.ts) */
 .ch-cbox { flex-wrap: wrap; }
 .ch-cbox > .att-tray { flex: 0 0 100%; padding: 6px 0 2px; }
 .ch-input { flex: 1 1 auto; min-width: 0; border: 0; outline: 0; resize: none; background: none; font: inherit; line-height: 1.5; padding: 4px 0; max-height: 220px; color: var(--text); }
 .ch-send { flex: none; border: 1px solid var(--text); background: var(--text); color: var(--bg); border-radius: 8px; padding: 6px 14px; font-family: inherit; font-weight: 600; font-size: 13px; cursor: pointer; }
 .ch-send:disabled { background: none; color: var(--dim); border-color: var(--line-2); cursor: default; }
 .ch-cmeta { display: flex; align-items: center; gap: 10px; margin-top: 6px; min-width: 0; }
-.ch-modes { display: flex; flex: none; border: 1px solid var(--line-2); border-radius: 8px; overflow: hidden; }
-.ch-mode { border: 0; background: none; padding: 3px 10px; font-family: inherit; font-size: 12px; color: var(--muted); cursor: pointer; }
-.ch-mode + .ch-mode { border-left: 1px solid var(--line-2); }
-.ch-mode.on { background: var(--text); color: var(--bg); }
-.ch-mode:disabled { color: var(--dim); cursor: default; }
-.ch-hint { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ch-hint.warn { color: var(--red); }
-.ch-city:empty { display: none; }
-.ch-city .chip { height: 26px; font-size: 12px; text-decoration: none; white-space: nowrap; }
+.ch-cbox .icon-btn, .ch-cbox .vc.docked .vc-btn { height: 32px; }
 .ch-cbox .vc-lang { display: none; }
-
-/* a phone: the git line under the title, the whole width */
-.ch-head { flex-wrap: wrap; row-gap: 4px; }
-.ch-ttl { flex-basis: 0; }
-.ch-git { flex: 0 0 100%; min-width: 0; display: flex; }
-.ch-git:not(:has(> :not([style*="none"]):not([hidden]))) { display: none; }
-/* the desktop: every control on one line, and under it, the whole width, where the prompt goes and
-   why. Beside the controls it was cut off after a few words */
 @media (min-width: 641px) {
   .ch-cmeta { flex-wrap: wrap; row-gap: 4px; }
   .ch-cmeta > .send-tip { margin-left: auto; }
-  .ch-cmeta .ch-hint { order: 2; flex: 0 0 100%; height: 18px; line-height: 18px; }
 }
-
 @media (max-width: 640px) {
   .ch-col { padding: 12px 12px 40px; }
-  .ch-head { padding: 8px 10px; gap: 6px; }
-  .ch-hmain a.chip:last-child { display: none; }
-  .ch-ccol { padding: 8px 10px 10px; }
+  .ch-ccol { padding: 8px 10px calc(10px + env(safe-area-inset-bottom)); } /* clear of the home bar */
   .ch-input { font-size: 16px; } /* iOS zooms into smaller fields */
-  .ch-ccol { padding-bottom: calc(10px + env(safe-area-inset-bottom)); } /* clear of the home bar */
-  .ch-cmeta { flex-wrap: wrap; }
-  /* one line that never changes height: a hint wrapping to 2-3 lines as you typed resized the
-     box and shook the conversation above it. */
-  .ch-hint { flex: 1 1 0; }
-  .ch-head .back { width: 44px; height: 44px; font-size: 22px; color: var(--text); }
-  /* the mic sits in the header, not over the prompt box; its language is picked in Settings */
-  .ch-head .vc-lang { display: none; }
-  .ch-head .vc.docked .vc-btn { width: 44px; height: 44px; border-radius: 12px; }
-  .ch-modebtn { display: inline-flex; align-items: center; flex: none; height: 32px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 8px; background: none; font: inherit; font-size: 13px; color: var(--text); cursor: pointer; }
-  .ch-cmeta { flex-wrap: nowrap; }
-  .ch-cmeta .ch-modes { display: none; }
-  .ch-cmeta.open { flex-wrap: wrap; }
-  .ch-cmeta.open .ch-modes { display: flex; order: -1; flex-basis: 100%; }
-  .ch-cmeta.open .ch-mode { flex: 1; height: 40px; font-size: 14px; }
-  .ch-rcol, .ch-reply > .ch-rline { padding: 8px 10px; }
-  .ch-rcol .chip { height: 40px; min-width: 64px; justify-content: center; }
 }
-.ch-cbox .icon-btn, .ch-cbox .vc.docked .vc-btn { height: 32px; }
-/* phone: the text takes the whole width and the buttons sit under it, Attach always bottom left.
-   Beside the text, Attach moved sideways whenever Send changed its words (Continue, Start fresh). */
+/* phone: the text takes the whole width and the buttons sit under it, Attach always bottom left */
 @media (max-width: 760px) {
   .ch-cbox { padding: 6px 8px 8px; }
   .ch-cbox > .ch-input { flex: 1 0 100%; padding: 4px; }
@@ -98,14 +32,3 @@
   .ch-cbox .icon-btn, .ch-cbox > .ch-send { height: 40px; font-size: 14px; }
   .ch-cbox > .ch-send { padding: 0 14px; }
 }
-
-/* round buttons over the conversation: to its start, to its latest message */
-.ch-jump { position: relative; flex: none; height: 0; z-index: 3; max-width: 800px; width: 100%; margin: 0 auto; }
-.ch-jump > div { position: absolute; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 8px; }
-.ch-jump button { width: 44px; height: 44px; border: 1px solid var(--line-2); border-radius: 50%; background: var(--panel-solid); color: var(--text); font: 18px/1 var(--ui); cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
-.ch-jump button[hidden] { display: none; }
-/* a follow-up's blocked commands, over the OK line */
-.ch-ask { max-width: 800px; margin: 0 auto; padding: 10px 20px 4px; font-size: 13px; }
-.ch-ask pre { margin: 6px 0; padding: 8px 10px; max-height: 30vh; overflow: auto; border-radius: 8px; background: rgba(0, 0, 0, 0.05); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.ch-abtns { display: flex; flex-wrap: wrap; gap: 8px; }
-.ch-why { color: var(--muted); }
