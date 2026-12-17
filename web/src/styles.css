@@ -25,6 +25,21 @@ button, select, input { font: inherit; color: inherit; }
 .mono { font-family: var(--mono); }
 #app { position: fixed; inset: 0; }
 
+/* ---------------- under the mouse ----------------
+   Every button answers the mouse, whatever its own look: a veil of its text colour over its ground, so
+   a white one goes grey and a black one lighter. A new button needs nothing. Not for what has a picture
+   as its background (the model button, a step on its rail): those have a hover of their own. The UI gate
+   puts the mouse on each kind of button (`no-hover`). */
+@media (hover: hover) {
+  :is(button, a:is(.chip, .an-tab, .sd-row, .tb-home, .ph-back, .back), [role='button']):hover:not(:disabled, .mp-btn, .cv-fold, .sd-all, .tm-more, .mp-more, .mp-reset, .cv-think, .cv-hline, .dm-back, .pm-link, .ov-switch) {
+    background-image: linear-gradient(color-mix(in srgb, currentColor 9%, transparent) 0 0);
+    background-image: linear-gradient(oklch(from currentColor l c h / calc(0.06 + 0.16 * l)) 0 0); /* white on black needs more of it to be seen */
+  }
+  /* bare words: a ground would cling to the letters */
+  :is(.mp-more, .mp-reset, .cv-think, .cv-hline, .dm-back, .pm-link, .co-go):hover:not(:disabled) { color: var(--text); text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+  select:hover:not(:disabled) { color: var(--text); border-color: var(--text); }
+}
+
 /* ---------------- city view ---------------- */
 .cityview { position: absolute; inset: 0; }
 .stage { position: absolute; inset: 0; }
@@ -66,8 +81,9 @@ button, select, input { font: inherit; color: inherit; }
 .chips { display: flex; gap: 6px; margin-left: 10px; }
 .chip { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 11px; border-radius: 9px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.03); color: var(--muted); font-size: 12.5px; white-space: nowrap; cursor: default; }
 .chip b { color: var(--text); font-weight: 600; }
-button.chip { cursor: pointer; }
-button.chip:hover { border-color: var(--line-2); color: var(--text); background: rgba(0, 0, 0, 0.06); }
+:is(button, a).chip { cursor: pointer; }
+:is(button, a).chip:hover { border-color: var(--line-2); color: var(--text); background: rgba(0, 0, 0, 0.06); }
+:is(button, a).chip.go:hover { border-color: var(--text); color: var(--bg); background-color: var(--text); } /* stays black: the rule below lightens it */
 .chip.icon { width: 34px; justify-content: center; padding: 0; font-size: 16px; }
 .chip.toggle.on { color: var(--cyan); border-color: rgba(0, 0, 0, 0.45); background: rgba(0, 0, 0, 0.08); }
 .chip.ghost { border-color: transparent; background: none; }
@@ -242,7 +258,7 @@ select.ctl { background: var(--panel-solid); flex: none; }
 .ov-switch i { position: relative; flex: none; width: 28px; height: 16px; border-radius: 8px; background: rgba(0, 0, 0, 0.16); transition: background 0.15s; }
 .ov-switch i::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); transition: transform 0.15s; }
 .ov-switch.on { color: var(--text); } .ov-switch.on i { background: var(--text); } .ov-switch.on i::after { transform: translateX(12px); }
-.ov-switch:hover { color: var(--text); }
+.ov-switch:hover:not(:disabled) { color: var(--text); } .ov-switch:hover:not(:disabled) i { box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.12); }
 .ov-switch:disabled { opacity: 0.6; cursor: wait; }
 /* account: sign in / signed in as … / sign out (account.ts), its own row above the switches */
 .acct { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12.5px; color: var(--text); }
@@ -995,7 +1011,8 @@ html[data-turn=back] { --turn: -1; }
 /* attachments (attach.ts): a box that files are dragged over, and the Attach button */
 textarea.drop-on { outline: 2px dashed var(--text); outline-offset: -2px; }
 .attach { display: contents; }
-.attach-btn { cursor: pointer; color: var(--text); }
+.attach-btn { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text); }
+.attach-btn svg { flex: none; display: block; width: 18px; height: 18px; }
 /* the tray of attached files above a prompt box (Gemini style): a thumbnail per file, a ring
    that fills while it uploads, an x to take it off. morph() leaves it alone (data-side). */
 .att-tray { display: flex; flex-wrap: wrap; gap: 10px; padding: 8px 2px 8px; }

@@ -224,7 +224,8 @@ export function attachable(root: HTMLElement) {
   new MutationObserver(() => { if (trays.size) for (const k of trays.keys()) place(k); }).observe(root, { childList: true, subtree: true });
 }
 
-// the Attach button next to a box: a file picker (on phones: photos, camera, files)
+const CLIP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.9-2.9l8.5-8.5"/></svg>';
+// the Attach button (a paperclip) next to a box: a file picker (on phones: photos, camera, files)
 export function attachButton(ta: () => HTMLTextAreaElement, cls = 'chip') {
   const input = document.createElement('input');
   input.type = 'file'; input.multiple = true; input.hidden = true;
@@ -233,8 +234,8 @@ export function attachButton(ta: () => HTMLTextAreaElement, cls = 'chip') {
     if (files.length) { const t = ta(); t.focus({ preventScroll: true }); attachFiles(t, files, t.closest('section') || document); }
   });
   const btn = document.createElement('button');
-  btn.type = 'button'; btn.className = cls + ' attach-btn'; btn.textContent = 'Attach';
-  btn.title = 'Add screenshots or files. You can also paste a screenshot (Ctrl+V) or drop files on the box.';
+  btn.type = 'button'; btn.className = cls + ' attach-btn'; btn.innerHTML = CLIP;
+  btn.title = 'Attach screenshots or files. You can also paste a screenshot (Ctrl+V) or drop files on the box.';
   btn.setAttribute('aria-label', 'Attach screenshots or files');
   btn.addEventListener('click', () => input.click());
   const wrap = document.createElement('span');

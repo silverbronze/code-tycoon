@@ -307,5 +307,32 @@
     return left ? [{ rule: 'stays-open', at: 'menu of ' + d.kind, say: 'Escape does not close it' }] : [];
   }
 
-  window.uiGate = { turn, arrows, poppers, pop, popped, still, film, grow, rest, toggles, get, layout, scrollerOf, nameOf, pending: () => document.querySelectorAll('.vz-skel').length };
+  // ---------------------------------------------------------------- under the mouse
+  // Every kind of button and link that looks like one, once each: scripts/ui.mjs puts the mouse on it and asks looks()
+  // before and after. A button that does not change says nothing about being one.
+  const BUTTONS = 'button, summary, a[class], [role=button], [role=tab], [role=switch], select';
+  function buttons() {
+    const seen = new Set(), top = floats().pop() || document;
+    return [...top.querySelectorAll(BUTTONS)].filter(e => e.getClientRects().length && !e.disabled && !e.closest('[aria-hidden=true], .cityview, .skip') && (e.matches('button, summary, select, [role]') || e.href)).filter(e => {
+      const k = [e.tagName, e.className, e.parentElement.className, e.getAttribute('aria-current') || e.getAttribute('aria-selected')].join('|'); return !seen.has(k) && seen.add(k);
+    }).map(e => {
+      const host = e.closest('[data-key]'), key = host?.dataset.key ?? null, kind = e.tagName.toLowerCase() + [...e.classList].map(c => '.' + CSS.escape(c)).join('');
+      return { key, kind, i: [...(host || document).querySelectorAll(kind)].indexOf(e) };
+    });
+  }
+  // what is drawn of it: itself, what is in it and the box it fills (a tab's link)
+  function looks(d) {
+    const el = get(d); if (!el) return null;
+    const of = (e, p) => { const c = getComputedStyle(e, p); return [c.backgroundColor, c.backgroundImage, c.borderTopColor, c.borderBottomColor, c.color, c.boxShadow, c.textDecorationLine, c.textDecorationColor, c.opacity, c.filter, c.transform].join(); };
+    return { name: nameOf(el), look: [el.parentElement, el, ...[...el.querySelectorAll('*')].slice(0, 30)].map(e => of(e) + of(e, '::before') + of(e, '::after')).join('\n') };
+  }
+  // in sight, and the point on it that the mouse really reaches (null: something lies over it)
+  function aim(d) {
+    const el = get(d); if (!el) return null;
+    el.scrollIntoView({ block: 'center' });
+    const r = el.getBoundingClientRect(), p = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    return el.contains(document.elementFromPoint(p.x, p.y)) ? p : null;
+  }
+
+  window.uiGate = { buttons, looks, aim, turn, arrows, poppers, pop, popped, still, film, grow, rest, toggles, get, layout, scrollerOf, nameOf, pending: () => document.querySelectorAll('.vz-skel').length };
 })();

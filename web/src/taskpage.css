@@ -30,7 +30,7 @@
 .one-task .bd-q { font-size: 15px; }
 .one-task .bd-why { font-size: 14px; }
 .one-task .bd-opts > .chip { height: auto; min-height: 34px; padding: 6px 14px; white-space: normal; text-align: left; color: var(--text); border-color: var(--line-2); background: var(--panel-solid); }
-.one-task .bd-opts > .chip:hover:not(:disabled) { border-color: var(--text); background: rgba(0, 0, 0, 0.04); }
+.one-task .bd-opts > .chip:not(.go):hover:not(:disabled) { border-color: var(--text); background: rgba(0, 0, 0, 0.04); }
 .one-task .bd-opts > .chip.go { color: var(--bg); background: var(--text); border-color: var(--text); }
 @media (pointer: coarse) { .one-task .bd-opts > .chip { min-height: 44px; } }
 @media (max-width: 600px) { .one-task:has(.bd-todo .bd-reply) .bd-conv { min-height: 72px; } }

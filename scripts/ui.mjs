@@ -183,6 +183,21 @@ async function look({ scene, s, screen }) {
       }
       return await ctx.close();
     }
+    // the mouse on every kind of button there is now (a phone has none): each must answer it
+    const hovers = async () => {
+      if (screen !== 'desktop') return;
+      const still = await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; animation: none !important; }' });
+      for (const d of await page.evaluate(() => window.uiGate.buttons())) {
+        await page.mouse.move(0, 0);
+        const p = await page.evaluate(d => window.uiGate.aim(d), d); if (!p) continue;
+        const was = await page.evaluate(d => window.uiGate.looks(d), d);
+        await page.mouse.move(p.x, p.y);
+        const now = await page.evaluate(d => window.uiGate.looks(d), d);
+        if (was && now && was.look === now.look) add([{ rule: 'no-hover', at: was.name, say: 'it looks the same with the mouse on it' }]);
+      }
+      await page.mouse.move(0, 0);
+      await still.evaluate(e => e.remove());
+    };
     const done = new Set();
     // press one thing open, look inside it, press it closed
     const press = async (d, depth) => {
@@ -242,9 +257,11 @@ async function look({ scene, s, screen }) {
       n++; presses++;
       const r = await page.evaluate(async d => window.uiGate.pop(d), pops[i]);
       add(r.bad); await pic('menu-' + pops[i].kind.replace(/\W+/g, '_'));
+      await hovers();
       await page.keyboard.press('Escape');
       add(await page.evaluate(async ({ d, had }) => window.uiGate.popped(d, had), { d: pops[i], had: r.had }));
     }
+    await hovers();
     await pic('end');
   } catch (e) { add([{ rule: 'broken', at: 'page', say: e.message.split('\n').slice(0, 3).join(' ') }]); await pic('broken').catch(() => {}); }
   await ctx.close();
