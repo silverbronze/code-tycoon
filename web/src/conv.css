@@ -32,8 +32,6 @@
 .cv-more { display: none; align-items: center; gap: 2px; margin: 4px -3px -2px auto; height: 24px; padding: 0 4px 0 8px; border: 0; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--line-2); background: #f3f3f3; font: 12px/1 var(--cv-ui); color: var(--text); cursor: pointer; }
 .cv-more:hover { background: #e9e9e9; }
 .cv-prompt.more .cv-more, .cv-prompt.open .cv-more { display: flex; width: max-content; }
-.cv-prompt.more .cv-more .cv-chev { rotate: 90deg; }
-.cv-prompt.open .cv-more .cv-chev { rotate: -90deg; }
 
 /* Claude's words */
 .cv-text { padding: 6px 0; line-height: 1.55; overflow-wrap: anywhere; }
@@ -60,11 +58,8 @@
 /* the folded line: what the calls did */
 .cv-fold { display: block; width: fit-content; max-width: 100%; border: 0; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; border-radius: 6px; padding-right: 6px; overflow-wrap: anywhere; }
 .cv-fold:hover { background-color: rgba(0, 0, 0, 0.045); }
-.cv-chev { display: inline-flex; vertical-align: -1px; margin-left: 4px; color: var(--cv-quiet); transition: rotate 0.15s; }
-.cv-fold.open > .cv-chev, .cv-think.open > .cv-chev, .cv-hline.open > .cv-chev { rotate: 90deg; }
 .cv-close { color: var(--cv-quiet); }
 .cv-close::before { content: none; }
-.cv-close .cv-chev { rotate: -90deg; }
 .cv-q { color: var(--cv-quiet); }
 .cv-add { color: var(--cv-add); white-space: nowrap; }
 .cv-del { color: var(--cv-del); white-space: nowrap; }

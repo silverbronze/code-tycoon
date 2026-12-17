@@ -1,6 +1,6 @@
 // A conversation drawn the way Claude Code's VS Code panel draws it (its new look): your prompt
 // in a box cut to three lines with "Show more", pinned while its turn scrolls; Claude's words as
-// Markdown; the work between them as one line ("Read 2 files, ran a command ›", convfold.ts) that
+// Markdown; the work between them as one line ("Read 2 files, ran a command", convfold.ts) that
 // unfolds to the calls: the command and its output, the diff, the lines read.
 // - ConvList: the nodes and what is open; the session page (chat.ts) morphs them into its list.
 // - ConvBox: a conversation that loads and follows itself, for an open task on the board.
@@ -12,9 +12,9 @@ import './term.css';
 import './docpage.css';
 import { fileIn, fileLink, linkFiles } from './filelink';
 import { api, type Conversation, type ConvMsg } from './api';
-import { h, morph, every, heldBy, keepPlace, shortTime, scrollerOf, skeleton } from './util';
+import { arrow, h, morph, every, heldBy, keepPlace, shortTime, scrollerOf, skeleton } from './util';
 import { md } from './md';
-import { glide, settle, turned } from './motion';
+import { glide, settle } from './motion';
 import { thinking } from './thinking';
 import { Follow } from './follow';
 import { Place } from './place';
@@ -25,7 +25,6 @@ import { keepRead, endOf, endWords, foldTurns, keyOf, thoughtWords, callArg, cut
 type Opts = { from: number; live: boolean; pid: string | null; sid?: string | null; term?: boolean };
 type Child = Node | string | null | false;
 
-const chevron = () => { const s = h('span', { class: 'cv-chev', 'aria-hidden': 'true' }); s.innerHTML = '<svg viewBox="0 0 16 16" width="12" height="12"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'; return s; };
 const plural = (n: number, one: string) => `${n.toLocaleString('en-US')} ${one}${n === 1 ? '' : 's'}`;
 // a drag that selected text is not a click
 const selecting = () => !!getSelection()?.toString();
@@ -48,14 +47,12 @@ export class ConvList {
   dispose() { this.ro.disconnect(); }
   private toggle(key: string) {
     const k = CSS.escape(key), line = () => this.list.querySelector<HTMLElement>(`[data-key="${k}"], [data-cut="${k}"]`) || this.list.querySelector<HTMLElement>(`[data-key="${CSS.escape(key.replace(/:[a-z]+$/, ''))}"]`);
-    const arrow = () => line()?.querySelector('.cv-chev');
     settle(this.list);
-    const was = line()?.getBoundingClientRect().top, from = arrow() && getComputedStyle(arrow()!).rotate;
+    const was = line()?.getBoundingClientRect().top;
     if (this.open.has(key)) this.open.delete(key); else this.open.add(key);
     this.redraw();
     const el = line();
     if (!el || was == null) return;
-    turned(arrow(), from || undefined);
     // The line pressed stays where it is. Closed from its far end ("Collapse") it was out of sight:
     // it comes back under the prompt pinned over it, not behind it
     const sc = scrollerOf(this.list), top = sc.getBoundingClientRect().top;
@@ -90,7 +87,7 @@ export class ConvList {
       const on = this.open.has(key);
       return h('div', { class: 'cv-hand', 'data-key': key },
         h('button', { class: 'cv-hline' + (on ? ' open' : ''), 'aria-expanded': String(on), onclick: () => this.toggle(key) },
-          'Fresh session with a handoff brief from ', m.from && o.pid ? h('a', { href: '#/p/' + encodeURIComponent(o.pid) + '/chat/' + encodeURIComponent(m.from), onclick: (e: Event) => e.stopPropagation() }, '“' + (m.title || 'the earlier session') + '”') : '“' + (m.title || 'an earlier session') + '”', chevron()),
+          'Fresh session with a handoff brief from ', m.from && o.pid ? h('a', { href: '#/p/' + encodeURIComponent(o.pid) + '/chat/' + encodeURIComponent(m.from), onclick: (e: Event) => e.stopPropagation() }, '“' + (m.title || 'the earlier session') + '”') : '“' + (m.title || 'an earlier session') + '”', arrow(on)),
         on ? h('div', { class: 'cv-brief' }, ...md(m.brief || '(the brief is still being written)')) : null,
         this.prompt(key + ':p', m.text, m.ts, false));
     }
@@ -103,14 +100,14 @@ export class ConvList {
     return h('div', { class: 'cv-user', 'data-key': key },
       h('div', { class: 'cv-prompt' + (on ? ' open' : '') + (!on && this.cut.has(key) ? ' more' : ''), 'data-cut': key, title: ts ? (queued ? 'Queued ' : 'Sent ') + shortTime(ts) : null },
         h('div', { class: 'cv-words', dir: 'auto' }, text),
-        h('button', { class: 'cv-more', 'aria-expanded': String(on), onclick: () => this.toggle(key) }, on ? 'Show less' : 'Show more', chevron())));
+        h('button', { class: 'cv-more', 'aria-expanded': String(on), onclick: () => this.toggle(key) }, on ? 'Show less' : 'Show more', arrow(on))));
   }
 
   // ---------------------------------------------------------------- while it works: nothing folded
   // the first lines of a text, the rest behind "… +12 lines"
   private cutTo(key: string, text: string, max: number, draw: (s: string) => Node = pre): Child[] {
     const c = cutRows(text, max), on = this.open.has(key);
-    return [draw(on ? text : c.text), c.more ? h('button', { class: 'tm-more', 'aria-expanded': String(on), onclick: () => this.toggle(key) }, on ? 'Show less' : `… +${plural(c.more, 'line')}`) : null];
+    return [draw(on ? text : c.text), c.more ? h('button', { class: 'tm-more', 'aria-expanded': String(on), onclick: () => this.toggle(key) }, on ? 'Show less' : `… +${plural(c.more, 'line')}`, arrow(on)) : null];
   }
   you(key: string, text: string) { return h('div', { class: 'tm-you', 'data-key': key, dir: 'auto' }, text); }
   private line(m: ConvMsg, i: number, o: Opts): Child {
@@ -143,14 +140,14 @@ export class ConvList {
       f.add ? h('span', { class: 'cv-add' }, ` +${f.add.toLocaleString('en-US')}`) : null,
       f.del ? h('span', { class: 'cv-del' }, ` −${f.del.toLocaleString('en-US')}`) : null,
       ...f.ends.map(e => h('span', { class: 'cv-end ' + e[1] }, ' · ', h('i', {}, endWords(f, e)))),
-      chevron());
+      arrow(on));
     if (!on) return [line];
     // what is under the line is one drawer (motion.ts): it opens and closes in place
     const kids = (...c: Child[]) => h('div', { class: 'cv-kids', 'data-key': f.key + ':in', 'data-fold': f.key, 'data-flow': '' }, ...c);
     // a lone thought opens to its words, with no row in between
     if (!f.tools.length) return [line, kids(h('div', { class: 'cv-thought cv-in', 'data-key': f.key + ':w' }, ...f.steps.flatMap(s => s.k === 'think' ? md(s.text) : [])))];
     return [line, kids(...f.steps.map((s, i) => this.step(s, f.key + ':' + i, o)),
-      h('button', { class: 'cv-fold cv-step cv-close none', 'data-key': f.key + ':end', onclick: flip }, 'Collapse', chevron()))];
+      h('button', { class: 'cv-fold cv-step cv-close none', 'data-key': f.key + ':end', onclick: flip }, 'Collapse', arrow('up')))];
   }
 
   private step(s: Step, at: string, o: Opts): Child {
@@ -158,7 +155,7 @@ export class ConvList {
       if (!s.text) return h('div', { class: 'cv-step cv-in cv-still none', 'data-key': at }, thoughtWords(s.ms));
       const on = this.open.has(at);
       return h('div', { class: 'cv-step cv-in none', 'data-key': at },
-        h('button', { class: 'cv-think' + (on ? ' open' : ''), 'aria-expanded': String(on), onclick: () => this.toggle(at) }, thoughtWords(s.ms), chevron()),
+        h('button', { class: 'cv-think' + (on ? ' open' : ''), 'aria-expanded': String(on), onclick: () => this.toggle(at) }, thoughtWords(s.ms), arrow(on)),
         on ? h('div', { class: 'cv-thought' }, ...md(s.text)) : null);
     }
     const key = s.id ? 't:' + s.id : at, end = endOf(s, o.live);
@@ -186,7 +183,7 @@ export class ConvList {
         // the count; a click shows what came back (VS Code opens it in an editor tab)
         const on = this.open.has(key + ':all');
         const words = out.trim() === '[image]' ? 'Image' : !rows || /^No (matches|files) found/.test(out) ? s.tool === 'Glob' ? 'No files found' : s.tool === 'Grep' ? 'No matches found' : 'Empty file' : plural(rows, s.tool === 'Glob' ? 'file' : 'line');
-        return [out.trim() && words !== 'Image' ? h('button', { class: 'cv-second link', 'aria-expanded': String(on), onclick: () => this.toggle(key + ':all') }, words) : h('div', { class: 'cv-second' }, words),
+        return [out.trim() && words !== 'Image' ? h('button', { class: 'cv-second link', 'aria-expanded': String(on), onclick: () => this.toggle(key + ':all') }, words, arrow(on)) : h('div', { class: 'cv-second' }, words),
           on ? h('div', { class: 'cv-well' }, h('div', { class: 'cv-row' }, h('div', { class: 'cv-io open all' }, pre(out)))) : null];
       }
       case 'Edit': case 'MultiEdit': case 'Write': case 'NotebookEdit': {

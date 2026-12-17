@@ -58,3 +58,11 @@ test('no card has a red edge', () => {
       if (/\.(bd-item|ph-card|ph-task|task\.live|toast\.needs-you)(?![\w-])[^ ]*\s*(,|$)/.test(m[1].trim()) && /(border[\w-]*|box-shadow):[^;]*--red/.test(m[2])) bad.push(f + ' ' + m[1].trim());
   assert.deepEqual(bad, []);
 });
+
+// an arrow says where a press takes you: arrow() in util.ts, which turns with what it opens. A typed ▸
+// pointed right at what came out under it, and jumped to ▾
+test('arrows of what opens are drawn by arrow()', () => {
+  const dir = new URL('../web/src/', import.meta.url), bad = [];
+  for (const f of fs.readdirSync(dir).filter(f => /\.(ts|css)$/.test(f) && f !== 'schematic.ts')) fs.readFileSync(new URL(f, dir), 'utf8').split('\n').forEach((l, i) => { if (/[▸▾▴◂]/.test(l.replace(/\/\/.*/, ''))) bad.push(`${f}:${i + 1}`); });
+  assert.deepEqual(bad, []);
+});

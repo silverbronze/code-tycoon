@@ -1202,8 +1202,8 @@ export class Schematic {
     if (!tier) return;
     const ix = x + 10, maxW = w - 18;
     ctx.textBaseline = 'middle';
-    if (tier === 1) { ctx.font = `600 11px ${UI}`; ctx.fillStyle = st; ctx.fillText(clip(ctx, `${b.name} · ${g.n}  ▸`, maxW), ix, y + hh / 2 + 0.5); return; }
-    ctx.font = `600 12.5px ${UI}`; ctx.fillStyle = st; ctx.fillText(clip(ctx, `${b.name} · ${g.n} ${b.top ? 'entry points' : b.outside ? 'systems' : 'modules'}  ▸`, maxW), ix, y + hh * 0.34);
+    if (tier === 1) { ctx.font = `600 11px ${UI}`; ctx.fillStyle = st; ctx.fillText(clip(ctx, `${b.name} · ${g.n}  ▾`, maxW), ix, y + hh / 2 + 0.5); return; }
+    ctx.font = `600 12.5px ${UI}`; ctx.fillStyle = st; ctx.fillText(clip(ctx, `${b.name} · ${g.n} ${b.top ? 'entry points' : b.outside ? 'systems' : 'modules'}  ▾`, maxW), ix, y + hh * 0.34);
     ctx.font = `400 10px ${UI}`; ctx.fillStyle = '#7a7a7a'; ctx.fillText(clip(ctx, g.names, maxW), ix, y + hh * 0.7);
   }
 

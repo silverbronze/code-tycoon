@@ -2,7 +2,7 @@
 // menu of Claude Code in VS Code (same names and order; Shift+Tab in the box goes to the next).
 // Bypass permissions is the default. New-task boxes remember the last choice per browser.
 import './permcard.css';
-import { h } from './util';
+import { arrow, h } from './util';
 import type { PermMode } from './api';
 export type { PermMode };
 const KEY = 'vz-perm';
@@ -39,12 +39,13 @@ function openMenu(by: HTMLElement, cur: PermMode, scope: string, pick: (m: PermM
   const mine = (sw: Element | null) => !!sw && (sw === by || (!by.isConnected && cardOf(sw) === card));
   // a press on the menu's own button is left to its click: closing here made that click open it again
   const away = (e: Event) => { const t = e.target as Element; if (!el.contains(t) && !mine(t.closest?.('.perm-sw') ?? null)) close(); };
-  const close = () => { el.remove(); removeEventListener('pointerdown', away, true); removeEventListener('resize', close); closeMenu = opener = null; };
+  const close = () => { el.remove(); removeEventListener('pointerdown', away, true); removeEventListener('resize', close); closeMenu = opener = null; by.setAttribute('aria-expanded', 'false'); };
   closeMenu = close; opener = mine;
+  by.setAttribute('aria-expanded', 'true');
   document.body.appendChild(el);
   const r = by.getBoundingClientRect(), b = el.getBoundingClientRect();
   el.style.left = Math.max(8, Math.min(r.left, innerWidth - b.width - 8)) + 'px';
-  el.style.top = Math.max(8, r.bottom + 4 + b.height > innerHeight ? r.top - b.height - 4 : r.bottom + 4) + 'px';
+  el.style.top = Math.max(8, r.bottom + 4 + b.height > innerHeight || by.closest('.ch-compose, .tp-bar') && r.top > b.height + 12 ? r.top - b.height - 4 : r.bottom + 4) + 'px';
   addEventListener('pointerdown', away, true); addEventListener('resize', close);
   items[at(cur)].focus();
 }
@@ -56,9 +57,9 @@ export function permSwitch(mode: PermMode, onChange: (m: PermMode) => void,
   o: { disabled?: boolean; scope?: string; local?: boolean; box?: HTMLElement } = {}) {
   let cur = MODES[at(mode)][0];
   const lbl = h('span', { class: 'perm-lbl' });
-  const b = h('button', { type: 'button', 'aria-haspopup': 'menu', disabled: !!o.disabled,
+  const b = h('button', { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', disabled: !!o.disabled,
     onclick: (e: Event) => { e.preventDefault(); if (opener?.(b)) closeMenu?.(); else openMenu(b, cur, o.scope || '', pick); } },
-    h('span', { class: 'perm-dot', 'aria-hidden': 'true' }), lbl, h('span', { 'aria-hidden': 'true' }, '▾')) as HTMLButtonElement;
+    h('span', { class: 'perm-dot', 'aria-hidden': 'true' }), lbl, arrow('down')) as HTMLButtonElement;
   const paint = () => {
     const m = MODES[at(cur)];
     b.className = 'perm-sw perm-' + cur;
