@@ -1173,7 +1173,7 @@ export class BoardPanel {
     return [
       btn('Run all', ready, () => 'run', 'chip go'),
       btn('Continue', stuck, t => t.runs.length ? 'again' : 'run', 'chip go', 'Resume the ones that failed or were stopped'),
-      running.length ? h('button', { class: 'chip', disabled: busy, 'aria-haspopup': 'dialog', onclick: (e: Event) => { e.stopPropagation();
+      running.some(stopAsk) ? h('button', { class: 'chip', disabled: busy, 'aria-haspopup': 'dialog', onclick: (e: Event) => { e.stopPropagation();
         askStop(e.currentTarget as HTMLElement, key, { title: `Stop ${running.length === 1 ? 'this task' : `all ${running.length} tasks`}?`, text: 'Each stops where it is. You can continue them later.' }, () => this.actAll(key, running, () => 'stop')); } },
         running.length === ts.length ? 'Stop all' : `Stop all (${running.length})`) : null,
       btn('Merge', merge, () => 'merge', 'chip go', 'Merge every branch that waits'),
@@ -1259,7 +1259,7 @@ export class BoardPanel {
       t.state === 'ready' ? btn('Run', 'run', 'chip go') : null,
       (t.state === 'failed' || t.state === 'stopped') && !(page && t.runs.length) ? btn(t.runs.length ? 'Continue' : 'Run', t.runs.length ? 'again' : 'run', 'chip go', 'Resume the session where it stopped') : null,
       shipNowTip(t) && t.state === 'done' ? btn('Ship now', 'ship', 'chip go', shipNowTip(t)!) : null,
-      ask ? stopButton(t.state === 'running' ? 'Stop' : 'Stop shipping', busy, b => askStop(b, t.id, ask, () => this.act(t, 'stop'))) : null,
+      ask ? stopButton('Stop', busy, b => askStop(b, t.id, ask, () => this.act(t, 'stop'))) : null,
       canShip(t) ? btn('Ship again', 'ship', 'chip go', 'Run the ship recipe again (after fixing something outside the code)') : null,
       t.state === 'queued' && t.wait ? h('button', { class: 'chip', disabled: busy, title: 'Start now without waiting for the task it depends on',
         onclick: (e: Event) => { e.stopPropagation(); this.act(t, 'run', { force: true }); } }, 'Start anyway') : null,
