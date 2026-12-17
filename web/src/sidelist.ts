@@ -15,7 +15,7 @@ export type SideRow = { key: string; href: string | null; cls: string; label: st
   unread?: boolean }; // finished, and not looked at yet (unread.ts)
 export type SideList = { needs: SideRow[]; working: SideRow[]; finished: SideRow[] };
 
-const endOf = (t: BoardTask) => t.ended ?? t.runs.at(-1)?.ended ?? t.updated;
+export const endOf = (t: BoardTask) => t.ended ?? t.runs.at(-1)?.ended ?? t.updated;
 const replyNeeds = (r: Reply) => !!r.follow?.error || !!r.follow?.asks?.length || needsAnswer(r.text);
 // a request no page of its own can show: the home keeps its card
 export const homeless = (p: Pick<PermRequest, 'owner' | 'sid' | 'pid'>) => p.owner.kind !== 'task' && !(p.sid && p.pid);

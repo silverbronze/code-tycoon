@@ -1,5 +1,5 @@
 // Code Tycoon on a phone: give a task, see that it runs, answer what waits on you. Nothing else:
-// no city, no maps, no stats, no costs. Lists show titles only; a tap opens the rest.
+// no city, no maps, no stats, no costs. A line of a list (listrow.ts) is a link to its page.
 // main.ts picks these instead of Overview/CityView when isPhone().
 // - PhoneHome: one page. The task box (at the top, scrolls away with the page), "Needs you" (every session and
 //   task that waits on the user, as cards), "Working" (what runs right now: tasks, then
@@ -11,7 +11,7 @@
 import './phone.css';
 import { PHONE_MQ, isPhone } from './phonemq';
 import { api, live, type LiveSession, type OpenSession, type BoardTask, type PlanLimit } from './api';
-import { h, morph, heldBy, keepBelow, tail, every } from './util';
+import { ago, h, morph, heldBy, keepBelow, tail, every } from './util';
 import { thinking } from './thinking';
 import { BoardPanel } from './board';
 import { modelPick } from './modelpick';
@@ -20,7 +20,10 @@ import { withoutSessions } from './sessiontasks';
 import { resetsAt } from './pulse';
 import { settingsButton } from './settings';
 import { permSwitch, permDefault, rememberPerm, type PermMode } from './permswitch';
-import { phoneSessions, chatHash, sessionOf, limitWarning } from './phonelist';
+import { phoneSessions, chatHash, limitWarning } from './phonelist';
+import { lineRow } from './listrow';
+import { endOf } from './sidelist';
+import { chipOf, isFinished, landOf, titleOf } from './taskstate';
 import { SetupBanner } from './setupbanner';
 import { answered } from './busy';
 import { pendingTask, startStage, withPending, idFor, sendTask, tellSent, twinNote, type Unsent } from './sending';
@@ -31,7 +34,7 @@ import { arrived, notSent, openTask } from './opentask';
 import { taskHash } from './routes';
 import { openHistory } from './history';
 import { pullToReload } from './pull';
-import { Place, forgetPlace, readSpot, writeSpot } from './place';
+import { Place, readSpot, writeSpot } from './place';
 import { ChatSearch } from './chatsearch';
 import { showEl } from './motion';
 
@@ -39,7 +42,7 @@ import { showEl } from './motion';
 export { PHONE_MQ, isPhone };
 
 const STATE: Record<LiveSession['state'], string> = { 'needs-you': 'Needs you', working: 'Working', waiting: 'Your turn', idle: 'Idle', ended: 'Ended' };
-const TASK: Partial<Record<BoardTask['state'], string>> = { 'needs-you': 'Needs you', running: 'Working', queued: 'Queued', ready: 'Ready', routing: 'Routing', targets: 'Pick projects', unrouted: 'No project', failed: 'Failed' };
+const SAYS: Record<LiveSession['state'], string> = { 'needs-you': 'needs-you', working: 'running', waiting: 'done', idle: 'done', ended: 'done' }; // the state pill's look
 const DAY = 24 * 3600e3;
 const FALLBACK = 30e3; // live messages do the refreshing; this only catches what they missed
 
@@ -61,13 +64,12 @@ function refresher(run: () => void, gap: number) {
   };
 }
 
-// A session card: its state, project and title only. A tap opens the conversation, where the rest is.
-function sessionCard(s: LiveSession & { project?: string | null; tracked?: boolean }, pid: string | null, focus = false) {
-  const go = s.tracked !== false ? () => { location.hash = chatHash(s.pid || pid!, s.id); } : null;
-  return h('div', { class: 'ph-card ' + s.state + (go ? ' link' : '') + (focus ? ' focus' : ''), 'data-key': 's:' + s.id, onclick: go },
-    h('div', { class: 'ph-row' }, h('span', { class: 'state ' + s.state }, STATE[s.state]),
-      !pid ? h('span', { class: 'ph-proj' }, s.project || '—') : null),
-    h('div', { class: 'ph-title' }, s.title || s.prompt?.slice(0, 80) || s.id.slice(0, 8)));
+// A session as a line of its list. A press opens the conversation, where the rest is.
+function sessionRow(s: LiveSession & { project?: string | null; tracked?: boolean }, pid: string | null, focus = false) {
+  const to = s.pid || pid;
+  return h('div', { class: 'ls-one' + (focus ? ' focus' : ''), 'data-key': 's:' + s.id },
+    lineRow({ title: titleOf({ text: s.title || s.prompt || 'Session ' + s.id.slice(0, 8) }), state: [SAYS[s.state], STATE[s.state]], project: pid ? null : s.project || '—', when: ago(s.since),
+      href: s.tracked !== false && to ? chatHash(to, s.id) : null, full: s.tracked === false ? 'Its project is not tracked: answer it in its own window' : undefined }));
 }
 
 // Plan limits: silent until one is nearly used up.
@@ -169,12 +171,12 @@ export class PhoneHome {
     const open = phoneSessions(all, this.board.sids());
     const cards = open.filter(s => s.state !== 'needs-you');
     this.board.showSessions(open.map(s => s.id), taskSids(all), open.filter(s => s.state === 'needs-you')
-      .map(s => ({ id: s.id, sig: s.title || '', card: () => sessionCard(s, null) })));
+      .map(s => ({ id: s.id, sig: s.title || '', card: () => sessionRow(s, null) })));
     // the tasks stand first, in the board's list; its own sessions follow
     const n = cards.length + this.board.el.querySelectorAll('.bd-list > :is(.bd-task-row, .bd-item)').length;
     keepBelow(this.root, () => {
     morph(this.workHead, n ? h('h2', { class: 'ph-h', 'data-key': 'working' }, 'Working', h('span', {}, n)) : null);
-    morph(this.runEl, cards.length ? h('div', { class: 'ph-list', 'data-key': 'sessions' }, ...cards.map(s => sessionCard(s, null)))
+    morph(this.runEl, cards.length ? h('div', { class: 'ls', 'data-key': 'sessions' }, ...cards.map(s => sessionRow(s, null)))
       : !n && !this.board.needN ? h('p', { class: 'ph-none ph-quiet', 'data-key': 'quiet' }, 'Nothing runs right now. Write a task above to start one.') : null);
     });
     this.place.back();
@@ -318,12 +320,11 @@ export class PhoneProject {
     if (heldBy(this.root, () => this.draw())) return;
     const sessions = phoneSessions(all);
     // a running task is also an open session: list it once, as the task (phoneSessions)
-    this.taskSid = taskSids(all);
     const tasks = withoutSessions(withPending(this.tasks || [], this.pending.values()), all.filter(s => s.state !== 'ended' && !s.task).map(s => s.id))
       .filter(t => t.state !== 'failed' || t.updated > Date.now() - DAY).sort((a, b) => b.updated - a.updated);
     keepBelow(this.root, () => morph(this.body,
       sessions.length || tasks.length
-        ? sect('Open now', sessions.length + tasks.length, h('div', { class: 'ph-list' }, ...tasks.map(t => this.task(t)), ...sessions.map(s => sessionCard(s, this.pid, s.id === this.sid))))
+        ? sect('Open now', sessions.length + tasks.length, h('div', { class: 'ls' }, ...tasks.map(t => this.task(t)), ...sessions.map(s => sessionRow(s, this.pid, s.id === this.sid))))
         : h('p', { class: 'ph-none ph-quiet', 'data-key': 'quiet' }, 'Nothing runs here right now.')));
     this.place.back();
     if (this.sid && !this.scrolled) {
@@ -332,15 +333,12 @@ export class PhoneProject {
     }
   }
 
-  private taskSid = new Map<string, string>();
+  // a press opens its own page, with its questions
   private task(t: BoardTask) {
-    const sid = sessionOf(t, this.taskSid.get(t.id));
-    // the state and title only: a tap opens its conversation (or the home page's Needs you, for a question)
     const stage = startStage(t);
-    return h('div', { class: 'ph-task ' + t.state + (t.pending ? ' sending' : '') + (sid || !isPhone() ? ' link' : ''), 'data-key': 't:' + t.id, onclick: !isPhone() ? () => { location.hash = taskHash(t.id); } : t.state === 'needs-you' ? () => { forgetPlace('home'); location.hash = '#/'; } : sid ? () => { location.hash = chatHash(this.pid, sid); } : null },
-      h('div', { class: 'ph-row' }, h('span', { class: 'ph-tstate ' + t.state }, t.pending ? 'Starting' : TASK[t.state] || t.state)),
-      h('div', { class: 'ph-title' }, t.text.split('\n')[0].slice(0, 140)),
-      stage ? h('div', { class: 'bd-line bd-going' }, thinking(t.id, stage), h('span', {}, stage)) : null);
+    return h('div', { class: t.pending ? 'sending' : '', 'data-key': 't:' + t.id },
+      lineRow({ title: titleOf(t), full: t.text.slice(0, 300), state: chipOf(t), land: landOf(t), when: t.pending ? '' : ago(isFinished(t) ? endOf(t) : t.created), href: t.pending ? null : taskHash(t.id),
+        more: [stage ? h('div', { class: 'bd-line bd-going' }, thinking(t.id, stage), h('span', {}, stage)) : null] }));
   }
 
   dispose() { this.offDraft(); this.place.dispose(); this.offPull?.(); this.tick.stop(); this.off?.(); this.root.remove(); }
