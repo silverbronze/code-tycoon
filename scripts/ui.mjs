@@ -49,6 +49,9 @@ const SCENES = w => {
     // written while you look: one step at a time comes in (grow: the list they come into)
     'session-writing': { hash: `${p}/chat/${w.sids.short}`, ready: '.ch-working .th', grow: '.ch-list' },
     'task-writing': { hash: '#/task/uidone', ready: '.cv-work .th', grow: '.cv-list', task: { state: 'running', finished: null, tldr: null, summary: null } },
+    // a follow-up is sent from the box at the foot (send: the box), on a slow line
+    'task-send': { hash: '#/task/uidone', ready: '.cv-fold', send: '.tp-box textarea' },
+    'session-send': { hash: `${p}/chat/${w.sids.done}`, ready: '.cv-fold', send: '.ch-cbox textarea' },
     // the city itself is not looked at, but what stands there before it is, and when it fails
     'city-wait': { hash: p + '/city', ready: '.map-wait', not: 'phone', city: 'wait' },
     'city-fails': { hash: p + '/city', ready: '.map-wait [role=alert]', not: 'phone', city: 'fails' },
@@ -100,10 +103,13 @@ async function look({ scene, s, screen }) {
   page.setDefaultTimeout(30e3);
   page.on('pageerror', e => add([{ rule: 'script-error', at: e.message.slice(0, 80), say: (e.stack || '').split('\n')[1]?.trim() || '' }]));
   page.on('console', m => { if (m.type() === 'error' && !(s.city === 'fails' && /status of 500/.test(m.text()))) add([{ rule: 'console-error', at: m.text().replace(/\d{4,}/g, '#').slice(0, 100), say: m.location().url || '' }]); });
+  // a sent prompt: the server takes a second to say yes
+  const sent = async r => { await new Promise(ok => setTimeout(ok, 1000)); return r.fulfill({ json: { ok: true, mode: 'continue', why: 'same topic' } }).catch(() => {}); };
+  if (s.send) await ctx.route(u => /^\/api\/session\/[^/]+\/next$/.test(u.pathname), r => r.request().method() === 'GET' ? r.fallback() : sent(r));
   // only this server: a page must not wait for, or tell, anyone else
   await ctx.route(u => !u.href.startsWith(world.base) && !/^(data|blob):/.test(u.href), r => r.abort());
   await ctx.route(u => /^\/api\/board/.test(u.pathname), async r => {
-    if (r.request().method() !== 'GET') return r.abort(); // it looks, it starts nothing
+    if (r.request().method() !== 'GET') return s.send ? sent(r) : r.abort(); // it looks, it starts nothing
     const res = await r.fetch(), j = await res.json().catch(() => null);
     const fix = t => s.task && t?.id === s.hash.split('/').pop() ? { ...t, ...s.task, runs: t.runs?.map(x => ({ ...x, ended: null })) } : t;
     if (j?.tasks) j.tasks = j.tasks.map(fix); else if (j?.task) j.task = fix(j.task);
@@ -150,6 +156,23 @@ async function look({ scene, s, screen }) {
       }
       if (drawn < 5) add([{ rule: 'never-comes', at: 'a new step', say: `the page drew ${drawn} of ${n} steps` }]);
       await pic('end');
+      return await ctx.close();
+    }
+    if (s.send) {
+      // by key, then by the button: the page itself shows the prompt on its way, so nothing is drawn over the box
+      for (const how of ['key', 'button']) {
+        n++; presses++;
+        if (how === 'button') await page.reload({ waitUntil: 'load' }).then(() => page.waitForSelector(s.ready));
+        await page.fill(s.send, 'And the same for the footer, please.');
+        await page.evaluate(() => { window.uiOver = new Set(); const t0 = performance.now(), see = () => { for (const e of document.querySelectorAll('.vz-busy-ring, .vz-busy-badge')) if (e.style.display !== 'none') window.uiOver.add(e.className); if (performance.now() - t0 < 4000) requestAnimationFrame(see); }; see(); });
+        if (how === 'key') await page.press(s.send, 'Control+Enter'); else await page.click('.tp-row > .chip.go, .ch-send');
+        await page.waitForTimeout(500); await pic('sending-' + how);
+        await page.waitForTimeout(700); await pic('sent-' + how);
+        await page.waitForTimeout(1300);
+        const over = await page.evaluate(() => [...window.uiOver]);
+        if (over.length) add([{ rule: 'flashes', at: 'send by ' + how, say: 'drawn over the control while a prompt is sent: ' + over.join(', ') }]);
+        if (await page.inputValue(s.send)) add([{ rule: 'not-sent', at: 'send by ' + how, say: 'the words are still in the box' }]);
+      }
       return await ctx.close();
     }
     const done = new Set();
