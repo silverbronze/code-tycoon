@@ -62,7 +62,7 @@ export function pick(seed: string): [Icon, string][] {
 const NS = 'http://www.w3.org/2000/svg';
 const attr = (el: Element, a: Record<string, string>) => { for (const k in a) el.setAttribute(k, a[k]); return el; };
 
-// <span class="th"> with the rotating glyph + word and three dots
+// <span class="th"> with the rotating glyph + word + three dots, as wide as the longest of its words
 export function thinking(seed: string, title = 'Working on it'): HTMLElement {
   const root = document.createElement('span');
   attr(root, { class: 'th', role: 'status', title, 'aria-label': title });
@@ -73,13 +73,13 @@ export function thinking(seed: string, title = 'Working on it'): HTMLElement {
     attr(slot, { class: 'th-slot', style: `--i:${i}`, 'aria-hidden': 'true' });
     const svg = attr(document.createElementNS(NS, 'svg'), { class: 'th-ico', viewBox: '0 0 16 16', width: '14', height: '14' });
     svg.innerHTML = ICONS[icon];
-    slot.append(svg, document.createTextNode(word));
+    const dots = document.createElement('span');
+    dots.className = 'th-dots';
+    dots.innerHTML = '<i>.</i><i>.</i><i>.</i>';
+    slot.append(svg, document.createTextNode(word), dots);
     deck.appendChild(slot);
   });
-  const dots = document.createElement('span');
-  attr(dots, { class: 'th-dots', 'aria-hidden': 'true' });
-  dots.innerHTML = '<i>.</i><i>.</i><i>.</i>';
-  root.append(deck, dots);
+  root.append(deck);
   // once the caller has put it on the page: same phase as every other copy (see the top)
   queueMicrotask(() => sync(root));
   return root;

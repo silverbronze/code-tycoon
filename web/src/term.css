@@ -22,5 +22,5 @@
 
 /* the last line: what it is doing, for how long */
 .term .cv-work { flex-wrap: wrap; }
-.tm-meta { margin-left: 8px; white-space: pre-wrap; }
+.tm-meta { margin-left: 8px; font-variant-numeric: tabular-nums; white-space: pre-wrap; }
 @media (pointer: coarse) { .tm-more { padding: 8px 0; } }
