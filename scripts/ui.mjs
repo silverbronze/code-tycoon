@@ -45,6 +45,7 @@ const SCENES = w => {
     'task-asks': { hash: '#/task/uiask', ready: '.cv-fold' },
     // its answer is the conversation's last message: never repeated in the foot, which then took the page (absent: must not be there)
     'task-answer': { hash: '#/task/uianswer', ready: '.bd-todo .bd-q', absent: '.bd-todo .bd-reply', open: 0 }, // its folds are task-asks' own
+    'task-several-asks': { hash: '#/task/uiasks', ready: '.bd-sendall', open: 0 },
     'task-failed': { hash: '#/task/uifail', ready: '.cv-fold' },
     // finished, its branch not merged: the message box says so, no card above it
     'task-unmerged': { hash: '#/task/uidone', ready: '.tp-box .tp-merge', open: 0, task: { wt: { branch: 'task/4bec050030', base: 'main', merge: { state: 'conflict', why: 'uncommitted changes in the main folder touch the same files', files: ['docs/history/mbe-and-retail.md'] } } } },

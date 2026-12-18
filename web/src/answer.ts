@@ -18,12 +18,14 @@ export function aimOf(keys: string[], want: string | null, words: boolean): stri
 export const wantAfter = (aim: string | null, want: string | null, words: boolean) => words ? aim ?? 'task' : want === 'task' ? null : want;
 
 const OWN = 'Pick an answer above, or write your own';
-// many: the same question from that many projects, answered together
-export function askBar(a: Pick<BoardAsk, 'kind' | 'options'>, many = 0): AnswerBar {
-  if (a.kind === 'permission') return { send: 'Deny and send', hint: 'Allow or deny above, or say what to do instead' };
-  if (a.kind === 'secret') return { send: 'Done', sendText: 'Send answer', hint: 'Never paste the secret here. Put it where asked, then press Done', bare: true };
-  if (a.kind === 'action') return { send: 'Done', sendText: 'Send answer', hint: 'Press Done once you did it, or write how it went', bare: true };
-  return { send: many > 1 ? `Send to all ${many}` : 'Send answer', hint: a.options.length ? OWN : 'Your answer' };
+// many: the same question from that many projects, answered together. held: one of several
+// questions, picked first and sent together (askpick.ts): the box only sets its answer
+export function askBar(a: Pick<BoardAsk, 'kind' | 'options'>, many = 0, held = false): AnswerBar {
+  const use = held ? 'Use as answer' : '';
+  if (a.kind === 'permission') return { send: held ? 'Deny with this' : 'Deny and send', hint: 'Allow or deny above, or say what to do instead' };
+  if (a.kind === 'secret') return { send: 'Done', sendText: use || 'Send answer', hint: 'Never paste the secret here. Put it where asked, then press Done', bare: true };
+  if (a.kind === 'action') return { send: 'Done', sendText: use || 'Send answer', hint: 'Press Done once you did it, or write how it went', bare: true };
+  return { send: use || (many > 1 ? `Send to all ${many}` : 'Send answer'), hint: a.options.length ? OWN : 'Your answer' };
 }
 // what goes to the server: words on a blocked command are a no with a reason (board.mjs answers())
 export const askValue = (kind: BoardAsk['kind'], text: string) => kind === 'permission' ? 'Deny: ' + text : text || 'Done';

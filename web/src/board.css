@@ -51,6 +51,11 @@
 .bd-cmd { font: 12px/1.45 var(--mono); background: rgba(0, 0, 0, 0.04); border-radius: 8px; padding: 8px 10px; margin: 8px 0 0; white-space: pre-wrap; word-break: break-all; max-height: 160px; overflow: auto; }
 .bd-perm { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line-2); }
 .bd-opts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+/* one of several questions: a press only picks (askpick.ts), shown with a ✓ until Send answers */
+.bd-opts .chip[aria-pressed='true'] { color: var(--text); border-color: var(--text); background: var(--bg); font-weight: 600; }
+.bd-opts .chip[aria-pressed='true']::before { content: '✓'; }
+.bd-own { margin-top: 6px; }
+.bd-sendall { margin-top: 12px; }
 .bd-ans { flex: 1; min-width: 160px; min-height: 30px; max-height: min(45vh, 360px); overflow-y: auto; box-sizing: border-box; border: 1px solid var(--line); border-radius: 9px; padding: 6px 9px; font: 13px/1.4 var(--ui); resize: vertical; background: var(--bg); outline: 0; }
 .bd-ans:focus, .bd-text:focus-visible { border-color: var(--line-2); }
 
