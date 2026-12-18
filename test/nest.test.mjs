@@ -9,7 +9,7 @@ globalThis.document ||= { addEventListener() {}, visibilityState: 'visible' };
 globalThis.WebSocket = class { close() {} };
 globalThis.localStorage ||= { getItem: () => null, setItem() {} };
 const { kinKey, nestUnder } = await import('../web/src/nest.ts');
-const { threads } = await import('../web/src/sidelist.ts');
+const { threads, foldOf } = await import('../web/src/sidelist.ts');
 const { resolved, nextLine } = await import('../web/src/nextmode.ts');
 const { atWork, endOfOwn, ownBox, sinceOf } = await import('../web/src/ownpage.ts');
 
@@ -65,4 +65,16 @@ test('a session of the user’s own is said in the words of a task', () => {
   assert.match(endOfOwn({ messages: said }, { merge: { kind: 'none' }, follow: { error: 'no network' } }).text, /Failed · no network/);
   assert.equal(ownBox({ busy: false, to: 'fresh', ans: null, line: { stop: false } }).send, 'Start fresh');
   assert.equal(ownBox({ busy: false, to: 'continue', ans: null, line: { stop: false } }).send, 'Send follow-up');
+});
+
+// the user, 2026-12-18: the threads in the sidebar fold, the history folded by default
+test('a thread folds under its first row', () => {
+  const r = (key, at, unread) => ({ key, at, unread, href: '#/x/' + key });
+  const t = [{ row: r('p', 1), depth: 0 }, { row: r('a', 5, true), depth: 1 }, { row: r('b', 3), depth: 1 }];
+  const none = new Map(), no = () => false;
+  assert.equal(foldOf(t.slice(0, 1), false, none, no), null); // alone: nothing to fold
+  assert.deepEqual(foldOf(t, false, none, no), { key: 'p', n: 2, at: 5, unread: true, open: false }); // history: folded
+  assert.equal(foldOf(t, true, none, no).open, true); // at work: open
+  assert.equal(foldOf(t, false, none, x => x.key === 'b').open, true); // its page is on screen
+  assert.equal(foldOf(t, true, new Map([['p', false]]), no).open, false); // the user's pick wins
 });

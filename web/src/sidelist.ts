@@ -64,3 +64,15 @@ export function threads(l: SideList): { working: Nested<SideRow>[][]; finished: 
   const t = nestUnder([...l.working, ...l.finished], r => r.key, up);
   return { working: t.filter(x => x.some(n => works.has(n.row.key))), finished: t.filter(x => !x.some(n => works.has(n.row.key))) };
 }
+
+// A thread folds under its first row (the user, 2026-12-18): a line under it says how many went on
+// from it, the latest time and whether one is unread, and opens the rest as one drawer. A thread that
+// works shows open, a finished one (the history) folded, one with the page on screen open; what the
+// user picked wins. picked: root key -> open; here: the row on screen.
+export type ThreadFold = { key: string; n: number; at: number; unread: boolean; open: boolean };
+export function foldOf(t: Nested<SideRow>[], works: boolean, picked: ReadonlyMap<string, boolean>, here: (r: SideRow) => boolean): ThreadFold | null {
+  if (t.length < 2) return null;
+  const root = t[0].row, rest = t.slice(1).map(n => n.row);
+  const open = picked.get(root.key) ?? (works || rest.some(here));
+  return { key: root.key, n: rest.length, at: Math.max(...rest.map(r => r.at)), unread: rest.some(r => !!r.unread), open };
+}

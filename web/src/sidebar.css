@@ -54,3 +54,12 @@ div.sd-row { cursor: default; }
 .sd-row.nest.more::after { content: ''; position: absolute; left: -9px; top: 12px; bottom: -2px; border-left: 1px solid var(--line-2); pointer-events: none; }
 .sd-from { display: block; margin-top: 4px; font-size: 12px; line-height: 1.35; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sd-row.need .sd-from { color: var(--text); }
+/* the line that folds a thread (thread() in sidebar.ts): hung on the same elbow as the rows it holds,
+   so folded the thread still reads as one; open, its line runs on down to them */
+.sd-fold { flex: none; position: relative; display: flex; align-items: center; gap: 6px; width: fit-content; max-width: calc(100% - 16px); margin: 0 0 0 16px; padding: 4px 8px; border: 0; border-radius: 8px; background: none; font: 12px/1.35 var(--ui); color: var(--muted); text-align: left; cursor: pointer; }
+.sd-fold:hover { color: var(--text); }
+.sd-fold:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.sd-fold::before { content: ''; position: absolute; left: -9px; top: -4px; width: 9px; height: 15px; border: solid var(--line-2); border-width: 0 0 1px 1px; border-bottom-left-radius: 7px; pointer-events: none; }
+.sd-fold.open::after { content: ''; position: absolute; left: -9px; top: 10px; bottom: -4px; border-left: 1px solid var(--line-2); pointer-events: none; }
+.sd-fn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sd-kids { flex: none; display: flex; flex-direction: column; gap: 2px; }
