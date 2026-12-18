@@ -21,7 +21,7 @@ export const shutTab = (hash: string) => window.dispatchEvent(new CustomEvent(SH
 
 export class Tabs {
   el = h('nav', { class: 'tabs', 'aria-label': 'Open tabs' });
-  private list = h('div', { class: 'tb-list' }); // Home and the open tabs: scrolls when they don't fit
+  private list = h('div', { class: 'tb-list' }); // the open tabs: scrolls when they don't fit
   private tabs: Tab[];
   private info: TabInfo = new Map();
   private at = '';
@@ -31,8 +31,10 @@ export class Tabs {
     let kept: string | null = null;
     try { kept = sessionStorage.getItem(KEPT); } catch { /* blocked: they last until a reload */ }
     this.tabs = readTabs(kept);
-    // the strip is the desktop's only bar: the logo before the tabs, Analytics and Settings after them
-    this.el.append(h('a', { class: 'tb-logo', href: '#/', title: 'Home', 'aria-label': 'Code Tycoon: home' }, h('img', { src: '/logo-light.svg', alt: '' })), this.list,
+    // the strip is the desktop's only bar: the logo and a + (both the home: a new task) before the tabs,
+    // Analytics and Settings after them. No Home tab: the logo and the + are the way there (the user, 2026-12-18)
+    this.el.append(h('a', { class: 'tb-logo', href: '#/', title: 'Home', 'aria-label': 'Code Tycoon: home' }, h('img', { src: '/logo-light.svg', alt: '' })),
+      h('a', { class: 'tb-new', href: '#/', title: 'New task', 'aria-label': 'New task' }, '+'), this.list,
       h('div', { class: 'tb-end' }, h('a', { class: 'tb-link', href: '#/analytics', title: 'Usage, sessions, how the models work, projects and their cities' }, 'Analytics'), settingsButton(false)));
     host.prepend(this.el);
     window.addEventListener(TITLE, e => { const { hash, title } = (e as CustomEvent).detail; this.set(nameTab(this.tabs, hash, title)); });
@@ -69,7 +71,7 @@ export class Tabs {
     if (!on) return;
     let named = false;
     const cur = tabKey(this.at);
-    morph(this.list, h('a', { class: 'tb tb-home', 'data-key': 'home', href: '#/', 'aria-current': cur ? null : 'page' }, 'Home'), ...this.tabs.map(t => {
+    morph(this.list, ...this.tabs.map(t => {
       const k = tabKey(t.hash)!, i = this.info.get(k), r = projectRoute(t.hash);
       const title = i?.title || t.title || (k.startsWith('task:') ? 'Task' : k.startsWith('term:') ? 'Terminal' : k.startsWith('doc:') ? tail(docRoute(t.hash)!.path.replace(/\\/g, '/'), 1) : r?.page === 'chat' ? 'Session' : tail(r!.pid, 1));
       if (title !== t.title) { t.title = title; named = true; }
