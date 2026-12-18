@@ -45,6 +45,7 @@ const SCENES = w => {
     'task-asks': { hash: '#/task/uiask', ready: '.cv-fold' },
     // its answer is the conversation's last message: never repeated in the foot, which then took the page (absent: must not be there)
     'task-answer': { hash: '#/task/uianswer', ready: '.bd-todo .bd-q', absent: '.bd-todo .bd-reply', open: 0 }, // its folds are task-asks' own
+    'task-several-asks': { hash: '#/task/uiasks', ready: '.bd-sendall', open: 0 },
     'task-failed': { hash: '#/task/uifail', ready: '.cv-fold' },
     // finished, its branch not merged: the message box says so, no card above it
     'task-unmerged': { hash: '#/task/uidone', ready: '.tp-box .tp-merge', open: 0, task: { wt: { branch: 'task/4bec050030', base: 'main', merge: { state: 'conflict', why: 'uncommitted changes in the main folder touch the same files', files: ['docs/history/mbe-and-retail.md'] } } } },
@@ -65,6 +66,9 @@ const SCENES = w => {
     'city-fails': { hash: p + '/city', ready: '.map-wait [role=alert]', not: 'phone', city: 'fails' },
     // a shell on the PC (termpage.ts): a real one, in the made-up home
     terminal: { hash: '#/term', ready: '.xterm-rows > div' },
+    // the search's panel: pressed (its filters, the last searches), then with words typed (search: what is typed)
+    'search-panel': { hash: '#/', ready: 'textarea', search: '' },
+    'search-found': { hash: '#/', ready: 'textarea', search: 'jumps' },
     'analytics-usage': { hash: '#/analytics/usage', ready: 'textarea', not: 'phone' },
     'analytics-sessions': { hash: '#/analytics/sessions', ready: 'textarea', not: 'phone' },
     'analytics-llm': { hash: '#/analytics/llm', ready: '.co-more', not: 'phone' },
@@ -149,6 +153,12 @@ async function look({ scene, s, screen }) {
     await page.exposeFunction('uiShot', t => pic(`press${n}-${String(t).padStart(4, '0')}`));
     await page.goto(world.base + '/' + s.hash, { waitUntil: 'load' });
     await page.waitForSelector(s.ready);
+    if (s.search != null) {
+      await page.locator('.cs-in:visible').first().click();
+      if (s.search) await page.keyboard.type(s.search);
+      await page.waitForSelector(s.search ? '.cs-list .cs-note[data-key=head]' : '.cs-tools .cs-fb');
+      await page.waitForTimeout(600);
+    }
     if (s.city !== 'wait') await page.waitForFunction(() => !window.uiGate.pending(), null, { timeout: 15e3 }).catch(() => add([{ rule: 'never-loads', at: 'page', say: 'a placeholder is still there after 15 s' }]));
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(400);

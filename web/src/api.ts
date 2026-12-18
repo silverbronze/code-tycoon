@@ -332,10 +332,17 @@ const post = (url: string, body?: unknown) => fetch(url, { method: 'POST', heade
 // of its own (s). hits: from where to where a typed word stands in the text.
 export type FoundChat = { task: string | null; s: string | null; pid: string | null; project: string | null; state: BoardTask['state'] | null; ts: number | null;
   title: string | null; titleHits: [number, number][]; hits: number;
+  // why: what the session did that a filter picked it by ("edited web/src/board.ts"); from/next: its thread (lineage.mjs)
+  why?: string[]; from?: { task: string | null; sid: string; title: string } | null; next?: number;
   previews: { role: 'user' | 'text'; ts: number | null; s: string | null; text: string; hits: [number, number][] }[] };
 // fixed: a word found nowhere -> the one it was taken for. index: how much of the chats is read
 // all: how many sessions there are to search (a task with its sessions is one)
-export type SearchResult = { q: string; rows: FoundChat[]; total: number; all?: number; fixed: Record<string, string>; index: { done: number; total: number; ready: boolean } };
+// projects: how many were found in each project, the project filter aside
+export type SearchResult = { q: string; rows: FoundChat[]; total: number; all?: number; fixed: Record<string, string>; index: { done: number; total: number; ready: boolean };
+  projects?: { pid: string | null; name: string | null; n: number }[] };
+// what the search shows before anything is typed (server/search.mjs searchStart)
+export type SearchStart = { searches: { q: string; f: Record<string, string>; at: number }[]; projects: { pid: string; name: string; at: number | null }[];
+  opened: { task: string | null; s: string | null; pid: string | null; project: string | null; title: string | null; state: BoardTask['state'] | null; ts: number }[] };
 async function get<T>(url: string): Promise<T> {
   const r = await fetch(url);
   if (!r.ok) throw Object.assign(new Error(`${r.status} ${url}`), { status: r.status, body: await r.json().catch(() => null) });
@@ -483,7 +490,12 @@ export const api = {
   // finished tasks and sessions the user has looked at (unread.ts)
   markSeen: async (b: { tasks: string[]; sids: string[] }) => { const r = await post('/api/seen', b); if (!r.ok) throw new Error(String(r.status)); },
   // every message of every chat
-  search: (q: string, limit = 30) => get<SearchResult>(`/api/search?q=${enc(q)}&limit=${limit}`),
+  // filters: as searchquery.ts paramsOf() writes them
+  search: (q: string, limit = 30, filters = '') => get<SearchResult>(`/api/search?q=${enc(q)}&limit=${limit}${filters ? '&' + filters : ''}`),
+  searchStart: () => get<SearchStart>('/api/search/start'),
+  rememberSearch: (q: string, f: Record<string, string>) => post('/api/search/recent', { q, f }).catch(() => null),
+  forgetSearches: () => post('/api/search/recent', { clear: true }),
+  rememberOpened: (o: { task: string } | { s: string }) => post('/api/search/opened', o).catch(() => null),
   // one project's tasks as one-liners (phone): no runs, steps, questions or picker lists
   // no pid: every project's tasks (the sidebar)
   boardLite: (pid?: string) => get<Board>(`/api/board?${pid ? `pid=${enc(pid)}&` : ''}lite=1`),

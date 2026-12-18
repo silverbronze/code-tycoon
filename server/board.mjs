@@ -126,7 +126,9 @@ export function boardSids() {
 // answered, and its result, with the sessions it ran in. brief: only what names a found task.
 export function searchTasks(brief = false) {
   return [...tasks.values()].map(t => {
-    const b = { id: t.id, pid: t.pid, project: t.project, state: t.state };
+    const sids = [...new Set([...t.runs.map(r => r.sid), t.sid].filter(Boolean))];
+    const b = { id: t.id, pid: t.pid, project: t.project, state: t.state, seen: t.seen, sids, from: t.from ? { task: t.from.task || null, sid: t.from.sid, title: t.from.title } : null,
+      title: redact((t.tldr || t.text).replace(/\s+/g, ' ').slice(0, 140)), updated: t.updated };
     if (brief) return b;
     const docs = [{ role: 'user', ts: t.created, text: t.text }];
     for (const s of t.steps) docs.push({ role: 'text', ts: t.updated, text: [s.title, s.summary].filter(Boolean).join(': ') });
@@ -136,9 +138,7 @@ export function searchTasks(brief = false) {
       if (a.answer) docs.push({ role: 'user', ts: a.answeredAt || t.updated, text: String(a.answer) });
     }
     for (const x of [t.summary, t.answer]) if (x) docs.push({ role: 'text', ts: t.updated, text: x });
-    return { ...b, title: redact((t.tldr || t.text).replace(/\s+/g, ' ').slice(0, 140)), updated: t.updated,
-      docs: docs.filter(d => d.text).map(d => ({ ...d, text: redact(String(d.text)) })),
-      sids: [...new Set([...t.runs.map(r => r.sid), t.sid].filter(Boolean))] };
+    return { ...b, docs: docs.filter(d => d.text).map(d => ({ ...d, text: redact(String(d.text)) })) };
   });
 }
 // The models and effort levels a task can be started on, grouped by maker (groups), one group per

@@ -3,8 +3,11 @@
 // and puts names on what it finds; index and ranking are in searchindex.mjs, words in searchtext.mjs.
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { db } from './db.mjs';
+import { db, DB_FILE, kvGet, kvSet } from './db.mjs';
 import { DATA_DIR, claudeIds, findTranscript } from './paths.mjs';
+import { sessions as live } from './live.mjs';
+import { lineage } from './lineage.mjs';
+import { narrows } from './searchfilter.mjs';
 import { withoutTwins } from './gemini.mjs';
 import { searchTasks } from './board.mjs';
 
@@ -51,7 +54,7 @@ let worker = null, sent = 0, n = 0;
 const waiting = new Map();
 function up() {
   if (worker) return worker;
-  const w = worker = new Worker(new URL('./searchworker.mjs', import.meta.url), { workerData: { file: FILE } });
+  const w = worker = new Worker(new URL('./searchworker.mjs', import.meta.url), { workerData: { file: FILE, main: DB_FILE } });
   sent = 0;
   const gone = why => {
     if (worker === w) worker = null; // the next search starts a new one
@@ -70,21 +73,91 @@ function freshSources() {
   return s;
 }
 
-export async function search(q, { pid = null, limit = 30 } = {}) {
+// The chats in a state (filter `state`): { keys: Set } (every one must be in it) or { skip: Set }.
+// A board task by its own state, a session of the user's own by what live.mjs knows of it now;
+// unread: a finished task not opened yet, or a session whose last turn was not opened.
+const WORKING = new Set(['running', 'queued', 'routing', 'ready', 'targets', 'unrouted']);
+const FINISHED = new Set(['done', 'failed', 'stopped']);
+function stateKeys(state) {
+  const tasks = searchTasks(true), boardSids = new Set(tasks.flatMap(t => t.sids));
+  const now = new Set();
+  const add = (pick, live) => {
+    for (const t of tasks) if (pick(t)) now.add('task:' + t.id);
+    for (const s of live ? [...liveSessions()] : []) if (!boardSids.has(s.id) && live(s)) now.add(s.id);
+  };
+  if (state === 'needs') add(t => t.state === 'needs-you', s => s.state === 'needs-you');
+  else if (state === 'working') add(t => WORKING.has(t.state), s => s.state === 'working');
+  else if (state === 'finished') { add(t => !FINISHED.has(t.state), s => s.state === 'working' || s.state === 'needs-you'); return { skip: now }; }
+  else if (state === 'unread') {
+    add(t => FINISHED.has(t.state) && t.seen === false, null);
+    const since = kvGet('unread-since') || 0, busy = new Set([...liveSessions()].filter(s => s.state === 'working' || s.state === 'needs-you').map(s => s.id));
+    const seen = new Map(db.prepare("SELECT k, v FROM kv WHERE k >= 'reply-seen:' AND k < 'reply-seen;'").all().map(r => [r.k.slice(11), Number(r.v) || 0]));
+    for (const s of db.prepare('SELECT s.id, s.last_ts FROM sessions s JOIN projects p ON p.id = s.project_id WHERE p.tracked = 1 AND s.last_ts > ? AND s.prompts > 0').all(since))
+      if (!boardSids.has(s.id) && !busy.has(s.id) && (seen.get(s.id) || 0) < s.last_ts) now.add(s.id);
+  }
+  return { keys: [now] };
+}
+const liveSessions = () => live.values();
+
+// f: the filters (searchfilter.mjs); with any that narrows, the words may be left out
+export async function search(q, f = {}, limit = 30) {
   const w = up(), id = ++n;
+  const opts = { pid: f.pid || null, since: f.since || 0, who: f.who || null, where: f.where || null, cli: f.cli || null, sort: f.sort || null,
+    file: f.file || null, ran: f.ran || null, docs: !!f.docs, browse: narrows(f), limit: Math.min(Math.max(Number(limit) || 30, 1), 100), ...(f.state ? stateKeys(f.state) : null) };
   const r = await new Promise((ok, no) => {
     const t = setTimeout(() => { waiting.delete(id); no(new Error('the search took too long')); }, TIMEOUT);
     waiting.set(id, { w, ok: v => { clearTimeout(t); ok(v); }, no: e => { clearTimeout(t); no(e); } });
-    w.postMessage({ id, q: String(q), opts: { pid, limit: Math.min(Math.max(Number(limit) || 30, 1), 100) }, sources: freshSources() });
+    w.postMessage({ id, q: String(q), opts, sources: freshSources() });
   });
-  const names = new Map(db.prepare('SELECT id, name FROM projects').all().map(p => [p.id, p.name]));
+  const names = projectNames();
   const tasks = new Map(searchTasks(true).map(t => ['task:' + t.id, t]));
-  return { q, ...r, rows: r.rows.map(({ group, previews, ...x }) => {
+  return { q, ...r, projects: (r.projects || []).map(p => ({ ...p, name: names.get(p.pid) || null })), rows: r.rows.map(({ group, previews, ...x }) => {
     const t = tasks.get(group);
     // s: the session to open; in a task, of a preview (none: the words are the board's own)
-    return { ...x, task: t ? t.id : null, s: t ? null : group, state: t?.state || null, project: names.get(x.pid) || t?.project || null,
+    return { ...x, task: t ? t.id : null, s: t ? null : group, state: t?.state || null, project: names.get(x.pid) || t?.project || null, ...threadOf(t, group),
       previews: previews.map(({ key, ...p }) => ({ ...p, s: key.startsWith('task:') ? null : key })) };
   }) };
+}
+const projectNames = () => new Map(db.prepare('SELECT id, name FROM projects').all().map(p => [p.id, p.name]));
+// what a found chat goes on from, and how many went on from it (lineage.mjs)
+function threadOf(t, sid) {
+  if (t) return t.from ? { from: { task: t.from.task, sid: t.from.sid, title: t.from.title || '' } } : {};
+  try {
+    const l = lineage(sid);
+    return { ...(l.from ? { from: { task: l.from.task, sid: l.from.sid, title: l.from.title || '' } } : null), ...(l.next.length ? { next: l.next.length } : null) };
+  } catch { return {}; }
+}
+
+// What the search shows before anything is typed: the last searches, the chats opened lately and the
+// projects to pick from, the latest first (kv search-recent, search-opened; shared by every screen).
+const KEEP = 8;
+export function searchStart() {
+  const names = projectNames(), tasks = new Map(searchTasks(true).map(t => [t.id, t]));
+  const one = db.prepare('SELECT id, project_id pid, title, last_prompt p, last_ts ts FROM sessions WHERE id=?');
+  const opened = (kvGet('search-opened') || []).map(o => {
+    if (o.task) { const t = tasks.get(o.task); return t && { task: t.id, s: null, pid: t.pid, project: t.project || names.get(t.pid) || null, title: t.title, state: t.state, ts: o.at }; }
+    const s = one.get(o.s);
+    return s && { task: null, s: s.id, pid: s.pid, project: names.get(s.pid) || null, title: s.title || String(s.p || '').replace(/\s+/g, ' ').slice(0, 140) || null, state: null, ts: o.at };
+  }).filter(Boolean).slice(0, KEEP);
+  const projects = db.prepare(`SELECT p.id pid, p.name, MAX(s.last_ts) at FROM projects p JOIN sessions s ON s.project_id = p.id
+    GROUP BY p.id HAVING SUM(s.prompts) > 0 OR MAX(p.tracked) = 1 ORDER BY at DESC LIMIT 100`).all().map(p => ({ pid: p.pid, name: p.name, at: p.at }));
+  return { searches: kvGet('search-recent') || [], opened, projects };
+}
+// a search that was used (a result opened, or Enter): { q, f: { key: value } as in the address }
+export function rememberSearch(q, f) {
+  q = String(q || '').trim().slice(0, 200);
+  const ff = {};
+  for (const [k, v] of Object.entries(f && typeof f === 'object' ? f : {})) if (/^[a-z]{2,6}$/.test(k) && v != null && String(v).length) ff[k] = String(v).slice(0, 200);
+  if (q.length < 2 && !Object.keys(ff).length) return;
+  const same = o => o.q === q && JSON.stringify(o.f || {}) === JSON.stringify(ff);
+  kvSet('search-recent', [{ q, f: ff, at: Date.now() }, ...(kvGet('search-recent') || []).filter(o => !same(o))].slice(0, KEEP));
+}
+export function forgetSearches() { kvSet('search-recent', []); }
+// a task's or a session's page was opened: { task } or { s }
+export function rememberOpened(o) {
+  const task = typeof o?.task === 'string' ? o.task.slice(0, 100) : null, s = !task && typeof o?.s === 'string' ? o.s.slice(0, 100) : null;
+  if (!task && !s) return;
+  kvSet('search-opened', [{ task, s, at: Date.now() }, ...(kvGet('search-opened') || []).filter(x => (task ? x.task !== task : x.s !== s))].slice(0, KEEP * 2));
 }
 
 // Builds the index in the background after the start, and keeps it close to what is said.

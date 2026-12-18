@@ -11,7 +11,8 @@ class El {
   remove() { if (this.parent) this.parent.kids = this.parent.kids.filter(c => c !== this); this.parent = null; }
   contains(x) { for (; x; x = x.parent) if (x === this) return true; return false; }
   closest(sel) {
-    for (let x = this; x; x = x.parent) if (sel === '[data-key]' ? 'data-key' in x.attrs : x.className.split(' ').includes(sel.slice(1))) return x;
+    const at = /^\[([\w-]+)(?:="?([^"\]]*)"?)?\]$/.exec(sel); // [data-key], [aria-haspopup="menu"]
+    for (let x = this; x; x = x.parent) if (at ? at[1] in x.attrs && (at[2] == null || x.attrs[at[1]] === at[2]) : x.className.split(' ').includes(sel.slice(1))) return x;
     return null;
   }
   get isConnected() { return document.body.contains(this); }
