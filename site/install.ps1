@@ -7,8 +7,10 @@
 # 2. Installs the code-tycoon npm package into ~\.codetycoon\pkg\<version>.
 # 3. Runs `code-tycoon setup`: Claude Code hooks, start at login, the server, and (with the setup
 #    code) the connection to your account at app.codetycoon.dev.
-# No admin rights, nothing on PATH, nothing outside ~\.codetycoon except the hooks in
-# ~\.claude\settings.json (backed up first) and a launcher in your Startup folder.
+# No admin rights, nothing on PATH. Outside ~\.codetycoon it changes: settings.json in every Claude
+# Code config folder (hooks, and cleanupPeriodDays so sessions are kept; backed up first), Gemini
+# CLI's settings.json (hooks), a launcher in your Startup folder and, in versions after 0.5.1, the
+# scheduled task "CodeTycoon watchdog", which starts the server again if it is down.
 # Run it again to update. Undo: ~\.codetycoon\bin\code-tycoon.cmd uninstall
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
