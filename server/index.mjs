@@ -55,6 +55,7 @@ import { search, startSearch } from './search.mjs';
 import { conversation, conversationVersion } from './conversation.mjs';
 import { scanFolders } from './scan.mjs';
 import { gitStatusOf, gitTreesOf } from './gitstatus.mjs';
+import { gitAct } from './gitact.mjs';
 import { preview as previewHandoff, warm as warmHandoff, send as sendNext, pendingConversation } from './handoff.mjs';
 
 // Shared secret the hook sends, so no web page can post fake activity to /hook.
@@ -550,6 +551,16 @@ const server = http.createServer(async (req, res) => {
         const sid = u.searchParams.get('sid'), task = u.searchParams.get('task');
         const dirs = task ? taskFolders(task) : sid ? foldersOfSession(sid) || sessionFolders(sid) : null;
         return dirs ? send(res, 200, await (u.searchParams.get('trees') ? gitTreesOf(dirs, taskOfFolder) : gitStatusOf(dirs)), req) : send(res, 404, { error: 'not found' }, req);
+      }
+      // POST /api/git/commit|merge|push?sid=|task=, { message } (gitact.mjs): from the git popup
+      if (parts[1] === 'git' && parts[2] && req.method === 'POST') {
+        if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
+        const b = JSON.parse(await readBody(req) || '{}') || {};
+        const sid = u.searchParams.get('sid'), task = u.searchParams.get('task');
+        const dirs = task ? taskFolders(task) : sid ? foldersOfSession(sid) || sessionFolders(sid) : null;
+        if (!dirs) return send(res, 404, { error: 'not found' }, req);
+        const r = await gitAct(dirs, parts[2], { message: typeof b.message === 'string' ? b.message : '', task: taskOfFolder, mergeTask: id => boardAction(id, 'merge') });
+        return send(res, r.error ? 409 : 200, r, req);
       }
       // terminals on this PC (terminal.mjs): GET the open ones, POST { task | sid | pid | cwd } = a new
       // shell in that folder, DELETE /<id> = close it; typing goes over the /term WebSocket

@@ -241,7 +241,7 @@ export class BoardPanel {
     this.text.value = unstash(this.draftKey);
     if (opts.task) {
       this.want = unstash('aim:' + opts.task) || null;
-      this.git = new GitChip(trees => api.git({ task: opts.task! }, trees));
+      this.git = new GitChip(trees => api.git({ task: opts.task! }, trees), (a, m) => api.gitAct({ task: opts.task! }, a, m), true);
       this.icons.append(this.mic, attachButton(() => this.text), this.git.el, termButton(() => ({ task: opts.task! })));
     }
     this.offDraft = keepDraft(() => this.keepWords());

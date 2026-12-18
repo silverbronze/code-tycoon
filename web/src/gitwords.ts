@@ -6,7 +6,7 @@ export type GitFile = { how: 'new' | 'changed' | 'deleted' | 'renamed' | 'confli
 export type GitTree = { dir: string; branch: string | null; main: boolean; here: boolean; changed: number | null; files: number | null; task?: string; title?: string };
 export type GitStatus = { repo: false; dir: string | null; why: string } | {
   repo: true; dir: string; top: string; branch: string | null; born: boolean; upstream: string | null; ahead: number; behind: number;
-  changed: number; conflicts: number; files: GitFile[];
+  changed: number; conflicts: number; files: GitFile[]; remotes?: string[];
   base: string | null; ahead2: number; behind2: number; last: { sha: string; at: number; subject: string } | null; doing: 'merge' | 'rebase' | 'cherry-pick' | null;
   // only in the popup's answer (?trees=1): all files its work touches, open = not committed; more: worktrees left out
   affected?: { n: number; files: GitFile[] } | null; trees?: GitTree[]; more?: number };
@@ -36,6 +36,40 @@ export function gitFacts(g: GitStatus): string[] {
     g.upstream ? (g.ahead || g.behind ? [g.ahead ? `${n(g.ahead, 'commit')} not pushed to ${g.upstream}` : '', g.behind ? `${n(g.behind, 'commit')} to pull from ${g.upstream}` : ''].filter(Boolean).join(', ') + '.' : `Level with ${g.upstream}, as of the last fetch.`)
       : g.base ? '' : g.branch ? 'This branch is not linked to a remote one, so nothing of it is pushed.' : 'No branch is checked out.',
   ].filter(Boolean);
+}
+// The popup's buttons (server/gitact.mjs does them): each one always there, in the same place,
+// and when it can't run its button is off and says why. task: a board task's worktree, which the
+// board merges itself once the task is done.
+export type GitActName = 'commit' | 'merge' | 'push';
+export type GitAct = { act: GitActName; label: string; tip: string; can: boolean };
+export function gitActs(g: GitStatus, task = false): GitAct[] {
+  if (!g.repo) return [];
+  const stuck = g.doing ? `A ${g.doing} is in progress` : g.conflicts ? `${n(g.conflicts, 'conflict')} to resolve first` : '';
+  const uncommitted = `${n(g.changed, 'file')} not committed: commit first`;
+  const commit: GitAct = stuck ? { act: 'commit', label: 'Commit', tip: stuck, can: false }
+    : g.changed ? { act: 'commit', label: 'Commit', tip: `Commit all ${n(g.changed, 'file')} on ${g.branch || 'a detached HEAD'}`, can: true }
+    : { act: 'commit', label: 'Commit', tip: 'Everything is committed', can: false };
+  let merge: GitAct;
+  if (g.base) {
+    const label = `Merge into ${g.base}`;
+    merge = stuck ? { act: 'merge', label, tip: stuck, can: false }
+      : task ? { act: 'merge', label, tip: `The board merges this task into ${g.base} once it is done`, can: !!g.ahead2 || !!g.changed }
+      : g.changed ? { act: 'merge', label, tip: uncommitted, can: false }
+      : g.ahead2 ? { act: 'merge', label, tip: `Merge ${n(g.ahead2, 'commit')} of ${g.branch} into ${g.base}`, can: true }
+      : { act: 'merge', label, tip: `${g.base} has every commit of this branch`, can: false };
+  } else {
+    merge = stuck ? { act: 'merge', label: 'Merge', tip: stuck, can: false }
+      : !g.upstream ? { act: 'merge', label: 'Merge', tip: 'This branch follows no remote branch', can: false }
+      : g.changed ? { act: 'merge', label: 'Merge', tip: uncommitted, can: false }
+      : { act: 'merge', label: 'Merge', tip: `Fetch ${g.upstream} and merge what it has${g.behind ? ` (${n(g.behind, 'commit')} as of the last fetch)` : ''}`, can: true };
+  }
+  const remotes = g.remotes || [], to = remotes.includes('origin') ? 'origin' : remotes.length === 1 ? remotes[0] : null;
+  const push: GitAct = !g.born ? { act: 'push', label: 'Push', tip: 'Nothing is committed yet', can: false }
+    : !g.branch ? { act: 'push', label: 'Push', tip: 'No branch is checked out', can: false }
+    : g.upstream ? (g.ahead ? { act: 'push', label: 'Push', tip: `Push ${n(g.ahead, 'commit')} to ${g.upstream}`, can: true } : { act: 'push', label: 'Push', tip: `Nothing to push to ${g.upstream}`, can: false })
+    : to ? { act: 'push', label: 'Push', tip: `Push ${g.branch} to ${to} for the first time`, can: true }
+    : { act: 'push', label: 'Push', tip: remotes.length ? 'Several remotes and none is called origin' : 'This repository has no remote', can: false };
+  return [commit, merge, push];
 }
 // what a worktree's row says after its name
 export function treeWords(t: GitTree): string {
