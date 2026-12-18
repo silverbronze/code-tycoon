@@ -8,7 +8,7 @@ let open: { key: string; title: string; close: () => void } | null = null;
 
 export const stopButton = (label: string, disabled: boolean, onclick: (b: HTMLElement) => void) =>
   h('button', { type: 'button', class: 'stop-btn', disabled, title: label, 'aria-label': label, 'aria-haspopup': 'dialog',
-    onclick: (e: Event) => { e.stopPropagation(); onclick(e.currentTarget as HTMLElement); } }, h('i', { 'aria-hidden': 'true' }));
+    onclick: (e: Event) => { e.stopPropagation(); onclick(e.currentTarget as HTMLElement); } }, h('i', { 'aria-hidden': 'true' }), label);
 
 // Stop's question is red and Enter keeps the work going; any other (unread.ts) is plain and Enter says yes.
 export const askStop = (anchor: HTMLElement, key: string, q: { title: string; text: string }, yes: () => void) =>
