@@ -28,7 +28,7 @@
 
 /* names of files in a conversation, and the documents a session wrote */
 .doc-link { color: inherit; text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 3px; }
-.doc-link:hover { text-decoration-color: currentColor; }
+.doc-link:hover { color: var(--text); text-decoration-color: currentColor; }
 .cv-docs { display: flex; flex-direction: column; gap: 8px; padding: 12px 0 8px 20px; }
 .cv-doc { display: flex; align-items: center; gap: 12px; min-height: 52px; max-width: 520px; box-sizing: border-box; padding: 8px 14px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--panel-solid); color: var(--text); text-decoration: none; }
 .cv-doc:hover { border-color: var(--text); }
