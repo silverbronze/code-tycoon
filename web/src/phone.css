@@ -135,10 +135,23 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .phone.desk .ph-logo { height: 28px; }
 .ph-analytics { height: 40px; padding: 0 16px; font-size: 14px; text-decoration: none; }
 .phone.desk .setup { margin: 18px 0 0; }
-/* the task box is what this page is for: it outweighs the cards around it */
-.phone.home.desk .bd-compose { border-color: #8a8a8a; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.07); }
-.phone.home.desk .bd-compose:focus-within { border-color: var(--text); }
-.phone.home.desk .bd-compose .chip.go { padding: 0 22px; font-size: 15px; }
+/* the desktop has no header (the tab strip holds the logo, Analytics, Settings): the page starts with its box */
+.phone.home.desk { padding-top: 28px; }
+/* the task box: the one at the foot of a task's or a session's page (foot.ts, taskpage.css), the
+   project picker beside its pickers; what this page is for, so it outweighs the cards around it */
+.phone.home .phone-board > .home-box { order: 0; position: relative; }
+.home-box .tp-box { border-color: #8a8a8a; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.07); }
+.home-box .tp-box:focus-within { border-color: var(--text); }
+.home-box .tp-box .bd-text { min-height: 72px; }
+.home-box .tp-opts > .bd-sel { flex: 0 1 auto; min-width: 0; max-width: 200px; height: 34px; border-radius: 17px; border-color: var(--line-2); font-size: 12.5px; }
+.home-box .tp-opts > .bd-sel:hover:not(:disabled) { border-color: var(--text); }
+.home-box .tp-opts { flex-wrap: nowrap; }
+.home-box .tp-opts > .mp-btn { min-width: 60px; max-width: none; }
+.home-box .tp-under:not(:has(.tp-hint > span:not(:empty), .tp-hint > :not(span))) .tp-hint { display: none; }
+.home-box .tp-under > .send-tip { margin-left: auto; }
+.home-box > .bd-err:empty { display: none; }
+.phone.home .home-box .bd-text:focus::placeholder { color: var(--muted); }
+.home-box .tp-box > .att-tray { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 4px 0 8px; }
 /* attached files (attach.ts) sit inside the text box, at its top, like Gemini: the tray lies over the box and the text starts under it */
 .phone-board .bd-compose > .att-tray { grid-row: 1; grid-column: 1 / -1; align-self: start; z-index: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 10px 12px 8px; }
 .phone-board .bd-compose > .att-tray + .bd-text { padding-top: 84px; min-height: 150px; }

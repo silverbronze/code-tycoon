@@ -1,8 +1,20 @@
 /* the desktop's tabs (tabs.ts), over the pages and beside the sidebar; --tabs is their height */
-.tabs { display: none; position: absolute; top: 0; right: 0; left: var(--side, 0px); height: var(--tabs); box-sizing: border-box; padding: 6px 12px 0; gap: 2px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; background: linear-gradient(var(--line), var(--line)) bottom / 100% 1px no-repeat, #f1f1f1; view-transition-name: tabs; }
+.tabs { display: none; position: absolute; top: 0; right: 0; left: var(--side, 0px); height: var(--tabs); box-sizing: border-box; padding: 6px 8px 0 0; gap: 4px; overflow: hidden; background: linear-gradient(var(--line), var(--line)) bottom / 100% 1px no-repeat, #f1f1f1; view-transition-name: tabs; }
 /* the line under the bar is its background, so the open tab (as tall as the bar, page-coloured) covers it and runs into its page, as in Chrome */
 #app.with-tabs { --tabs: 42px; }
 #app.with-tabs > .tabs { display: flex; }
+/* the strip is the desktop's only bar: the logo, then Home and the open tabs (they scroll when there are
+   many), then Analytics and Settings, small, at its right end */
+.tb-list { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.tb-logo { flex: none; display: flex; align-items: center; height: 35px; padding: 0 12px 0 14px; border-radius: 9px 9px 0 0; }
+.tb-logo > img { display: block; height: 17px; }
+.tb-end { flex: none; display: flex; align-items: center; gap: 2px; height: 35px; padding-left: 8px; }
+.tb-link { display: flex; align-items: center; height: 30px; padding: 0 10px; border-radius: 8px; color: var(--muted); font-size: 13px; text-decoration: none; }
+.tb-link:hover { color: var(--text); }
+.tb-end > .chip.icon { width: 30px; height: 30px; padding: 0; justify-content: center; border: 0; background-color: transparent; color: var(--muted); }
+.tb-end > .chip.icon:hover { color: var(--text); }
+.tb-end > .chip.icon svg { width: 17px; height: 17px; }
+:is(.tb-logo, .tb-link):focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 #app.with-tabs > :is(.phone, .chat, .termpage) { top: var(--tabs); }
 .tb { flex: 0 1 220px; min-width: 96px; display: flex; align-items: center; border-radius: 9px 9px 0 0; color: var(--muted); font-size: 13px; }
 .tb:hover { background: rgba(0, 0, 0, 0.05); }

@@ -111,8 +111,9 @@ export class PhoneHome {
     const logo = h('img', { class: 'ph-logo', src: '/logo-light.svg', alt: 'Code Tycoon' });
     if (desk) this.setup = new SetupBanner();
     this.root = h('div', { class: 'phone home' + (desk ? ' desk' : ''), role: 'main' },
-      h('header', { class: 'ph-top ph-head' }, h('div', { class: 'ph-bar' }, logo, h('span', { class: 'ph-grow' }),
-        desk ? h('a', { class: 'chip ph-analytics', href: '#/analytics', title: 'Usage, sessions, how the models work, projects and their cities' }, 'Analytics') : null,
+      // the desktop has no header: the logo, Analytics and Settings are in the tab strip (tabs.ts),
+      // the mic and Terminal in the task box, where a task's and a session's box have them (board.ts)
+      desk ? null : h('header', { class: 'ph-top ph-head' }, h('div', { class: 'ph-bar' }, logo, h('span', { class: 'ph-grow' }),
         h('a', { class: 'chip ph-analytics', href: '#/term', title: 'A terminal on the PC: for logins, 2FA codes, prompts, publishing' }, 'Terminal'),
         h('span', { class: 'vc-slot' }), settingsButton(false))),
       this.setup?.el, this.limitEl, this.board.el);
@@ -133,10 +134,10 @@ export class PhoneHome {
     this.place = new Place('home', this.root, { state: () => ({ ...this.board.kept(), search: !!this.search?.on }) });
     this.board.keep(this.place.was?.s);
     // the task box pins right under the header: follow the header's height (notch, wrapping)
-    const head = this.root.querySelector('.ph-head') as HTMLElement;
-    this.ro = new ResizeObserver(() => this.root.style.setProperty('--ph-head', head.offsetHeight + 'px'));
-    this.ro.observe(head);
-    if (!desk) this.offPull = pullToReload(this.root, head);
+    const head = this.root.querySelector('.ph-head') as HTMLElement | null;
+    this.ro = new ResizeObserver(() => this.root.style.setProperty('--ph-head', (head?.offsetHeight || 0) + 'px'));
+    if (head) this.ro.observe(head); else this.root.style.setProperty('--ph-head', '0px');
+    if (head) this.offPull = pullToReload(this.root, head);
     live.subscribe(null, true);
     // busy sessions send a message every few seconds: the list only needs to follow at this pace
     // the desktop's sidebar lists them
@@ -215,7 +216,6 @@ export class PhoneProject {
     this.root.append(h('header', { class: 'ph-top' }, back, h('h1', { class: 'ph-name' }, tail(pid, 1)), h('span', { class: 'ph-grow' }),
       h('button', { class: 'chip ph-analytics', title: 'Every prompt this project ever had, from every session, account, agent and machine: search, open the conversation, export', onclick: () => openHistory(pid, tail(pid, 1)) }, 'History'),
       h('button', { class: 'chip ph-analytics', title: 'A terminal on the PC in this project\'s folder: for logins, 2FA codes, prompts, publishing', onclick: () => openTermAt({ pid }) }, 'Terminal'),
-      desk ? h('a', { class: 'chip ph-analytics', href: '#/analytics/projects', title: 'Usage, sessions, how the models work, every project with its city and maps' }, 'Analytics') : null,
       h('span', { class: 'vc-slot' })),
       this.taskBox(), this.body);
     parent.appendChild(this.root);
