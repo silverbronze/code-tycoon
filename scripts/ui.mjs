@@ -37,8 +37,8 @@ const SCREENS = {
 const SCENES = w => {
   const p = '#/p/' + encodeURIComponent(w.pid);
   return {
-    home: { hash: '#/', ready: 'textarea' },
-    project: { hash: p, ready: 'textarea' },
+    home: { hash: '#/', ready: '[data-prompt]' },
+    project: { hash: p, ready: '[data-prompt]' },
     session: { hash: `${p}/chat/${w.sids.done}`, ready: '.cv-fold', open: 2 },
     'session-short': { hash: `${p}/chat/${w.sids.short}`, ready: '.cv-fold', open: 1 },
     'task-done': { hash: '#/task/uidone', ready: '.cv-fold', open: 2 },
@@ -57,10 +57,10 @@ const SCENES = w => {
     'session-writing': { hash: `${p}/chat/${w.sids.short}`, ready: '.cv-work .th', grow: '.cv-list' },
     'task-writing': { hash: '#/task/uidone', ready: '.cv-work .th', grow: '.cv-list', task: { state: 'running', finished: null, tldr: null, summary: null } },
     // from one to the next and back, as with clicks in the sidebar: each comes in once, as one page
-    'open-session': { hash: '#/', ready: 'textarea', turns: [`${p}/chat/${w.sids.done}`, `${p}/chat/${w.sids.short}`, '#/task/uidone', `${p}/chat/${w.sids.done}`, '#/task/uiask', '#/task/uidone'] },
+    'open-session': { hash: '#/', ready: '[data-prompt]', turns: [`${p}/chat/${w.sids.done}`, `${p}/chat/${w.sids.short}`, '#/task/uidone', `${p}/chat/${w.sids.done}`, '#/task/uiask', '#/task/uidone'] },
     // a follow-up is sent from the box at the foot (send: the box), on a slow line
-    'task-send': { hash: '#/task/uidone', ready: '.cv-fold', send: '.tp-box textarea' },
-    'session-send': { hash: `${p}/chat/${w.sids.done}`, ready: '.cv-fold', send: '.tp-box textarea' },
+    'task-send': { hash: '#/task/uidone', ready: '.cv-fold', send: '.tp-box [data-prompt]' },
+    'session-send': { hash: `${p}/chat/${w.sids.done}`, ready: '.cv-fold', send: '.tp-box [data-prompt]' },
     // the city itself is not looked at, but what stands there before it is, and when it fails
     'city-wait': { hash: p + '/city', ready: '.map-wait', not: 'phone', city: 'wait' },
     'city-fails': { hash: p + '/city', ready: '.map-wait [role=alert]', not: 'phone', city: 'fails' },
@@ -69,15 +69,15 @@ const SCENES = w => {
     // what has finished, by day, with the search (historypage.ts)
     history: { hash: '#/history', ready: '.hs-day .ls-row' },
     // the search's panel: pressed (its filters, the last searches), then with words typed (search: what is typed)
-    'search-panel': { hash: '#/', ready: 'textarea', search: '' },
-    'search-found': { hash: '#/', ready: 'textarea', search: 'jumps' },
-    'analytics-usage': { hash: '#/analytics/usage', ready: 'textarea', not: 'phone' },
-    'analytics-sessions': { hash: '#/analytics/sessions', ready: 'textarea', not: 'phone' },
+    'search-panel': { hash: '#/', ready: '[data-prompt]', search: '' },
+    'search-found': { hash: '#/', ready: '[data-prompt]', search: 'jumps' },
+    'analytics-usage': { hash: '#/analytics/usage', ready: '[data-prompt]', not: 'phone' },
+    'analytics-sessions': { hash: '#/analytics/sessions', ready: '[data-prompt]', not: 'phone' },
     'analytics-llm': { hash: '#/analytics/llm', ready: '.co-more', not: 'phone' },
     'analytics-backup': { hash: '#/analytics/backup', ready: '.sa-more', not: 'phone' },
-    'analytics-projects': { hash: '#/analytics/projects', ready: 'textarea', not: 'phone' },
+    'analytics-projects': { hash: '#/analytics/projects', ready: '[data-prompt]', not: 'phone' },
     // Add a project from the task box's picker: Browse…, the path, the trail of folders (clicks: pressed in turn, then shown: waited for)
-    'add-project': { hash: '#/', ready: 'textarea', clicks: ['.pp-sel', '.pp-add'], shown: '.pp-trail .pp-here' },
+    'add-project': { hash: '#/', ready: '[data-prompt]', clicks: ['.pp-sel', '.pp-add'], shown: '.pp-trail .pp-here' },
   };
 };
 
@@ -204,6 +204,12 @@ async function look({ scene, s, screen }) {
         n++; presses++;
         if (how === 'button') await page.reload({ waitUntil: 'load' }).then(() => page.waitForSelector(s.ready));
         await page.fill(s.send, 'And the same for the footer, please.');
+        // regression: a prompt box (a contenteditable div) holds its words as children, and a redraw that
+        // compared them replaced the box being typed in: the words and the caret must outlast the page's redraws
+        await page.$eval(s.send, b => { b.uiMine = true; });
+        await page.waitForTimeout(2500);
+        const kept = await page.evaluate(sel => { const b = document.querySelector(sel); return { same: !!b?.uiMine, words: b?.value, focus: document.activeElement === b }; }, s.send);
+        if (!kept.same || kept.words !== 'And the same for the footer, please.' || !kept.focus) add([{ rule: 'lost-words', at: 'typing in ' + s.send, say: 'a redraw replaced the box being typed in: ' + JSON.stringify(kept) }]);
         await page.evaluate(() => { window.uiOver = new Set(); const t0 = performance.now(), see = () => { for (const e of document.querySelectorAll('.vz-busy-ring, .vz-busy-badge')) if (e.style.display !== 'none') window.uiOver.add(e.className); if (performance.now() - t0 < 4000) requestAnimationFrame(see); }; see(); });
         if (how === 'key') await page.press(s.send, 'Control+Enter'); else await page.click('.tp-row > .chip.go');
         await page.waitForTimeout(500); await pic('sending-' + how);
@@ -211,7 +217,7 @@ async function look({ scene, s, screen }) {
         await page.waitForTimeout(1300);
         const over = await page.evaluate(() => [...window.uiOver]);
         if (over.length) add([{ rule: 'flashes', at: 'send by ' + how, say: 'drawn over the control while a prompt is sent: ' + over.join(', ') }]);
-        if (await page.inputValue(s.send)) add([{ rule: 'not-sent', at: 'send by ' + how, say: 'the words are still in the box' }]);
+        if (await page.$eval(s.send, b => b.value)) add([{ rule: 'not-sent', at: 'send by ' + how, say: 'the words are still in the box' }]);
       }
       return await ctx.close();
     }

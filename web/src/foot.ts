@@ -2,11 +2,12 @@
 // so both look and work the same. Its parts are made once by the page and redrawn in place.
 import { h } from './util';
 import { sendTip } from './enter';
+import type { PromptBox } from './promptbox';
 
 export type Foot = {
   aim: HTMLElement; // which question the box answers (permcard.ts)
   merge: HTMLElement; // its work is not in the main folder, and why
-  text: HTMLTextAreaElement;
+  text: PromptBox;
   sug: HTMLElement; // the button that takes the suggestion
   opts: HTMLElement; // permissions, where it goes, model
   icons: HTMLElement; // mic, Attach, git
@@ -16,7 +17,6 @@ export type Foot = {
   err: HTMLElement;
 };
 export function fillFoot(bar: HTMLElement, p: Foot) {
-  p.text.rows = 1;
   p.hint.className = 'tp-hint';
   const box = h('div', { class: 'tp-box' }, p.merge, p.text, p.sug, h('div', { class: 'tp-row' }, p.opts, p.icons, h('div', { class: 'tp-acts' }, p.acts), p.send));
   bar.append(p.aim, box, h('div', { class: 'tp-under' }, p.hint, sendTip()), p.err);
@@ -28,7 +28,7 @@ export function fillFoot(bar: HTMLElement, p: Foot) {
 // the words lose focus (the user, 2026-12-18: it took too much of the screen). CSS: taskpage.css
 // `.tp-bar:not(.tp-open)`. A press inside the box (Go, a picker) never folds it under the finger;
 // a picker's open menu keeps it open.
-function folding(bar: HTMLElement, box: HTMLElement, text: HTMLTextAreaElement) {
+function folding(bar: HTMLElement, box: HTMLElement, text: PromptBox) {
   let pressed = 0;
   const keep = () => document.activeElement === text || Date.now() - pressed < 500 || !!box.querySelector('[aria-expanded="true"]');
   const shut = () => { if (bar.isConnected && !keep()) bar.classList.remove('tp-open'); };

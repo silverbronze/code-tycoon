@@ -37,7 +37,7 @@ export function pullToReload(root: HTMLElement, after: HTMLElement) {
   const failed = (why: string) => { say('bad', why, button('OK', close)); open(); };
   const done = () => { say('done', 'Server reloaded'); open(); closeIn(1600); };
   // a reload of the page would lose a half-written prompt or an attached file
-  const unsent = () => [...document.querySelectorAll('textarea')].some(t => t.value.trim()) || !!document.querySelector('.att-chip');
+  const unsent = () => [...document.querySelectorAll<HTMLElement & { value?: string }>('textarea, [data-prompt]')].some(t => (t.value ?? '').trim()) || !!document.querySelector('.att-chip');
 
   async function reload(force = false) {
     state = 'work';

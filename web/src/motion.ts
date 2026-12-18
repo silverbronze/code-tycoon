@@ -345,7 +345,7 @@ const SKIP = '#app, .vz-press, .vz-busy-ring, .vz-busy-badge, .vc, .vc-panel, sc
 
 export function installMotion() {
   document.addEventListener('scroll', e => { if (e.target instanceof Element) tops.set(e.target, e.target.scrollTop); }, { capture: true, passive: true });
-  const note = (e: Event) => { const t = e.target instanceof Element && e.target.closest('button, a, summary, [role=button], input, textarea'); if (t) pressed = t.getBoundingClientRect(); };
+  const note = (e: Event) => { const t = e.target instanceof Element && e.target.closest('button, a, summary, [role=button], input, textarea, [data-prompt]'); if (t) pressed = t.getBoundingClientRect(); };
   for (const t of ['pointerdown', 'keydown', 'click']) document.addEventListener(t, note, { capture: true, passive: true });
   new MutationObserver(ms => {
     if (still()) return;

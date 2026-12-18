@@ -11,6 +11,7 @@ import { h } from './util';
 import { isSend } from './enter';
 import { md } from './md';
 import { DEST, alwaysLabel } from './permlabel';
+import { promptBox, isWritable, type PromptBox } from './promptbox';
 
 const DEST_KEY = 'vz-perm-dest';
 type Kid = Node | string | null;
@@ -30,7 +31,7 @@ export class PermCard {
   private left = h('span', {});
   private err = h('div', { class: 'pm-err', role: 'alert' });
   private buttons: HTMLButtonElement[] = [];
-  private instead: HTMLTextAreaElement | null = null;
+  private instead: PromptBox | null = null;
   private cmd: HTMLTextAreaElement | null = null;
   private dest = 'localSettings';
   private picks: Set<string>[] = [];
@@ -99,8 +100,8 @@ export class PermCard {
     if (plan) this.button('', () => this.yes('always'), 'Yes, and manually approve edits');
     else if (!q && p.suggestions.length) this.always();
     this.button('', () => this.no(), plan ? 'No, keep planning' : 'No');
-    this.instead = this.bar ? null : h('textarea', { class: 'pm-in', rows: 1, placeholder: 'Tell Claude what to do instead', 'aria-label': 'Tell Claude what to do instead',
-      onkeydown: (e: KeyboardEvent) => { if (isSend(e)) { e.preventDefault(); e.stopPropagation(); this.no(); } } }) as HTMLTextAreaElement;
+    this.instead = this.bar ? null : promptBox({ class: 'pm-in', placeholder: 'Tell Claude what to do instead', 'aria-label': 'Tell Claude what to do instead',
+      onkeydown: (e: KeyboardEvent) => { if (isSend(e)) { e.preventDefault(); e.stopPropagation(); this.no(); } } });
     this.el.replaceChildren(h('div', { class: 'pm-h' }, p.head[0], p.head[1] ? h('span', { class: 'pm-path', title: p.path || '' }, p.head[1]) : null, p.head[2]),
       p.why ? h('div', { class: 'pm-why' }, p.why) : '', ...body, h('div', { class: 'pm-acts' }, ...this.buttons, this.instead || ''), this.err,
       h('div', { class: 'pm-foot' }, h('span', { class: 'pm-esc' }, 'Esc to cancel'), this.left, p.canBypass ? h('button', { class: 'pm-link', title: 'Yes, and nothing more is asked here: switches to Bypass permissions', onclick: () => this.yes('bypass') }, 'Bypass permissions from here on') : null));
@@ -167,7 +168,7 @@ export class PermCard {
   private key(e: KeyboardEvent) {
     if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key === 'Escape') { e.preventDefault(); if (e.target === this.cmd) this.focus(); else this.no(); return; }
-    if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;
+    if (isWritable(e.target) || e.target instanceof HTMLInputElement) return;
     const opts = [...this.el.querySelectorAll<HTMLElement>('.pm-opt')], n = Number(e.key);
     if (n >= 1 && n <= 9) {
       const list: HTMLElement[] = opts.length ? opts : [...this.buttons, ...(this.instead ? [this.instead] : [])], b = list[n - 1];

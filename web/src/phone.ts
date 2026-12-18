@@ -38,6 +38,7 @@ import { pullToReload } from './pull';
 import { Place, readSpot, writeSpot } from './place';
 import { ChatSearch } from './chatsearch';
 import { showEl } from './motion';
+import { promptBox, type PromptBox } from './promptbox';
 
 // phones in portrait, and phones on their side (short and touch-only); tablets keep the maps
 export { PHONE_MQ, isPhone };
@@ -190,7 +191,7 @@ export class PhoneHome {
 export class PhoneProject {
   root: HTMLDivElement;
   private body: HTMLDivElement;
-  private text!: HTMLTextAreaElement;
+  private text!: PromptBox;
   private perm: PermMode = permDefault();
   private addBtn!: HTMLButtonElement;
   private addMsg!: HTMLDivElement;
@@ -245,8 +246,8 @@ export class PhoneProject {
   private model!: ReturnType<typeof modelPick>;
   // the task box is built once, so typing survives every refresh
   private taskBox() {
-    this.text = h('textarea', { class: 'ph-text', rows: 2, 'data-k': 'project:' + this.pid, placeholder: 'A task for this project', 'aria-label': 'A task for this project',
-      ...enterSends(() => this.add()) }) as HTMLTextAreaElement;
+    this.text = promptBox({ class: 'ph-text', 'data-k': 'project:' + this.pid, placeholder: 'A task for this project', 'aria-label': 'A task for this project',
+      ...enterSends(() => this.add()) }) as PromptBox;
     this.addBtn = sendArrow(h('button', { class: 'chip go', onclick: () => this.add() }), 'Go: add the task') as HTMLButtonElement;
     this.addMsg = h('div', { class: 'ph-msg' }) as HTMLDivElement;
     const sw = permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, box: this.text });

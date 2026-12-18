@@ -487,7 +487,7 @@ export class CityView {
   }
 
   private onKey = (ev: KeyboardEvent) => {
-    if ((ev.target as HTMLElement)?.closest('input,textarea,select')) return;
+    if ((ev.target as HTMLElement)?.closest('input,textarea,select,[data-prompt]')) return;
     if (ev.code === 'Space') { ev.preventDefault(); this.togglePlay(); }
     if (ev.key === 'Escape' && this.els.layers.classList.contains('open')) { this.toggleLayerMenu(false); return; }
     if (ev.key === 'Escape') { this.select(null); this.focusOn(null); this.toggleDrawer(false); }

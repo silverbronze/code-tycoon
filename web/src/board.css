@@ -196,13 +196,13 @@
 .bd-runs-with::before { content: 'Runs with'; font-size: 12.5px; color: var(--muted); }
 .bd-mode { flex: 1 1 100%; }
 .bd-next-go { display: flex; gap: 6px; margin-left: auto; }
-.bd-next:is(.ready, :has(> .bd-ans:not(:placeholder-shown), > .att-tray)) .bd-send { color: var(--bg); background: var(--text); border-color: var(--text); font-weight: 600; }
-.bd-if1, .bd-next:has(> .bd-ans:not(:placeholder-shown), > .att-tray) .bd-if0 { display: none; }
-.bd-next:has(> .bd-ans:not(:placeholder-shown), > .att-tray) .bd-if1 { display: inline; }
+.bd-next:is(.ready, :has(> .bd-ans:not([data-empty]), > .att-tray)) .bd-send { color: var(--bg); background: var(--text); border-color: var(--text); font-weight: 600; }
+.bd-if1, .bd-next:has(> .bd-ans:not([data-empty]), > .att-tray) .bd-if0 { display: none; }
+.bd-next:has(> .bd-ans:not([data-empty]), > .att-tray) .bd-if1 { display: inline; }
 /* the suggestion folds away once the box holds words: it is in the box, or not wanted */
 .bd-sugs { display: grid; grid-template-rows: 1fr; transition: grid-template-rows 0.3s cubic-bezier(.22, .8, .3, 1), opacity 0.2s, visibility 0.3s; }
 .bd-sugs > div { display: flex; min-height: 0; overflow: hidden; }
-.bd-next:has(> .bd-ans:not(:placeholder-shown)) > .bd-sugs { grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
+.bd-next:has(> .bd-ans:not([data-empty])) > .bd-sugs { grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
 @media (prefers-reduced-motion: reduce) { .bd-sugs { transition: none; } }
 
 /* a suggested next message (server/suggest.mjs, sugBox() in autosug.ts): slanted grey words in the
@@ -212,6 +212,6 @@
 @media (pointer: coarse) { .bd-sug kbd { display: none; } .chip.bd-sug { height: 44px; } }
 .bd-sug-wait { font-size: 12.5px; color: var(--muted); }
 .bd-sugs :is(.bd-sug, .bd-sug-wait), .tp-sug > * { margin: 4px 0 6px; }
-.has-sug::placeholder { font-style: italic; }
-textarea.has-sug::placeholder, textarea.has-sug:focus::placeholder { color: var(--muted); opacity: 1; }
+.has-sug::placeholder, .has-sug[data-empty]::before { font-style: italic; }
+textarea.has-sug::placeholder, textarea.has-sug:focus::placeholder, [data-prompt].has-sug[data-empty]::before, [data-prompt].has-sug:focus::before { color: var(--muted); opacity: 1; }
 

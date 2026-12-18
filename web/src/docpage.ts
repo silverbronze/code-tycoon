@@ -21,6 +21,7 @@ import { glide, opening } from './motion';
 import { Place } from './place';
 import { goBack } from './nav';
 import { isPhone } from './phonemq';
+import { promptBox, type PromptBox } from './promptbox';
 
 export class DocPage {
   root: HTMLElement;
@@ -29,7 +30,7 @@ export class DocPage {
   private scroller = h('div', { class: 'ch-scroll' }, h('div', { class: 'ch-col' }, this.body));
   private facts = h('span', { class: 'doc-facts' });
   private acts = h('span', { class: 'doc-acts' });
-  private ta: HTMLTextAreaElement;
+  private ta: PromptBox;
   private sendBtn: HTMLButtonElement;
   private data: Doc | null = null;
   private sending = false;
@@ -43,7 +44,7 @@ export class DocPage {
   constructor(parent: HTMLElement, public sid: string, public path: string) {
     this.key = 'doc:' + sid + ':' + path;
     const name = path.replace(/\\/g, '/').split('/').pop() || path;
-    this.ta = h('textarea', { class: 'ch-input', rows: 1, 'data-k': this.key, 'aria-label': 'Write to the session about this file', placeholder: 'Say what to do with it…', ...enterSends(() => this.send()) });
+    this.ta = promptBox({ class: 'ch-input', 'data-k': this.key, 'aria-label': 'Write to the session about this file', placeholder: 'Say what to do with it…', ...enterSends(() => this.send()) });
     this.sendBtn = h('button', { class: 'ch-send', title: `Send to the session that wrote it (${SEND_KEY})`, onclick: () => this.send() }, 'Send');
     const foot = h('div', { class: 'ch-compose' }, h('div', { class: 'ch-ccol' },
       h('div', { class: 'ch-cbox' }, this.ta, h('div', { class: 'box-icons' }, h('span', { class: 'vc-slot' }), attachButton(() => this.ta)), this.sendBtn),

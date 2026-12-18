@@ -37,7 +37,7 @@ test('with a question open the message box sends the answer', () => {
 });
 
 test('on a page with a message box the questions have none of their own', () => {
-  assert.match(src('board.ts'), /if \(page\) return h\('div'[\s\S]*?const box = h\('textarea', \{ class: 'bd-ans'/);
+  assert.match(src('board.ts'), /if \(page\) return h\('div'[\s\S]*?const box = promptBox\(\{ class: 'bd-ans'/);
   assert.match(src('permcard.ts'), /this\.instead = this\.bar \? null/);
   assert.match(src('permcard.ts'), /const other = this\.bar \? null/);
   assert.match(src('chat.ts'), /\{ changed: \(\) => this\.draw\(\), aim:/);

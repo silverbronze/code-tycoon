@@ -167,7 +167,7 @@ window.addEventListener('hashchange', () => { markEntry(); notePage(); route(); 
 let phoneNow = isPhone();
 const turned = () => {
   const a = document.activeElement;
-  if (matchMedia('(pointer: coarse)').matches && a && /^(TEXTAREA|INPUT)$/.test(a.tagName)) { a.addEventListener('blur', () => setTimeout(turned, 400), { once: true }); return; }
+  if (matchMedia('(pointer: coarse)').matches && a && (/^(TEXTAREA|INPUT)$/.test(a.tagName) || a.hasAttribute('data-prompt'))) { a.addEventListener('blur', () => setTimeout(turned, 400), { once: true }); return; }
   if (isPhone() === phoneNow) return;
   phoneNow = isPhone(); viewKind = null; route();
 };

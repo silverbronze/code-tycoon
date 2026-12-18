@@ -31,10 +31,22 @@ const keyOf = (n: Node) => n instanceof Element ? n.getAttribute('data-key') ?? 
 // data-side: an element another module put next to a morphed one (the attachment tray in front
 // of its prompt box, attach.ts). morph never compares it, removes it or counts it.
 const SIDE = '[data-side]';
+// A prompt box (promptbox.ts, a contenteditable div) holds its words as children, a textarea held
+// them out of its HTML: compared with its words, every redraw replaced the box being typed in.
+// Only its own attributes count, not what it holds or whether it is empty.
+const PROMPT = '[data-prompt]';
+const shut = (p: Element) => { p.replaceChildren(); p.removeAttribute('data-empty'); };
 function sig(n: Node) {
   if (!(n instanceof Element)) return n.nodeType + ':' + n.nodeValue;
   let s = n.outerHTML;
-  if (n.querySelector(SIDE)) { const c = n.cloneNode(true) as Element; c.querySelectorAll(SIDE).forEach(x => x.remove()); s = c.outerHTML; }
+  const side = !!n.querySelector(SIDE), prompt = n.matches(PROMPT) || !!n.querySelector(PROMPT);
+  if (side || prompt) {
+    const c = n.cloneNode(true) as Element;
+    c.querySelectorAll(SIDE).forEach(x => x.remove());
+    if (c.matches(PROMPT)) shut(c);
+    c.querySelectorAll(PROMPT).forEach(shut);
+    s = c.outerHTML;
+  }
   const walk = (e: Element) => { const o = ON.get(e); if (o) s += '|' + o; for (const c of e.children) walk(c); };
   walk(n);
   return s;
@@ -46,7 +58,7 @@ function loose(n: Node): boolean {
   return n.hasAttribute('data-key') ? false : walk(n);
 }
 function plain(o: Element, n: Element) {
-  if (o.tagName !== n.tagName || ON.has(o) || ON.has(n) || o.attributes.length !== n.attributes.length) return false;
+  if (o.tagName !== n.tagName || ON.has(o) || ON.has(n) || o.matches(PROMPT) || o.attributes.length !== n.attributes.length) return false;
   for (const a of n.attributes) if (o.getAttribute(a.name) !== a.value) return false;
   return true;
 }
@@ -133,10 +145,13 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<s
 // textarea has no limit: it is a drag of its corner (or of a selection), its release always
 // comes, and a redraw in the middle replaced the box under the pointer.
 let pressed: Element | null = null, pressedAt = 0, giveUp = 0;
+// a box the user writes in: a textarea, or a prompt box (promptbox.ts)
+type Box = HTMLTextAreaElement | HTMLElement;
+const writable = (e: unknown): e is Box => e instanceof HTMLTextAreaElement || e instanceof HTMLElement && e.hasAttribute('data-prompt');
 const held = new Map<Element, () => void>();
 addEventListener('pointerdown', e => { pressed = e.target as Element; pressedAt = Date.now(); }, true);
 const release = () => {
-  if (pressed instanceof HTMLTextAreaElement) keepSize(pressed);
+  if (writable(pressed)) keepSize(pressed);
   pressed = null; clearTimeout(giveUp);
   if (!roller) letGo(); // still gliding: still() lets go
 };
@@ -199,7 +214,7 @@ export function installScrollHold() {
 export function heldBy(root: Element, redo: () => void) {
   if (rolling(root)) { held.set(root, redo); return true; }
   if (!pressed || !root.contains(pressed)) return false;
-  const drag = pressed instanceof HTMLTextAreaElement;
+  const drag = writable(pressed);
   const left = 2000 - (Date.now() - pressedAt);
   if (left <= 0 && !drag) return false;
   if (!held.size && !drag) giveUp = window.setTimeout(release, left);
@@ -214,17 +229,17 @@ export function heldBy(root: Element, redo: () => void) {
 // every key typed. The scroll positions of its ancestors are put back after measuring.
 // A box whose corner was dragged keeps that height instead, also when a redraw replaces it by a
 // new box with the same data-k.
-const FITS = new WeakMap<HTMLTextAreaElement, () => void>();
-const fitted = new WeakMap<HTMLTextAreaElement, string>(); // the height fit() gave it
-const sizedEl = new WeakMap<HTMLTextAreaElement, number>(), sizedKey = new Map<string, number>();
-export function keepSize(ta: HTMLTextAreaElement) {
+const FITS = new WeakMap<Box, () => void>();
+const fitted = new WeakMap<Box, string>(); // the height fit() gave it
+const sizedEl = new WeakMap<Box, number>(), sizedKey = new Map<string, number>();
+export function keepSize(ta: Box) {
   if (!FITS.has(ta) || !ta.style.height || ta.style.height === fitted.get(ta)) return;
   const px = parseFloat(ta.style.height), k = ta.getAttribute('data-k');
   if (!(px > 0)) return;
   if (k) sizedKey.set(k, px); else sizedEl.set(ta, px);
   FITS.get(ta)!();
 }
-export function autoGrow(ta: HTMLTextAreaElement) {
+export function autoGrow(ta: Box) {
   const fit = () => {
     if (!ta.isConnected) return;
     const cs = getComputedStyle(ta);
@@ -235,6 +250,8 @@ export function autoGrow(ta: HTMLTextAreaElement) {
       fitted.set(ta, ta.style.height);
       return;
     }
+    // a prompt box (a div) grows with its words by itself, up to its max-height, then scrolls
+    if (!(ta instanceof HTMLTextAreaElement)) { ta.style.height = ''; fitted.set(ta, ''); ta.style.overflowY = 'auto'; return; }
     const edge = cs.boxSizing === 'border-box' ? parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth) : -(parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom));
     const saved: [Element, number][] = [];
     for (let p = ta.parentElement; p; p = p.parentElement) if (p.scrollTop) saved.push([p, p.scrollTop]);
@@ -254,7 +271,7 @@ export function autoGrow(ta: HTMLTextAreaElement) {
 // Fit every autoGrow() box under root now: a box a re-render just put on the page is one row
 // high until its first frame, and that frame's growth pushed everything below it down.
 export function refit(root: Element) {
-  for (const ta of root.querySelectorAll('textarea')) FITS.get(ta)?.();
+  for (const ta of root.querySelectorAll<Box>('textarea, [data-prompt]')) FITS.get(ta)?.();
 }
 
 // keepPlace(root, redraw): run a redraw of root and keep what the user is looking at where it

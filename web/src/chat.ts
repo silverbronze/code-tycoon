@@ -34,6 +34,7 @@ import { askStop, stopButton } from './stopask';
 import { chatHash, replyBar } from './phonelist';
 import { taskHash } from './routes';
 import { asksOf, atWork, endOfOwn, ownBox, ownNeeds, sinceOf } from './ownpage';
+import { promptBox, type PromptBox } from './promptbox';
 
 // a fresh session just started from here: its page shows the prompt until the new transcript is there
 let freshSent: { sid: string; at: number; text: string } | null = null;
@@ -55,7 +56,7 @@ export class ChatView {
   private acts = h('div', { class: 'tp-stop' });
   private hintEl = h('div', {});
   private errEl = h('div', { class: 'bd-err' });
-  private text: HTMLTextAreaElement;
+  private text: PromptBox;
   private sendBtn: HTMLButtonElement;
   private fit: () => void;
   private git: GitChip;
@@ -83,7 +84,7 @@ export class ChatView {
 
   constructor(parent: HTMLElement, public pid: string, public sid: string) {
     this.sent = takeFresh(sid);
-    this.text = h('textarea', { class: 'bd-text', rows: 1, 'data-k': this.key, 'aria-label': 'Message to the session', placeholder: '', ...enterSends(() => this.send()) }) as HTMLTextAreaElement;
+    this.text = promptBox({ class: 'bd-text', 'data-k': this.key, 'aria-label': 'Message to the session', placeholder: '', ...enterSends(() => this.send()) }) as PromptBox;
     this.sendBtn = h('button', { class: 'chip go', title: SEND_KEY, onclick: () => this.send() }, 'Send') as HTMLButtonElement;
     this.git = new GitChip(trees => api.git({ sid }, trees), (a, m) => api.gitAct({ sid }, a, m));
     const mic = h('span', { class: 'vc-slot' }); // voice.ts looks for it
@@ -278,7 +279,7 @@ export class ChatView {
     this.cardEl = h('div', { class: 'bd-item perm-live', 'data-key': 'perm:' + id }, card.el);
     this.todoEl.replaceChildren(this.cardEl); this.draw();
     // the number keys answer it, unless the user is typing something
-    const a = document.activeElement as HTMLTextAreaElement | null;
+    const a = document.activeElement as PromptBox | null;
     if ((!a || a === document.body || this.root.contains(a) && !a.value) && !matchMedia('(pointer: coarse)').matches) card.focus();
   }
   // its last finished turn: what is left to commit, and what it still needs
