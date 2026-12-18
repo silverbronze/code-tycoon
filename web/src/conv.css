@@ -10,7 +10,7 @@
    and ends at the last. --dot: from the item's top to the middle of its dot */
 :is(.cv-list, .ch-list, .cv-turn) > :is(.cv-text, .cv-step, .cv-kids) { --dot: calc(4px + 0.75em); background: linear-gradient(var(--cv-rail), var(--cv-rail)) 6px 0 / 1px 100% no-repeat; }
 :is(.cv-list, .ch-list, .cv-turn) > .cv-text { --dot: calc(6px + 0.775em); position: relative; padding-left: 20px; }
-:is(.cv-list, .ch-list, .cv-turn) > .cv-text::before { content: ''; position: absolute; left: 3px; top: calc(var(--dot) - 3.5px); width: 7px; height: 7px; border-radius: 50%; background: #a5a5a5; }
+:is(.cv-list, .ch-list, .cv-turn) > .cv-text::before { content: ''; position: absolute; left: 3px; top: calc(var(--dot) - 3.5px); width: 7px; height: 7px; border-radius: 50%; background: var(--text); }
 :is(.cv-list, .ch-list, .cv-turn) > :is(.cv-text, .cv-step, .cv-kids):not(:has(+ :is(.cv-text, .cv-step, .cv-kids, .cv-work, .ch-working))) { background-size: 1px var(--dot); }
 :is(.cv-list, .ch-list, .cv-turn) > :is(.cv-text, .cv-step, .cv-kids):not(:is(.cv-text, .cv-step, .cv-kids) + *) { background-position: 6px var(--dot); }
 :is(.cv-list, .ch-list, .cv-turn) > :is(.cv-text, .cv-step, .cv-kids):not(:is(.cv-text, .cv-step, .cv-kids) + *):not(:has(+ :is(.cv-text, .cv-step, .cv-kids, .cv-work, .ch-working))) { background-size: 0 0; }
@@ -43,7 +43,9 @@
   .cv-prompt.more:not(.open) .cv-more { position: absolute; right: 7px; bottom: 6px; margin: 0; }
 }
 
-/* Claude's words */
+/* Claude's words: what it says to you, between the calls or at the end, in full ink with a black
+   dot; the work (folded lines, commands, calls) is quiet grey, so a message sent in the
+   middle of the work never reads as one more step (the user, 2026-12-18) */
 .cv-text { padding: 6px 0; line-height: 1.55; overflow-wrap: anywhere; }
 .cv-text.summed > p:last-child::after { content: ' · summarized'; color: var(--cv-quiet); }
 .cv-still { color: var(--cv-quiet); }
@@ -67,8 +69,9 @@
 .cv-step.cv-in::after { content: ''; position: absolute; left: 22px; top: 0; bottom: 0; width: 1px; background: var(--cv-rail); }
 
 /* the folded line: what the calls did */
-.cv-fold { display: block; width: fit-content; max-width: 100%; border: 0; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; border-radius: 6px; padding-right: 6px; overflow-wrap: anywhere; }
-.cv-fold:hover { background-color: rgba(0, 0, 0, 0.045); }
+.cv-fold { display: block; width: fit-content; max-width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; border-radius: 6px; padding-right: 6px; overflow-wrap: anywhere; }
+.cv-fold, .cv-head, .tm-cmd { color: var(--cv-quiet); }
+.cv-fold:hover { background-color: rgba(0, 0, 0, 0.045); color: var(--text); }
 .cv-close { color: var(--cv-quiet); }
 .cv-close::before { content: none; }
 .cv-q { color: var(--cv-quiet); }
