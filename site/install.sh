@@ -8,8 +8,10 @@
 # 2. Installs the code-tycoon npm package into ~/.codetycoon/pkg/<version>.
 # 3. Runs `code-tycoon setup`: Claude Code hooks, start at login, the server, and (with --code) the
 #    connection to your account at app.codetycoon.dev.
-# No sudo, nothing on PATH, nothing outside ~/.codetycoon except the hooks in ~/.claude/settings.json
-# (backed up first) and the login item. Run it again to update. Undo: ~/.codetycoon/bin/code-tycoon uninstall
+# No sudo, nothing on PATH. Outside ~/.codetycoon it changes: settings.json in every Claude Code config
+# folder (hooks, and cleanupPeriodDays so sessions are kept; backed up first), Gemini CLI's
+# settings.json (hooks) and the login item.
+# Run it again to update. Undo: ~/.codetycoon/bin/code-tycoon uninstall
 set -eu
 CODE=""; RELAY=""
 while [ $# -gt 0 ]; do

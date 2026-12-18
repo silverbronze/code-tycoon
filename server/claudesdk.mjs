@@ -26,7 +26,13 @@ let queryFn = null;
 export function _setSdkQuery(fn) { queryFn = fn; }
 async function getQuery() {
   if (queryFn) return queryFn;
-  const m = await import('@anthropic-ai/claude-agent-sdk');
+  // a dev dependency: it weighs over 300 MB, too much for every install to carry for an opt-in
+  let m;
+  try { m = await import('@anthropic-ai/claude-agent-sdk'); }
+  catch (e) {
+    if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e;
+    throw new Error('CODETYCOON_CLAUDE_SDK=1 needs the Claude Agent SDK, which only a source checkout of Code Tycoon has; remove that setting to run tasks the usual way');
+  }
   return m.query;
 }
 

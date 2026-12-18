@@ -266,7 +266,7 @@ The only things that leave the machine go through your own `claude` CLI, to the 
 
 The server only answers requests from this machine's own pages (Host and Origin are checked), and `/hook` needs the token in `~/.codetycoon/token`, so another website open in the browser cannot read your prompts or post fake activity.
 
-The hook installer works on every Claude Code config folder it finds, and also sets `cleanupPeriodDays` to 3650 in each so Claude Code stops deleting transcripts after 30 days; the database keeps everything it has already indexed either way.
+The hook installer works on every Claude Code config folder it finds, and also sets `cleanupPeriodDays` to 3650 in each so Claude Code stops deleting transcripts after 30 days (uninstalling leaves that setting, or Claude Code would delete the older ones); the database keeps everything it has already indexed either way.
 
 **Prompt history** (the History button in a project): every prompt of the project in one list, whichever subscription, config folder, agent or machine it came from, plus task board tasks and reply follow-ups. Search it, filter it by account or agent, and export it as Markdown or CSV. Transcripts don't record which account a prompt used, so Code Tycoon watches each config folder's login (its `.claude.json`) while it runs and labels prompts from then on; earlier prompts show "account unknown". Running one config folder per subscription (`CLAUDE_CONFIG_DIR=~/.claude-work claude`) keeps the labels exact even while Code Tycoon is off.
 

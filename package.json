@@ -1,6 +1,6 @@
 {
   "name": "code-tycoon",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "type": "module",
   "description": "Live isometric city of a project's architecture and the Claude Code sessions working on it.",
   "license": "AGPL-3.0-only",
@@ -48,10 +48,10 @@
     "node": ">=22.13"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "^0.3.346",
     "ws": "^8.18.0"
   },
   "devDependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.346",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
     "@fontsource-variable/space-grotesk": "^5.3.0",
     "@types/three": "^0.170.0",

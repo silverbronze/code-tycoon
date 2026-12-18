@@ -1,0 +1,42 @@
+name: publish
+# Publishes code-tycoon to npm when main carries a version npm doesn't have yet, so a release is
+# just a merge that raises "version" in package.json (a board task can do it; nobody logs in).
+# npm trusts this workflow through trusted publishing (OIDC), set up once on npmjs.com:
+#   package code-tycoon → Settings → Trusted publisher → GitHub Actions,
+#   repository silverbronze/code-tycoon, workflow publish.yml. No token is stored anywhere.
+# prepublishOnly runs the full gate (UI included, which needs Windows' fonts) and the build.
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency: publish
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: Is this version on npm yet?
+        id: check
+        shell: bash
+        run: |
+          v=$(node -p "require('./package.json').version")
+          if npm view "code-tycoon@$v" version >/dev/null 2>&1; then
+            echo "code-tycoon $v is on npm already"; echo "new=" >> "$GITHUB_OUTPUT"
+          else
+            echo "code-tycoon $v is new"; echo "new=$v" >> "$GITHUB_OUTPUT"
+          fi
+      # trusted publishing needs npm 11.5.1 or newer; Node 22 brings npm 10
+      - if: steps.check.outputs.new
+        run: npm install -g npm@latest
+      - if: steps.check.outputs.new
+        run: npm ci
+      - if: steps.check.outputs.new
+        run: npm publish --provenance --access public

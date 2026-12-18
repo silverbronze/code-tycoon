@@ -24,12 +24,20 @@ WHAT THE SCRIPT DOES
 2. Installs the npm package code-tycoon into ~/.codetycoon/pkg/<version> with that Node's npm.
 3. Runs `code-tycoon setup [--code X]`, which:
    - checks that Claude Code, Codex or Gemini CLI is installed, and stops if none is;
-   - with Claude Code: adds Code Tycoon's HTTP hook to ~/.claude/settings.json (a backup is
-     written first). With Gemini CLI: adds two command hooks (approval prompt, session end) to
+   - with Claude Code: adds Code Tycoon's HTTP hook to settings.json in every Claude Code config
+     folder it finds: ~/.claude, $CLAUDE_CONFIG_DIR, and any ~/.claude-<name> or ~/.claude_<name>
+     that Claude Code has used (people with several subscriptions have one each). In each of them
+     it also sets cleanupPeriodDays to 3650, so Claude Code keeps its session files for ten years
+     instead of deleting them after 30 days. Each file is backed up to ~/.codetycoon first;
+   - with Gemini CLI: adds two command hooks (approval prompt, session end) to
      ~/.gemini/settings.json, backed up the same way. Codex needs none: its session files are read;
    - adds a login item so the server starts at login (Windows: CodeTycoon.vbs in the Startup
      folder; macOS: ~/Library/LaunchAgents/dev.codetycoon.server.plist; Linux: a systemd user
-     service codetycoon.service);
+     service, ~/.config/systemd/user/codetycoon.service);
+   - on Windows, in versions after 0.5.1: also adds a scheduled task, "CodeTycoon watchdog". Every
+     2 minutes it checks whether the server is running and starts it again if it is down. It runs
+     as you, without admin rights. An older install gets it when it updates itself. (macOS and
+     Linux need no extra task: launchd and systemd restart the server after a crash.);
    - writes ~/.codetycoon/bin/code-tycoon (code-tycoon.cmd on Windows) to run the installed copy;
    - with a code: swaps it for a device token at app.codetycoon.dev, stored only in
      ~/.codetycoon/tunnel.json (permissions 600);
@@ -40,18 +48,36 @@ After that, the person confirms "Is this your PC?" in their browser. Until they 
 this computer nothing.
 
 WHAT IT TOUCHES
-~/.codetycoon (the app, its Node if downloaded, its database and logs), ~/.claude/settings.json
-(hooks, backed up first, only when Claude Code is installed), ~/.gemini/settings.json (two hooks,
-only when Gemini CLI is installed), the login item above. Nothing else. Running the script again updates the
-install. The server also updates itself once a day from npm and switches at the next start.
+The install changes these, all under your own user account:
+- ~/.codetycoon: the app, its Node if downloaded, its database, logs and the settings backups;
+- settings.json in every Claude Code config folder, not only ~/.claude: the hooks and
+  cleanupPeriodDays (only when Claude Code is installed);
+- ~/.gemini/settings.json: two hooks (only when Gemini CLI is installed);
+- the login item above;
+- Windows, versions after 0.5.1: the scheduled task "CodeTycoon watchdog".
+npm also keeps its usual download cache. Running the script again updates the install. The server
+also checks npm for a new version once a day, installs it and switches at the next start
+(CODETYCOON_AUTOUPDATE=0 turns that off).
 
 WHAT GOES OVER THE NETWORK
+With or without an account:
+- npm: the daily check for a new version;
+- Anthropic: your Claude plan limits (what /usage shows), read with the login Claude Code keeps on
+  this computer, at most once a minute;
+- your own Claude Code (or Codex or Gemini CLI, when Claude Code is missing): short prompts that
+  write task titles and recaps for the projects you track. They use your plan, and key-shaped
+  strings are masked first. CODETYCOON_NO_LLM=1 turns this off. Other features that use a model,
+  such as the task board, run through the same CLIs when you use them.
 Only when connected to an account: this computer keeps one outbound WebSocket to
 app.codetycoon.dev. Requests from the person's signed-in browser come down it and are answered by
 the local server; nothing is stored on the relay. No inbound ports are opened.
 
 HOW TO UNDO IT
   ~/.codetycoon/bin/code-tycoon uninstall        (Windows: ~\.codetycoon\bin\code-tycoon.cmd uninstall)
-removes the login item and the hooks, disconnects this computer from the account and stops the
-server. It asks before deleting ~/.codetycoon; `uninstall --all` deletes it without asking.
+removes the login item, the scheduled task and the hooks (from every config folder), disconnects
+this computer from the account and stops the server. It asks before deleting ~/.codetycoon (the
+settings backups are in there too); `uninstall --all` deletes it without asking.
+One setting stays: cleanupPeriodDays in Claude Code's settings.json. Going back to 30 days would
+make Claude Code delete your older sessions. To go back anyway, remove that line, or put back the
+number you had, in each config folder's settings.json.
 Disconnecting only: app.codetycoon.dev/_/account → Disconnect, or `code-tycoon tunnel off`.
