@@ -127,6 +127,10 @@ function popup(anchor: HTMLElement, given: () => ModelData | null, start: ModelC
   // under the button, or above it when there is more room there
   const place = () => {
     if (!anchor.isConnected) return; // redrawn under the popup: it stays where it was
+    // a phone: a sheet from the foot, as the project and permissions menus (permswitch.ts sheetHere)
+    const sheet = typeof matchMedia === 'function' && matchMedia('(pointer: coarse) and (max-width: 600px)').matches && !anchor.closest('.ch-compose, .tp-bar');
+    el.classList.toggle('sheet', sheet);
+    if (sheet) { Object.assign(el.style, { width: '', left: '', top: '', bottom: '', maxHeight: '' }); return; }
     const r = anchor.getBoundingClientRect(), w = Math.min(400, innerWidth - 16), up = innerHeight - r.bottom < 380 && r.top > innerHeight - r.bottom;
     Object.assign(el.style, { width: w + 'px', left: Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px',
       top: up ? 'auto' : r.bottom + 6 + 'px', bottom: up ? innerHeight - r.top + 6 + 'px' : 'auto',

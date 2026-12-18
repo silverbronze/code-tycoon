@@ -35,7 +35,7 @@ export class TaskPage {
     const ready = opening(this.root);
     this.board = new BoardPanel({ phone: true, task: id, onReady: ready, onChange: () => this.draw() });
     this.root.append(this.board.el);
-    (this.phone ? this.top : this.board.mic).append(this.mic); // voice.ts looks for its slot
+    this.board.mic.append(this.mic); // voice.ts looks for its slot: in the message box, on a phone too
     parent.appendChild(this.root);
     // Codex and Gemini name their session themselves: until the run has ended, only the open
     // sessions tell which one is this task's

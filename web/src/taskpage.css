@@ -67,6 +67,7 @@
 @media (pointer: coarse) { .tp-under:not(:has(.tp-hint > span:not(:empty), .tp-hint > :not(span))) { display: none; } }
 .tp-row .vc-lang { display: none; }
 .tp-row .vc.docked .vc-btn { width: 34px; height: 34px; }
+@media (pointer: coarse) { .tp-row .vc.docked .vc-btn { width: 44px; height: 44px; } }
 /* phone: the pickers and the task's buttons on their own lines, then the icons and the send button across the width */
 /* a narrow column (a tablet beside the sidebar): the pickers on a line of their own, or the model's
    button slid under the mic */
