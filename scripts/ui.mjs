@@ -43,7 +43,8 @@ const SCENES = w => {
     'session-short': { hash: `${p}/chat/${w.sids.short}`, ready: '.cv-fold', open: 1 },
     'task-done': { hash: '#/task/uidone', ready: '.cv-fold', open: 2 },
     'task-asks': { hash: '#/task/uiask', ready: '.cv-fold' },
-    'task-answer': { hash: '#/task/uianswer', ready: '.bd-reply', open: 0 }, // its folds are task-asks' own
+    // its answer is the conversation's last message: never repeated in the foot, which then took the page (absent: must not be there)
+    'task-answer': { hash: '#/task/uianswer', ready: '.bd-todo .bd-q', absent: '.bd-todo .bd-reply', open: 0 }, // its folds are task-asks' own
     'task-failed': { hash: '#/task/uifail', ready: '.cv-fold' },
     // finished, its branch not merged: the message box says so, no card above it
     'task-unmerged': { hash: '#/task/uidone', ready: '.tp-box .tp-merge', open: 0, task: { wt: { branch: 'task/4bec050030', base: 'main', merge: { state: 'conflict', why: 'uncommitted changes in the main folder touch the same files', files: ['docs/history/mbe-and-retail.md'] } } } },
@@ -154,6 +155,7 @@ async function look({ scene, s, screen }) {
     await page.evaluate(() => window.uiGate.rest());
     ran++;
     await pic('rest');
+    if (s.absent && await page.$(s.absent)) add([{ rule: 'repeated', at: s.absent, say: 'shown at the foot though the conversation above already has it' }]);
     add(await page.evaluate(() => window.uiGate.still()));
     add(await page.evaluate(() => window.uiGate.steady()));
     if (!s.turns && !s.grow && !s.send) {

@@ -1068,7 +1068,9 @@ export class BoardPanel {
   // all: the same question from other projects of a fan-out, answered together. On a task's own page
   // the box at the foot answers it (tell()); only a list, with no such box, has one on the card
   private askItem(t: BoardTask, a: BoardAsk, all: { t: BoardTask; a: BoardAsk }[] = [], withAnswer = false) {
-    const reply = withAnswer ? this.answerBox(t) : null;
+    // on its own page the answer is the conversation's last message: repeated at the foot it took
+    // the page, and what was done above could hardly be scrolled. Only shown when there is no conversation
+    const reply = withAnswer && !(this.opts.task === t.id && t.pid && !this.conv(t).missing) ? this.answerBox(t) : null;
     const key = t.id + ':' + a.id, busy = this.busy.has(key), many = all.length > 1;
     const send = (v: string) => this.answerAsk(t, a, all, v);
     const page = !!this.opts.task, cls = 'bd-item' + (page && this.asksHere.length > 1 && this.aim === key ? ' aimed' : ''), aim = page ? this.aimBtn(key) : null;
