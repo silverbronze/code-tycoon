@@ -82,6 +82,8 @@ export class Place {
   private stop() { clearTimeout(this.done); this.mo?.disconnect(); this.mo = null; if (this.want) this.sc.removeAttribute('data-still'); this.want = null; }
   // the box was off the page and lost its position
   again() { this.aim(readSpot(this.name, this.o.shared)); this.back(); }
+  // the page starts at its end instead (a working conversation): what was open is still kept
+  drop() { this.stop(); if (this.was) this.was = { ...this.was, top: 0, key: null, dy: 0, end: true }; }
   // on its way back to where it was
   get coming() { return !!this.want; }
 
