@@ -53,3 +53,10 @@ test('words typed in a tab come back once, also when the page is dropped', () =>
 test('the sidebar opens in the page', () => {
   assert.doesNotMatch(readFileSync(new URL('../web/src/sidebar.ts', import.meta.url), 'utf8'), /_blank/);
 });
+
+// regression: the bar's bottom border ran under the open tab, cutting it off from its page
+test('the open tab runs into its page, no line between them', () => {
+  const css = readFileSync(new URL('../web/src/tabs.css', import.meta.url), 'utf8');
+  const bar = css.match(/^\.tabs \{[^}]*\}/m)[0];
+  assert.doesNotMatch(bar, /border-bottom/);
+});
