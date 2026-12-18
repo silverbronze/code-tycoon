@@ -22,6 +22,21 @@ test('every textarea and input made with h() turns autofill off', () => {
   assert.equal(h('input', { type: 'email', autocomplete: 'email' }).attrs.autocomplete, 'email');
 });
 
+// regression: Chrome on Android still showed its key / card / location bar on text inputs (it ignores
+// autocomplete=off there and holds the bar back only on search fields)
+test('text inputs are search fields, so the phone keyboard gets no autofill bar', () => {
+  assert.equal(h('input', { class: 'x' }).attrs.type, 'search');
+  assert.equal(h('input', { type: 'text' }).attrs.type, 'search');
+  assert.equal(h('input', { type: 'text', autocomplete: 'off' }).attrs.type, 'search');
+  assert.equal(h('input', { type: 'text', autocomplete: 'off' }).attrs['data-1p-ignore'], 'true');
+  assert.equal(h('input', { type: 'checkbox' }).attrs.type, 'checkbox');
+  assert.equal(h('input', { type: 'password', autocomplete: 'off' }).attrs.type, 'password');
+  assert.equal(h('input', { type: 'text', autocomplete: 'email' }).attrs.type, 'text');
+  assert.equal(h('textarea', {}).attrs.type, undefined);
+  const css = readFileSync(new URL('../web/src/styles.css', import.meta.url), 'utf8');
+  assert.match(css, /input\[type=search\]::-webkit-search-cancel-button/);
+});
+
 test('the phone folds the foot box until it is used, and keeps the keyboard button corner clear', () => {
   const css = readFileSync(new URL('../web/src/taskpage.css', import.meta.url), 'utf8');
   assert.match(css, /\.tp-bar:not\(\.tp-open\) \.tp-opts/);
