@@ -85,7 +85,7 @@ export class ChatView {
     this.sent = takeFresh(sid);
     this.text = h('textarea', { class: 'bd-text', rows: 1, 'data-k': this.key, 'aria-label': 'Message to the session', placeholder: '', ...enterSends(() => this.send()) }) as HTMLTextAreaElement;
     this.sendBtn = h('button', { class: 'chip go', title: SEND_KEY, onclick: () => this.send() }, 'Send') as HTMLButtonElement;
-    this.git = new GitChip(trees => api.git({ sid }, trees));
+    this.git = new GitChip(trees => api.git({ sid }, trees), (a, m) => api.gitAct({ sid }, a, m));
     const mic = h('span', { class: 'vc-slot' }); // voice.ts looks for it
     fillFoot(this.barEl, { aim: this.aimEl, merge: this.mergeEl, text: this.text, sug: this.sugEl, opts: this.opts, acts: this.acts, send: this.sendBtn, hint: this.hintEl, err: this.errEl,
       icons: h('div', { class: 'box-icons' }, this.phone ? null : mic, attachButton(() => this.text), this.git.el, termButton(() => ({ sid }))) });

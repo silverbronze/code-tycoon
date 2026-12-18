@@ -1,10 +1,11 @@
 // The git status of the folder a session or a task works in, on its page: the git icon and how many
 // files are not committed. A click opens the rest: where the branch stands, the repo's worktrees
 // with how many files each one touches, and this one's files as a tree.
+// Commit, Merge and Push are buttons in it (server/gitact.mjs; which can run: gitActs()).
 // It asks again every 10 s while the page is on screen (server/gitstatus.mjs), and when told to (load()).
 import './gitchip.css';
 import { h, ago, every } from './util';
-import { fileRows, gitChip, gitFacts, gitLine, treeWords, type GitStatus } from './gitwords';
+import { fileRows, gitActs, gitChip, gitFacts, gitLine, treeWords, type GitActName, type GitStatus } from './gitwords';
 import { showEl, swap } from './motion';
 import { taskHash } from './routes';
 
@@ -22,7 +23,8 @@ export class GitChip {
   private seq = 0;
 
   // trees: the long answer, for the popup
-  constructor(private ask: (trees: boolean) => Promise<GitStatus>) { this.stop = every(10e3, () => this.load()); this.load(); }
+  // act: does one of the popup's buttons; task: this is a board task's folder
+  constructor(private ask: (trees: boolean) => Promise<GitStatus>, private act?: (a: GitActName, message: string) => Promise<{ ok?: boolean; done?: string; error?: string }>, private task = false) { this.stop = every(10e3, () => this.load()); this.load(); }
 
   async load() {
     const n = ++this.seq;
@@ -49,12 +51,64 @@ export class GitChip {
     if (sig === this.sig && pop.childElementCount) return; // nothing new: a selection and focus stay
     this.sig = sig;
     const top = pop.scrollTop;
-    pop.replaceChildren(h('div', { class: 'git-h' }, icon(), g.repo ? g.branch || 'No branch' : 'No git'),
-      ...gitFacts(g).map(x => h('p', {}, x)),
-      ...(g.repo ? [this.trees(g), this.files(g)] : []),
+    if (!this.bar) { this.head = h('div', { class: 'git-part' }); this.bar = this.makeBar(); this.rest = h('div', { class: 'git-part' }); pop.replaceChildren(this.head, this.bar, this.rest); }
+    this.head!.replaceChildren(h('div', { class: 'git-h' }, icon(), g.repo ? g.branch || 'No branch' : 'No git'), ...gitFacts(g).map(x => h('p', {}, x)));
+    this.setBar(g);
+    this.rest!.replaceChildren(...(g.repo ? [this.trees(g), this.files(g)] : []),
       g.repo && g.last ? h('p', { class: 'git-dim' }, `Last commit ${g.last.sha}, ${ago(g.last.at)}: ${g.last.subject}`) : '',
       g.dir ? h('p', { class: 'git-dim' }, g.dir) : '');
     pop.scrollTop = top;
+  }
+  // Commit, Merge, Push: made once per popup, so a message being typed survives every refresh
+  private head: HTMLElement | null = null;
+  private rest: HTMLElement | null = null;
+  private bar: HTMLElement | null = null;
+  private msg = h('input', { class: 'git-in', type: 'text', placeholder: 'Commit message', 'aria-label': 'Commit message', maxlength: '5000',
+    oninput: () => { if (this.g && this.bar) this.setBar(this.g); },
+    onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); this.run('commit'); } } }) as HTMLInputElement;
+  private said = h('p', { class: 'git-said', role: 'status', hidden: true });
+  private btns = new Map<GitActName, HTMLButtonElement>();
+  private running = false;
+  private makeBar() {
+    const row = h('div', { class: 'git-btns' });
+    for (const a of ['commit', 'merge', 'push'] as GitActName[]) {
+      const b = h('button', { type: 'button', class: 'git-b', onclick: () => this.run(a) }) as HTMLButtonElement;
+      this.btns.set(a, b); row.append(b);
+    }
+    return h('section', { class: 'git-acts' }, this.msg, row, this.said);
+  }
+  private isTask() { return this.task || !!(this.g?.repo && this.g.trees?.find(t => t.here)?.task); }
+  private setBar(g: GitStatus) {
+    const acts = this.act ? gitActs(g, this.isTask()) : [];
+    showEl(this.bar!, !!acts.length);
+    for (const a of acts) {
+      const b = this.btns.get(a.act)!;
+      b.textContent = a.label; b.title = a.tip; b.setAttribute('aria-label', `${a.label}: ${a.tip}`);
+      b.disabled = this.running || !a.can;
+      b.classList.toggle('go', a.act === 'commit' ? a.can && !!this.msg.value.trim() : a.can);
+    }
+    const c = acts.find(a => a.act === 'commit');
+    this.msg.disabled = this.running || !c?.can;
+  }
+  private tell(text: string, bad: boolean) {
+    this.said.textContent = text; this.said.classList.toggle('bad', bad);
+    showEl(this.said, !!text);
+  }
+  private async run(a: GitActName) {
+    if (this.running || !this.act || !this.g) return;
+    const can = gitActs(this.g, this.isTask()).find(x => x.act === a);
+    if (!can?.can) return;
+    const message = this.msg.value.trim();
+    if (a === 'commit' && !message) { this.tell('Write a commit message first.', true); this.msg.focus({ preventScroll: true }); return; }
+    this.running = true; this.tell('', false); this.setBar(this.g);
+    let r: { ok?: boolean; done?: string; error?: string };
+    try { r = await this.act(a, message); } catch (e) { r = { error: (e as Error).message || 'The server did not answer' }; }
+    this.running = false;
+    if (this.gone) return;
+    if (r.ok && a === 'commit') this.msg.value = '';
+    this.tell(r.ok ? (r.done || 'Done') + '.' : r.error || 'git failed', !r.ok);
+    if (this.g && this.bar) this.setBar(this.g);
+    this.sig = ''; this.load();
   }
   private files(g: GitStatus & { repo: true }) {
     // until the long answer is here: what is not committed, which the short one has
@@ -94,7 +148,7 @@ export class GitChip {
   private key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); this.close(); this.el.focus({ preventScroll: true }); } };
   private close = () => {
     if (!this.pop) return;
-    this.pop.remove(); this.pop = null; this.sig = '';
+    this.pop.remove(); this.pop = null; this.sig = ''; this.head = this.rest = this.bar = null; this.btns.clear(); this.tell('', false);
     this.el.setAttribute('aria-expanded', 'false');
     removeEventListener('pointerdown', this.away, true); removeEventListener('keydown', this.key, true); removeEventListener('resize', this.close);
   };

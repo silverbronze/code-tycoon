@@ -41,14 +41,15 @@ export function parseStatus(out, max = FILES) {
 }
 
 async function read(dir) {
-  const [st, where] = await Promise.all([
+  const [st, where, rem] = await Promise.all([
     git(dir, ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all']),
     git(dir, ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--show-toplevel']),
+    git(dir, ['remote']),
   ]);
   if (!st.ok || !where.ok) return { repo: false, dir, why: /not a git repository/i.test(st.err + where.err) ? 'Not a git repository' : 'git did not answer' };
   const s = parseStatus(st.out), [gitDir, common, top] = where.out.split('\n').map(l => l.trim());
   const has = f => fs.existsSync(path.join(gitDir, f));
-  const r = { repo: true, dir, top, ...s, base: null, ahead2: 0, behind2: 0, last: null,
+  const r = { repo: true, dir, top, ...s, remotes: rem.ok ? rem.out.split('\n').map(l => l.trim()).filter(Boolean) : [], base: null, ahead2: 0, behind2: 0, last: null,
     doing: has('rebase-merge') || has('rebase-apply') ? 'rebase' : has('MERGE_HEAD') ? 'merge' : has('CHERRY_PICK_HEAD') ? 'cherry-pick' : null };
   if (!s.born) return r;
   const log = await git(dir, ['log', '-1', '--format=%h%x00%ct%x00%s']);
@@ -127,6 +128,8 @@ function fresh(asked, dir, read) {
   return v;
 }
 export const gitStatus = dir => fresh(asked, dir, read);
+// after a commit, merge or push (gitact.mjs): the next look reads git again
+export function forgetGit() { asked.clear(); askedTrees.clear(); }
 // the first of these folders that is still there (a merged task's worktree is gone: then the project's own)
 export async function gitStatusOf(dirs) {
   const dir = dirs.find(d => d && fs.existsSync(d));
