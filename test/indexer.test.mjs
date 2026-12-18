@@ -11,7 +11,7 @@ import { scratch } from './helpers.mjs';
 const TDIR = scratch('transcripts'), CODEX = scratch('codex');
 process.env.CODETYCOON_TRANSCRIPT_DIRS = TDIR;
 process.env.CODEX_HOME = CODEX;
-const { discover, indexFile, indexProject, setTracked, trackedSet, listProjects, setProjectName } = await import('../server/indexer.mjs');
+const { discover, indexFile, indexProject, catchUp, setTracked, trackedSet, listProjects, setProjectName } = await import('../server/indexer.mjs');
 const { db } = await import('../server/db.mjs');
 const { slugFor, projectId, norm } = await import('../server/paths.mjs');
 
@@ -219,4 +219,24 @@ test('listProjects hides temp folders unless asked for everything', () => {
   assert.ok(shown.includes('d:/code/real'));
   assert.ok(!shown.includes(p.pid));
   assert.ok(listProjects(true).some(r => r.id === p.pid));
+});
+
+// regression: the catch-up after every restart indexed every project in one go and pages answered in 6-10 s for a minute
+test('catchUp reads only grown files, and lets the server answer between files', async () => {
+  const p = project();
+  fs.writeFileSync(p.file, prompt(p.root, p.sid, 0, 'first', 'c1'));
+  const other = path.join(p.dir, '00000000-0000-4000-8000-0000000000aa.jsonl');
+  fs.writeFileSync(other, prompt(p.root, '00000000-0000-4000-8000-0000000000aa', 0, 'other', 'c2'));
+  const d = discover();
+  indexProject(p.pid, d);
+  fs.appendFileSync(p.file, prompt(p.root, p.sid, 1, 'second', 'c3'));
+  let seen = 0, turns = 0;
+  const imm = setImmediate(() => turns++);
+  const r = await catchUp(p.pid, d, () => seen++, { slice: -1 });
+  clearImmediate(imm);
+  assert.equal(r.files, 1, 'only the file that grew');
+  assert.equal(seen, 1);
+  assert.ok(one('SELECT 1 FROM tasks WHERE session_id=? AND prompt=?', p.sid, 'second'));
+  assert.equal((await catchUp(p.pid, d)).files, 0, 'nothing grew since');
+  assert.equal(turns, 1, 'the event loop turned during the catch-up');
 });

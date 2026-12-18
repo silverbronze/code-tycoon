@@ -9,6 +9,7 @@ import { isCodexFile, codexFiles, codexCwd, codexSlug, codexSessionId, codexQuic
 import { isGeminiFile, geminiFiles, geminiCwd, geminiSlug, geminiIds, geminiQuickSkip, setGeminiRoots, isOldGemini, geminiLines, parseGeminiRecord } from './gemini.mjs';
 import { costOf } from './prices.mjs';
 import { projectKinds } from './projectkind.mjs';
+import { grownFiles } from './grown.mjs';
 
 const SUMMARIZER_SLUG = slugFor(SUMMARIZER_CWD).toLowerCase();
 
@@ -174,7 +175,7 @@ export function repriceUsage() {
 
 // Token usage for transcripts indexed before usage was recorded: one extra pass
 // over assistant records only, once per project.
-export function backfillUsage(pid, discovered) {
+export async function backfillUsage(pid, discovered) {
   if (kvGet('usage-v1:' + pid)) return;
   const p = (discovered || discover()).get(pid);
   for (const f of p?.files || []) {
@@ -189,6 +190,7 @@ export function backfillUsage(pid, discovered) {
         if (r.meta.usage && r.meta.ts) putUsage(pid, sid, st.taskAt.get(sid, r.meta.ts)?.id, r.meta.ts, r.meta.usage);
       }
     });
+    await new Promise(r => setImmediate(r));
   }
   kvSet('usage-v1:' + pid, true);
 }
@@ -472,6 +474,28 @@ export function indexProject(pid, discovered, onProgress) {
     if (items.length) fresh.push(...items);
     done++;
     if (onProgress && done % 10 === 0) onProgress(done, files.length);
+  }
+  st.projAgg.run({ pid });
+  return { files: files.length, fresh };
+}
+
+// The catch-up after a start: indexProject's work, without holding the server. Which files
+// grew is asked of the disk beside the thread (grownFiles), only those are read, and the
+// server answers requests between files. Every restart (each board change to server/) used
+// to answer pages in 6-10 s for about a minute while all of it ran in one go.
+export async function catchUp(pid, discovered, onProgress, { slice = 30 } = {}) {
+  const p = discovered.get(pid);
+  if (!p) return { files: 0, fresh: 0 };
+  const offsets = new Map(db.prepare('SELECT file, offset FROM transcripts WHERE project_id=?').all(pid).map(r => [r.file, r.offset]));
+  const grown = new Set(await grownFiles(p.files.map(f => ({ file: f.file, offset: offsets.get(f.file) ?? -1 }))));
+  // Codex and Gemini files are few and judged by indexFile itself (Gemini rewrites in place)
+  const files = p.files.filter(f => grown.has(f.file) || isCodexFile(f.file) || isGeminiFile(f.file)).sort((a, b) => (a.file.includes('subagents') ? 1 : 0) - (b.file.includes('subagents') ? 1 : 0));
+  let done = 0, fresh = 0, t0 = Date.now();
+  for (const f of files) {
+    fresh += indexFile(pid, f.file, f.slug).length;
+    done++;
+    if (onProgress) onProgress(done, files.length);
+    if (Date.now() - t0 > slice) { await new Promise(r => setImmediate(r)); t0 = Date.now(); }
   }
   st.projAgg.run({ pid });
   return { files: files.length, fresh };

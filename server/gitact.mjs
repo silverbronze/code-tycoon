@@ -83,7 +83,7 @@ async function merge(g, task, mergeTask) {
     if (!g.ahead2) return { error: `Nothing to merge: ${g.base} has every commit of ${g.branch}` };
     const l = await git(g.top, ['worktree', 'list', '--porcelain']), main = l.ok ? parseTrees(l.out)[0] : null;
     if (!main || !fs.existsSync(main.dir)) return { error: 'The main folder of this repository was not found' };
-    const r = mergeIntoBase({ dir: g.top, top: path.resolve(main.dir), branch: g.branch, base: g.base, links: [] }, `Merge ${g.branch} into ${g.base}`);
+    const r = await mergeIntoBase({ dir: g.top, top: path.resolve(main.dir), branch: g.branch, base: g.base, links: [] }, `Merge ${g.branch} into ${g.base}`);
     if (!r.ok) return { error: `Could not merge into ${g.base}: ${r.why}${r.files?.length ? ' (' + r.files.slice(0, 5).join(', ') + ')' : ''}` };
     return { ok: true, done: `Merged ${n(g.ahead2, 'commit')} of ${g.branch} into ${g.base} as ${r.sha}` };
   }

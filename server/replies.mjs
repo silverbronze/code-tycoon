@@ -17,12 +17,12 @@
 // Board tasks have their own card (board.mjs) and are left out here.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { db, kvGet, kvSet } from './db.mjs';
 import { norm } from './paths.mjs';
 import { isGeminiFile, geminiCwd } from './gemini.mjs';
 import { runAgent, provider, isModelFor, isPickable, providerOf } from './llm.mjs';
-import { commitAll, ahead, mergeIntoBase, changedFiles } from './worktree.mjs';
+import { commitAll, ahead, mergeIntoBase, changedFiles, tryGit, inRepo } from './worktree.mjs';
 import { boardSids, denialAsks } from './board.mjs';
 import { toMode } from './permmodes.mjs';
 import { fromOf } from './lineage.mjs';
@@ -40,13 +40,6 @@ const changed = () => { for (const l of listeners) l({ type: 'replies' }); };
 let since = kvGet('replies-since');
 if (!since) { since = Date.now() - 2 * 3600e3; kvSet('replies-since', since); }
 
-function git(cwd, args) {
-  return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
-}
-function tryGit(cwd, args) {
-  try { return { ok: true, out: git(cwd, args).trim() }; }
-  catch (e) { return { ok: false, out: (String(e.stdout || '') + '\n' + String(e.stderr || '')).trim() }; }
-}
 
 // ------------------------------------------------------------------ the last reply
 // From the end of the transcript: the last assistant message with text (its blocks come one
@@ -289,20 +282,24 @@ export async function merge(sid) {
     if (p.kind === 'none') return { error: p.why };
     if (p.kind === 'main') {
       if (!p.files.length) return { error: 'Nothing of this session’s is left uncommitted' };
-      const add = tryGit(p.top, ['add', '--', ...p.files]);
-      if (!add.ok) return { error: 'git add failed: ' + add.out.slice(0, 300) };
-      // only these paths, whatever else is staged
-      const c = tryGit(p.top, ['commit', '--no-verify', '-m', msg, '--', ...p.files]);
-      if (!c.ok) return { error: 'commit failed: ' + c.out.slice(0, 300) };
-      const sha = tryGit(p.top, ['rev-parse', '--short', 'HEAD']).out;
+      const done = await inRepo(p.top, async () => {
+        const add = await tryGit(p.top, ['add', '--', ...p.files]);
+        if (!add.ok) return { error: 'git add failed: ' + add.out.slice(0, 300) };
+        // only these paths, whatever else is staged
+        const c = await tryGit(p.top, ['commit', '--no-verify', '-m', msg, '--', ...p.files]);
+        if (!c.ok) return { error: 'commit failed: ' + c.out.slice(0, 300) };
+        return { sha: (await tryGit(p.top, ['rev-parse', '--short', 'HEAD'])).out };
+      });
+      if (done.error) return done;
+      const sha = done.sha;
       kvSet('reply-ok:' + sid, s.last_ts);
       return { ok: true, done: `Committed ${p.files.length} file${p.files.length === 1 ? '' : 's'} on ${p.branch} as ${sha}` };
     }
     const w = { dir: p.dir, top: p.top, branch: p.branch, base: p.base, links: [] };
-    const committed = commitAll(w, msg);
-    if (!ahead(w)) return committed ? { error: 'Committed, but the branch has nothing the main folder lacks' } : { error: 'Nothing to merge' };
-    const files = changedFiles(w).length;
-    const r = mergeIntoBase(w, `Merge ${p.branch}: ${subject(s, prompt)}`);
+    const committed = await commitAll(w, msg);
+    if (!(await ahead(w))) return committed ? { error: 'Committed, but the branch has nothing the main folder lacks' } : { error: 'Nothing to merge' };
+    const files = (await changedFiles(w)).length;
+    const r = await mergeIntoBase(w, `Merge ${p.branch}: ${subject(s, prompt)}`);
     if (!r.ok) return { error: `Committed on ${p.branch}, but could not merge into ${p.base}: ${r.why}${r.files?.length ? ' (' + r.files.slice(0, 5).join(', ') + ')' : ''}` };
     kvSet('reply-ok:' + sid, s.last_ts);
     return { ok: true, done: `Merged ${p.branch} into ${p.base} as ${r.sha} (${files} file${files === 1 ? '' : 's'})` };

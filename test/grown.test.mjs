@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { grownFiles } from '../server/grown.mjs';
+import { grownFiles, Heat } from '../server/grown.mjs';
 
 test('grownFiles lists the files longer than what was read, skips gone ones', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grown-'));
@@ -21,4 +21,16 @@ test('grownFiles never stats on the main thread', async () => {
   fs.statSync = () => { throw new Error('statSync on the main thread'); };
   try { assert.deepEqual(await grownFiles([{ file: a, offset: 0 }]), [a]); }
   finally { fs.statSync = sync; }
+});
+
+// regression: every transcript was stat'ed every 5 s whether any session worked or not, a cost per user on a shared box
+test('the poll checks lately changed files every tick and the rest once a round', () => {
+  const h = new Heat({ hotMs: 1000, fullEvery: 3 });
+  assert.deepEqual(h.next(0), { full: true, files: [] }, 'the first round looks at everything');
+  h.touch('a', 10); h.touch('b', 10);
+  assert.deepEqual(h.next(500), { full: false, files: ['a', 'b'] });
+  h.touch('a', 900);
+  assert.deepEqual(h.next(1500), { full: false, files: ['a'] }, 'b cooled down');
+  assert.equal(h.next(1600).full, true, 'every third round is a full one');
+  assert.deepEqual(h.next(5000).files, [], 'nothing hot');
 });

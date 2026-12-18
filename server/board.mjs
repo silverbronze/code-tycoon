@@ -49,7 +49,7 @@ import { toMode, isPrompt } from './permmodes.mjs';
 import { GOES_ON } from './boardprompt.mjs';
 import { projectModel } from './optimize.mjs';
 import { syncSoon } from './gitsync.mjs';
-import { repoOf, makeWorktree, dropWorktree, commitAll, ahead, followBase, mergedAlready, changedFiles, predict, mergeIntoBase, mergeBaseIn, unresolved, finishMerge, abortMerge, revertMerges } from './worktree.mjs';
+import { repoFiles, makeWorktree, dropWorktree, commitAll, ahead, followBase, mergedAlready, changedFiles, predict, mergeIntoBase, mergeBaseIn, unresolved, finishMerge, abortMerge, revertMerges } from './worktree.mjs';
 import { shipInfo, setShip, detect, onShip, stepsFor, runCmd, killTree, verifyLive, screenshot, restartSelf, devWatch, headSha, failLines, contains } from './ship.mjs';
 
 db.exec('CREATE TABLE IF NOT EXISTS board (id TEXT PRIMARY KEY, created INTEGER, v TEXT)');
@@ -69,6 +69,7 @@ export function onBoard(fn) { listeners.push(fn); }
 const tasks = new Map();
 const procs = new Map(); // task id -> child process
 const planning = new Set(); // task ids whose plan is being made
+const making = new Set(); // task ids whose worktree is being made
 const newId = () => crypto.randomBytes(5).toString('hex');
 
 const openAsks = t => t.asks.filter(a => a.answer == null);
@@ -647,12 +648,19 @@ function run(t, retry = true) {
   }
   // its own worktree (made again for a follow-up after the last one was merged)
   if (t.tree && !(t.wt && fs.existsSync(t.wt.dir))) {
-    try { t.wt = makeWorktree(t.id, t.root); t.tree = !!t.wt; }
-    catch (e) {
-      Object.assign(t, { state: 'failed', error: e.message });
-      save(t);
-      return;
-    }
+    // made beside the server (git on a busy disk takes seconds), then the run starts
+    if (making.has(t.id)) return;
+    making.add(t.id);
+    Object.assign(t, { state: 'running', error: null });
+    save(t);
+    makeWorktree(t.id, t.root).then(wt => { t.wt = wt; t.tree = !!wt; }, e => { t.wtError = e.message; })
+      .finally(() => {
+        making.delete(t.id);
+        if (!tasks.has(t.id) || t.state !== 'running') return; // stopped meanwhile
+        if (t.wtError) { Object.assign(t, { state: 'failed', error: t.wtError }); delete t.wtError; save(t); return; }
+        run(t, retry);
+      });
+    return;
   }
   if (t.wt) t.wt.merge = { state: 'working' };
   const prov = taskProv(t);
@@ -837,35 +845,35 @@ async function integrate(t) {
   const setM = m => { w.merge = { ...m, at: Date.now() }; save(t); };
   try {
     const here = fs.existsSync(w.dir);
-    if (here) commitAll(w, `${taskTitle(t)}\n\nTask ${t.id} from the Code Tycoon board:\n${t.text.slice(0, 2000)}`);
-    followBase(w); // the main folder is on another branch now: merge into that one
-    if (mergedAlready(w)) {
-      dropWorktree(w, { deleteBranch: true });
+    if (here) await commitAll(w, `${taskTitle(t)}\n\nTask ${t.id} from the Code Tycoon board:\n${t.text.slice(0, 2000)}`);
+    await followBase(w); // the main folder is on another branch now: merge into that one
+    if (await mergedAlready(w)) {
+      await dropWorktree(w, { deleteBranch: true });
       setM({ state: 'merged', into: w.base, why: 'Already in ' + w.base });
       queueShip(t); // in the base already (merged by hand): it still has to go live
       return;
     }
-    if (!ahead(w)) {
-      dropWorktree(w, { deleteBranch: true });
+    if (!(await ahead(w))) {
+      await dropWorktree(w, { deleteBranch: true });
       setM({ state: 'nothing', why: 'The task changed no tracked files' });
       // a fix after a failed ship may change nothing in git (a setting, a login): ship again
       if (t.ship?.state === 'fixing') queueShip(t); else if (t.ship) setShipState(t, { state: 'nothing' });
       return;
     }
     if (rootBusy(t.pid)) return setM({ state: 'waiting', why: 'Another task is working in the main folder' });
-    let p = predict(w);
+    let p = await predict(w);
     // other tasks merge while the session resolves, which can conflict again: go another round
     for (let i = 0; !p.clean; i++) {
       if (!here) return setM({ state: 'conflict', files: p.files, why: `Conflicts with ${w.base}, and the worktree folder is gone` });
       if (i === RESOLVE_TRIES) return setM({ state: 'conflict', files: p.files, why: `Still conflicts with ${w.base}` });
       setM({ state: 'resolving', files: p.files });
       if (!await resolve(t, w)) return;
-      p = predict(w);
+      p = await predict(w);
     }
-    const files = changedFiles(w);
-    const r = mergeIntoBase(w, `Merge task: ${taskTitle(t)}`);
+    const files = await changedFiles(w);
+    const r = await mergeIntoBase(w, `Merge task: ${taskTitle(t)}`);
     if (!r.ok) return setM({ state: 'waiting', why: r.why, files: r.files });
-    dropWorktree(w, { deleteBranch: true });
+    await dropWorktree(w, { deleteBranch: true });
     setM({ state: 'merged', sha: r.sha, files: files.slice(0, 50), into: w.base, many: files.length > 50 });
     syncSoon(t.pid, 1000); // pushed right away where git sync is on
     queueShip(t, { sha: r.sha, files: files.length > 50 ? null : files });
@@ -877,7 +885,7 @@ async function integrate(t) {
 // git merged the base into the task branch with conflicts: the task's session resolves them
 async function resolve(t, w) {
   const setM = m => { w.merge = { ...m, at: Date.now() }; save(t); };
-  const m = mergeBaseIn(w);
+  const m = await mergeBaseIn(w);
   if (m.clean) return true;
   const prompt = `The board is merging your task branch ${w.branch} into ${w.base}. ${w.base} moved on while you worked (other work was merged), and git left conflicts in:
 ${m.files.map(f => '- ' + f).join('\n')}
@@ -894,14 +902,14 @@ End with this JSON report as the very last thing: {"status": "done" | "failed", 
     const { j } = report(text);
     const left = unresolved(w, m.files);
     if (j?.status === 'failed' || left.length) {
-      abortMerge(w);
+      await abortMerge(w);
       setM({ state: 'conflict', files: left.length ? left : m.files, why: String(j?.summary || 'The session could not resolve the conflicts').slice(0, 400) });
       return false;
     }
-    finishMerge(w);
+    await finishMerge(w);
     return true;
   } catch (e) {
-    abortMerge(w);
+    await abortMerge(w).catch(() => {});
     setM({ state: 'conflict', files: m.files, why: 'Resolving stopped: ' + e.message });
     return false;
   } finally { procs.delete(t.id); }
@@ -983,16 +991,16 @@ function lineUp(pid) {
 // a restart that was called off: the turns skipped for it
 const lineUpAll = () => { if (!shipNowWaits() && !goingDown()) for (const x of tasks.values()) if (x.ship?.state === 'queued') lineUp(x.pid); };
 
-const shipTop = t => t.wt?.top || repoOf(t.root)?.top || t.root;
+const shipTop = t => t.wt?.top || repoFiles(t.root)?.top || t.root;
 async function shipTask(t) {
   const r = shipInfo(t.pid).recipe, top = shipTop(t), changed = t.ship.files;
   const already = t.ship.next === 'live';
   Object.assign(t.ship, { next: null, already });
   if (already) { // it went out with another release: look, don't ship
-    setShipState(t, { sha: t.ship.shas.at(-1) || headSha(top), started: Date.now(), stage: null, restarted: stepsFor(r.ship, changed).some(s => s.run === '@restart') });
+    setShipState(t, { sha: t.ship.shas.at(-1) || await headSha(top), started: Date.now(), stage: null, restarted: stepsFor(r.ship, changed).some(s => s.run === '@restart') });
     return verifyTask(t);
   }
-  setShipState(t, { state: 'checking', sha: headSha(top), started: Date.now(), restarted: false, stage: null, step: null });
+  setShipState(t, { state: 'checking', sha: await headSha(top), started: Date.now(), restarted: false, stage: null, step: null });
   const steps = async (list, stage) => {
     for (const s of stepsFor(list, changed)) {
       if (s.run === '@restart') {
@@ -1092,18 +1100,20 @@ async function verifyTask(t) {
   setShipState(t, { state: 'live', step: null, why: null, log: null, tries: 0, proof: { why: t.ship.already ? `its session found it already live; ${v.why}` : v.why, url, sha: t.ship.sha, shot: !!shot, checked: !!r.verify, at: Date.now() } });
   t.seen = false; // its one line, now with the proof, waits in the to-do
   save(t);
-  if (!t.ship.already) closeShippedWith(t, r, url);
+  if (!t.ship.already) await closeShippedWith(t, r, url);
 }
 
 // This ship took everything on the main branch live, so also the tasks whose own ship had failed
 // and whose commits are in it: they are live, and their "What now?" is answered.
-function closeShippedWith(t, r, url) {
+async function closeShippedWith(t, r, url) {
   const ran = new Set(stepsFor(r.ship, t.ship.files).map(s => s.run)), top = shipTop(t);
   for (const u of tasks.values()) {
     const s = u.ship;
     if (u === t || u.pid !== t.pid || !['failed', 'stopped'].includes(s?.state) || !['done', 'needs-you'].includes(u.state)) continue;
     if (!s.shas?.length || s.back?.ok || !stepsFor(r.ship, s.files).every(x => ran.has(x.run))) continue;
-    if (!s.shas.every(sha => contains(t.ship.sha, sha, top))) continue;
+    let all = true;
+    for (const sha of s.shas) if (!(await contains(t.ship.sha, sha, top))) { all = false; break; }
+    if (!all) continue;
     for (const a of openAsks(u)) if (a.shipAsk) Object.assign(a, { answer: '(closed)', answeredAt: Date.now(), sent: true });
     if (u.state === 'needs-you' && !openAsks(u).length) u.state = 'done';
     setShipState(u, { state: 'live', step: null, why: null, log: null, tries: 0, back: null,
@@ -1138,7 +1148,7 @@ async function shipGaveUp(t, { held = false } = {}) {
   if (t.ship.shas.length && t.ship.cause === 'outside') back = { ok: false, kept: true, why: 'the cause is outside the change' };
   else if (t.wt && t.ship.shas.length) {
     const top = shipTop(t);
-    const rv = revertMerges(top, t.ship.shas);
+    const rv = await revertMerges(top, t.ship.shas);
     back = rv.ok ? { ok: true, sha: rv.sha } : { ok: false, why: rv.why };
     if (rv.ok && stage !== 'check') {
       const r = shipInfo(t.pid).recipe;
@@ -1239,7 +1249,7 @@ const TREES = process.env.CODETYCOON_TASK_WORKTREE !== '0';
 function treeFor(t) {
   if (t.tree != null) return t.tree;
   if (t.runs.length) return false;
-  return TREES && !!t.root && !!repoOf(t.root);
+  return TREES && !!t.root && !!repoFiles(t.root);
 }
 // a run in the main folder (no worktree): one per project at a time
 // (a task without a project runs in a scratch folder: any number side by side)
@@ -1493,7 +1503,7 @@ export function stop(id) {
     return { ok: true };
   }
   const p = procs.get(id);
-  if (!p && planning.delete(id)) { t.state = 'stopped'; save(t); next(t.pid); return { task: view(t) }; } // still planning
+  if (!p && (planning.delete(id) || making.has(id))) { t.state = 'stopped'; save(t); next(t.pid); return { task: view(t) }; } // still planning, or making its worktree
   if (!p) return { error: 'not running' };
   p.stopped = true; p.kill();
   return { ok: true };
@@ -1649,7 +1659,7 @@ export function remove(id) {
   if (t.runs.length || t.sid) return { error: 'this task has a session, and sessions are kept' };
   if (t.state === 'running' || merging.has(id) || SHIP_BUSY.has(t.ship?.state)) return { error: 'stop it first' };
   // its worktree folder goes; an unmerged branch stays, so the work can still be found
-  if (t.wt && fs.existsSync(t.wt.dir)) { try { commitAll(t.wt, `${taskTitle(t)} (task deleted from the board)`); } catch {} dropWorktree(t.wt); }
+  if (t.wt && fs.existsSync(t.wt.dir)) { const wt = t.wt; commitAll(wt, `${taskTitle(t)} (task deleted from the board)`).catch(() => {}).then(() => dropWorktree(wt)).catch(e => console.warn('[board] drop worktree:', e.message)); }
   tasks.delete(id);
   db.prepare('DELETE FROM board WHERE id=?').run(id);
   for (const l of listeners) l({ type: 'board-removed', id });
@@ -1724,7 +1734,7 @@ for (const t of tasks.values()) if (t.state === 'needs-you' && !openAsks(t).leng
 // a merge cut off by a restart: undo the half-done merge in the worktree and try again
 for (const t of tasks.values()) {
   if (t.wt?.merge?.state !== 'resolving') continue;
-  if (fs.existsSync(t.wt.dir)) abortMerge(t.wt);
+  if (fs.existsSync(t.wt.dir)) abortMerge(t.wt).catch(() => {});
   t.wt.merge = { state: 'waiting', why: 'interrupted by a restart', at: Date.now() };
   save(t, false);
 }

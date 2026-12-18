@@ -12,7 +12,7 @@ import { CODEX_DIRS, isCodexFile, codexCwd, codexSlug } from './codex.mjs';
 import { startCopies } from './sessioncopy.mjs';
 import { GEMINI_DIR, isGeminiFile, geminiCwd, geminiSlug } from './gemini.mjs';
 import crypto from 'node:crypto';
-import { discover, indexFile, indexProject, listProjects, setTracked, setProjectName, trackedSet, refreshProjectAgg, backfillUsage, backfillResults, backfillCoach, repriceUsage } from './indexer.mjs';
+import { discover, indexFile, indexProject, catchUp, listProjects, setTracked, setProjectName, trackedSet, refreshProjectAgg, backfillUsage, backfillResults, backfillCoach, repriceUsage } from './indexer.mjs';
 import { buildCity, invalidateScan, KIND_INDEX, KINDS } from './citymap.mjs';
 import { onHook, onTranscriptItems, onLive, openSessions, trackPlace, syncFromDb, sessions, listAlerts, dismissAlerts, alertOnce, decorateSessions, touchSession } from './live.mjs';
 import { sessionHealth, checkSession, review, insights, look, cosmetics, setCosmetic, taskFlags, weekly, fileHistory } from './analytics.mjs';
@@ -54,7 +54,7 @@ import { history, exportHistory } from './history.mjs';
 import { search, startSearch, searchStart, rememberSearch, rememberOpened, forgetSearches } from './search.mjs';
 import { filtersOf } from './searchfilter.mjs';
 import { conversation, conversationVersion } from './conversation.mjs';
-import { grownFiles } from './grown.mjs';
+import { grownFiles, Heat } from './grown.mjs';
 import { scanFolders } from './scan.mjs';
 import { gitStatusOf, gitTreesOf } from './gitstatus.mjs';
 import { gitAct } from './gitact.mjs';
@@ -78,10 +78,13 @@ function allowed(req) {
 }
 
 // the commit this server runs (the board checks it after restarting Code Tycoon on new code)
-const VERSION = { sha: headSha(SELF_ROOT), started: Date.now() };
+const VERSION = { sha: null, started: Date.now() };
+headSha(SELF_ROOT).then(s => { VERSION.sha = s; });
 // CODETYCOON_DIST: another build (the UI gate's own, scripts/ui.mjs)
 const DIST = process.env.CODETYCOON_DIST ? path.resolve(process.env.CODETYCOON_DIST) : path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
-let discovered = discover();
+// filled by the first scan, on a thread (scan.mjs): a synchronous discover() of ~6,000 folders
+// held the start for seconds
+let discovered = new Map();
 // look again for session files, without holding up the pages (the listing is made in a thread)
 let rescanning = null;
 const rescan = () => rescanning ||= scanFolders().then(l => { discovered = discover(l); }).catch(e => console.warn('[scan]', e.message)).finally(() => { rescanning = null; });
@@ -202,7 +205,9 @@ function scheduleRebuild(pid) {
 
 // --- transcript watching ---------------------------------------------------
 const pending = new Map();
+const heat = new Heat(); // transcripts that changed lately: polled every tick, the rest once a minute
 function onTranscriptChange(file) {
+  heat.touch(file);
   clearTimeout(pending.get(file));
   pending.set(file, setTimeout(() => {
     pending.delete(file);
@@ -260,12 +265,13 @@ setInterval(async () => {
   if (polling) return; // the last round's stats are still out (a busy disk)
   polling = true;
   try {
-    const rows = [];
-    for (const pid of trackedSet()) rows.push(...db.prepare('SELECT file, offset FROM transcripts WHERE project_id=?').all(pid));
+    const round = heat.next(), rows = [];
+    if (round.full) for (const pid of trackedSet()) rows.push(...db.prepare('SELECT file, offset FROM transcripts WHERE project_id=?').all(pid));
+    else { const q = db.prepare('SELECT file, offset FROM transcripts WHERE file=?'); for (const f of round.files) { const r = q.get(f); if (r) rows.push(r); } }
     for (const f of await grownFiles(rows)) onTranscriptChange(f);
   } catch {} finally { polling = false; }
-  // new transcript files (a full rescan of ~/.claude/projects, so less often)
-  if (polls++ % 6) return;
+  // new transcript files (a full rescan of ~/.claude/projects, once a minute: the watchers see new files first)
+  if (polls++ % 12) return;
   rescan().then(() => {
     const have = new Set(db.prepare('SELECT file FROM transcripts').all().map(r => r.file));
     for (const pid of trackedSet()) for (const f of discovered.get(pid)?.files || []) if (!have.has(f.file)) onTranscriptChange(f.file);
@@ -775,7 +781,7 @@ const server = http.createServer(async (req, res) => {
           if (!indexing.has(pid)) {
             indexing.set(pid, { done: 0, total: 1 });
             setImmediate(() => {
-              try { indexProject(pid, discover(), (d, n) => indexing.set(pid, { done: d, total: n })); backfillUsage(pid); backfillResults(pid).then(() => backfillCoach(pid)).then(resetCoach).catch(e => console.warn('[results]', e.message)); }
+              try { indexProject(pid, discover(), (d, n) => indexing.set(pid, { done: d, total: n })); backfillUsage(pid).catch(e => console.warn('[usage]', e.message)); backfillResults(pid).then(() => backfillCoach(pid)).then(resetCoach).catch(e => console.warn('[results]', e.message)); }
               finally { indexing.delete(pid); cities.delete(pid); broadcast({ type: 'indexed', pid }); schedulePump(); }
             });
           }
@@ -949,17 +955,20 @@ server.listen(PORT, process.env.CODETYCOON_HOST || '127.0.0.1', () => {
   startSearch(); // the index of all chats, built on a thread of its own
   startCopies(() => discovered); // session files their CLI may delete (sessioncopy.mjs)
   startUpdates(); // installs made by install.sh/install.ps1 keep themselves current
-  // catch up tracked projects that changed while we were down
-  setImmediate(() => {
+  // catch up tracked projects that changed while we were down: after the first scan (a thread),
+  // only the files that grew, a slice at a time, so pages answer meanwhile
+  rescan().then(async () => {
     for (const pid of trackedSet()) {
       indexing.set(pid, { done: 0, total: 1 });
-      try { indexProject(pid, discovered, (d, n) => indexing.set(pid, { done: d, total: n })); } finally { indexing.delete(pid); }
+      try { await catchUp(pid, discovered, (d, n) => indexing.set(pid, { done: d, total: n })); }
+      catch (e) { console.warn('[index]', e.message); }
+      finally { indexing.delete(pid); }
     }
     schedulePump();
     startAccountWatch(); // which subscription each new prompt ran on (accounts.mjs)
-    for (const pid of trackedSet()) setImmediate(() => { try { backfillUsage(pid, discovered); } catch (e) { console.warn('[usage]', e.message); } });
     try { const n = repriceUsage(); if (n) { console.log('[usage] priced ' + n + ' Codex API calls'); resetCoach(); } } catch (e) { console.warn('[usage]', e.message); }
     (async () => {
+      for (const pid of trackedSet()) await backfillUsage(pid, discovered).catch(e => console.warn('[usage]', e.message));
       for (const pid of trackedSet()) await backfillResults(pid, discovered).catch(e => console.warn('[results]', e.message));
       for (const pid of trackedSet()) await backfillCoach(pid, discovered).catch(e => console.warn('[coach]', e.message));
       resetCoach();
