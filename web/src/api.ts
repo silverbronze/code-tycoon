@@ -513,6 +513,10 @@ export const api = {
   track: (id: string) => post(`/api/projects/${enc(id)}/track`),
   untrack: (id: string) => post(`/api/projects/${enc(id)}/untrack`),
   rename: (id: string, name: string) => post(`/api/projects/${enc(id)}/name`, { name }),
+  // the task box's project list (projpick.ts): browse folders, add one, take one off (nothing deleted)
+  browse: (dir: string | null) => get<{ dir: string; parent: string | null; home: string; dirs: { name: string; path: string }[] }>(`/api/browse${dir == null ? '' : '?dir=' + enc(dir)}`),
+  addProject: async (root: string) => { const r = await post('/api/projects/add', { root }), d = await r.json(); if (!r.ok) throw new Error(d.error || String(r.status)); return d as { project: { id: string; name: string; root: string } }; },
+  removeProject: async (id: string) => { const r = await post(`/api/projects/${enc(id)}/remove`), d = await r.json(); if (!r.ok) throw new Error(d.error || String(r.status)); return d; },
   trends: (days: number) => get<Trends>(`/api/trends?days=${days}`),
   coach: (days: number, pid?: string | null) => get<Coach>(`/api/coach?days=${days}${pid ? '&pid=' + enc(pid) : ''}`),
   coachSession: (sid: string) => get<CoachSession>(`/api/coach/session/${enc(sid)}`),

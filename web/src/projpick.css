@@ -1,0 +1,21 @@
+/* The project list's dialogs (projpick.ts): add a folder by browsing, remove one after a question.
+   The veil and box are the settings dialog's (settings.css .st-back, .st-box). */
+.pp-box { width: min(520px, 100%); }
+.pp-body { display: flex; flex-direction: column; gap: 10px; padding: 14px 20px 18px; min-height: 0; overflow: hidden; }
+.pp-help { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.45; }
+.pp-sure { margin: 0; font-size: 15px; line-height: 1.45; }
+.pp-path { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pp-path code { font-family: var(--mono); font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+.pp-list { display: flex; flex-direction: column; overflow-y: auto; max-height: 46vh; border: 1px solid var(--line); border-radius: 8px; }
+.pp-row { display: block; width: 100%; text-align: left; padding: 8px 12px; font: inherit; font-size: 14px; color: var(--text); background: none; border: 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.pp-row::before { content: '📁'; margin-right: 8px; }
+.pp-row:last-child, .pp-item:last-child { border-bottom: 0; }
+.pp-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.pp-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pp-name b { font-size: 14px; font-weight: 600; }
+.pp-name small { font-size: 12px; color: var(--muted); font-family: var(--mono); overflow-wrap: anywhere; }
+.pp-empty { margin: 0; padding: 10px 12px; font-size: 14px; color: var(--muted); }
+.pp-acts { display: flex; justify-content: flex-end; gap: 8px; }
+.pp-yes { color: #fff; background: var(--red); border-color: var(--red); font-weight: 600; }
+.pp-yes:hover { color: #fff; background: var(--red); filter: brightness(0.92); }
+@media (max-width: 520px) { .pp-list { max-height: none; flex: 1; } .pp-body { flex: 1; } }

@@ -52,6 +52,8 @@ export function stepKey(key: string, n: number, steps: number): number | null {
 export const projectLabel = (p: ProjectModel | null) => (p?.session ? 'Session’s model' : 'Project’s model') + (p?.label ? ` (${p.mostly ? 'mostly ' : ''}${p.label})` : '');
 // the model alone, as the button shows it (the level is drawn as a small bar beside it)
 export const choiceName = (d: ModelData, c: ModelChoice) => c.model ? choiceModel(d, c).label : projectLabel(d.project);
+// the button's words (the user, 2026-12-18): "Model: <name>", the project's own when nothing is picked
+export const buttonName = (d: ModelData, c: ModelChoice) => 'Model: ' + (c.model ? choiceModel(d, c).label : d.project?.label || 'default');
 export function choiceLabel(d: ModelData, c: ModelChoice) {
   const at = runsAt(d, c);
   return choiceName(d, c) + (at ? ' · ' + effortLabel(at) : '');

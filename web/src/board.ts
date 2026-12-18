@@ -42,6 +42,7 @@ import { answered } from './busy';
 import { linkFiles } from './filelink';
 import { guess, pendingTask, startStage, withPending, idFor, sendTask, onSent, outbox, takeLost, tellSent, twinNote, type Unsent } from './sending';
 import { attachable, attachButton, clearFiles, notReady, promptOf } from './attach';
+import { ADD, REMOVE, browseProject, pickOptions, pickSig, removeProjects } from './projpick';
 
 const FOLLOW_HINT = 'Ask for a change or the next step';
 const KIND: Record<BoardAsk['kind'], string> = { decision: 'Decide', secret: 'Secret', action: 'Do this', info: 'Tell it', approval: 'Approve', permission: 'Allow?' };
@@ -195,15 +196,15 @@ export class BoardPanel {
       ...enterSends(() => { if (opts.task) this.tell(); else this.add(); }) });
     this.fitText = autoGrow(this.text);
     this.offView = view.on(() => this.render()); // amounts follow the unit (share of the week or dollars)
-    this.pick = h('select', { class: 'bd-sel', title: 'Which project the task is for', 'aria-label': 'Project', onchange: () => this.model.paint() }, h('option', { value: '' }, 'Find the project for me'));
+    this.pick = h('select', { class: 'bd-sel', title: 'Which project the task is for', 'aria-label': 'Project', onchange: () => this.picked(), onfocus: () => { this.pickWas = this.pick.value; } }, ...pickOptions([]));
     this.model = modelPick(() => this.modelData(this.pick.value || null));
-    this.addBtn = h('button', { class: 'chip go', title: SEND_KEY, onclick: () => opts.task ? this.tell(true) : this.add() }, opts.task ? 'Send' : opts.analytics ? 'Ask' : 'Add task');
-    if (!opts.task && !opts.analytics) sendArrow(this.addBtn, 'Add task');
+    this.addBtn = h('button', { class: 'chip go', title: SEND_KEY, onclick: () => opts.task ? this.tell(true) : this.add() }, opts.task ? 'Send' : opts.analytics ? 'Ask' : 'Go!');
+    if (!opts.task && !opts.analytics) sendArrow(this.addBtn, 'Go: add the task');
     this.addErr = h('div', { class: 'bd-err' });
     this.todoEl = h('div', { class: 'bd-todo' });
     this.listEl = h('div', { class: 'bd-list' });
     // the desktop's home: the same box as at the foot of a task's or a session's page (foot.ts), the
-    // pickers on the left, then the mic, Attach and Terminal, then Add task; the project picked too
+    // pickers on the left, then the mic, Attach and Terminal, then Go!; the project picked too
     const home = opts.side ? h('div', { class: 'home-box' }) : null;
     if (home) fillFoot(home, { aim: h('div', {}), merge: h('div', {}), text: this.text, sug: h('div', {}),
       opts: h('div', { class: 'tp-opts' }, this.pick, permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, box: this.text }), this.model.el),
@@ -481,6 +482,24 @@ export class BoardPanel {
 
   // a prompt that did not go out comes back into the box, with why; its page is gone (opentask.ts)
   private wantPid: string | null = null;
+  // the project picker (projpick.ts): its last real choice, and the list it was drawn from
+  private pickWas = '';
+  private pickedSig: string | null = null;
+  private picked() {
+    const v = this.pick.value;
+    if (v !== ADD && v !== REMOVE) { this.pickWas = v; this.model.paint(); return; }
+    this.pick.value = this.pickWas;
+    // the list comes again with the change; a project just added is picked
+    const after = (pid: string | null) => {
+      if (pid) { this.wantPid = pid; this.pick.value = ''; if ([...this.pick.options].some(o => o.value === pid)) this.pick.value = pid; this.pickWas = this.pick.value; }
+      this.pickedSig = null; this.model.paint(); this.load();
+    };
+    if (v === ADD) browseProject(pid => after(pid));
+    else removeProjects((this.data?.projects || []).map(p => ({ id: p.id, name: p.name, root: p.root })), pid => {
+      if (this.pick.value === pid) this.pick.value = this.pickWas = '';
+      after(null);
+    });
+  }
   private putBack() {
     const l = takeLost();
     if (!l) return;
@@ -617,10 +636,11 @@ export class BoardPanel {
     const focus = this.saveFocus();
     // project picker: keep the choice across refreshes
     const want = this.pick.value;
-    if (this.data && this.pick.options.length !== d.projects.length + 2) {
-      this.pick.replaceChildren(h('option', { value: '' }, 'Find the project for me'), h('option', { value: '*', title: 'A question about all your projects, answered by one session that reads them all' }, 'All projects (a question)'),
-        ...d.projects.map(p => h('option', { value: p.id }, p.name)));
+    if (this.data && this.pickedSig !== pickSig(d.projects)) {
+      this.pickedSig = pickSig(d.projects);
+      this.pick.replaceChildren(...pickOptions(d.projects));
       this.pick.value = want;
+      if (this.pick.value !== want) this.pick.value = '';
       if (this.wantPid && !want) this.pick.value = this.wantPid;
       this.wantPid = null;
     }

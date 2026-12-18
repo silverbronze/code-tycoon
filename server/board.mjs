@@ -42,6 +42,7 @@ import { digest, analyticsNote } from './askanalytics.mjs';
 import { SUMMARIZER_CWD, OWN_DIR_RE, findTranscript, DATA_DIR } from './paths.mjs';
 import { readable } from './sessioncopy.mjs';
 import { listProjects } from './indexer.mjs';
+import { pickAdded, pickHidden } from './projlist.mjs';
 import { runAgent, provider, codexBlocked, modelGroups, isPickable, providerOf, effectiveModel, modelFor, effortFor, refreshCatalogs, onClaude } from './llm.mjs';
 import { isEffort } from './models.mjs';
 import { toMode, isPrompt } from './permmodes.mjs';
@@ -202,7 +203,10 @@ function profiles() {
   if (profCache && Date.now() - profCache.at < 10 * 60e3) return profCache.list;
   const qT = db.prepare("SELECT title FROM tasks WHERE project_id=? AND title IS NOT NULL AND title!='—' ORDER BY ts DESC LIMIT 6");
   const qS = db.prepare('SELECT title FROM sessions WHERE project_id=? AND title IS NOT NULL ORDER BY last_ts DESC LIMIT 4');
-  const list = listProjects(false).filter(p => p.root && p.kind === 'project' && !OWN_DIR_RE.test(p.root + '/') && fs.existsSync(p.root)).slice(0, 40).map(p => ({
+  // the user's own list (projlist.mjs): what they took off never shows, what they added always does
+  const hidden = pickHidden(), added = pickAdded();
+  const all = listProjects(false).filter(p => p.root && p.kind === 'project' && !hidden.has(p.id) && !OWN_DIR_RE.test(p.root + '/') && fs.existsSync(p.root));
+  const list = [...all.slice(0, 40), ...all.slice(40).filter(p => added.has(p.id))].map(p => ({
     id: p.id, name: p.name, root: p.root, tracked: !!p.tracked, about: about(p.root), alias: alias(p.root),
     recent: [...new Set([...qS.all(p.id), ...qT.all(p.id)].map(r => String(r.title).slice(0, 70)))].slice(0, 8) }));
   profCache = { at: Date.now(), list };

@@ -250,7 +250,7 @@ export class PhoneProject {
   private taskBox() {
     this.text = h('textarea', { class: 'ph-text', rows: 2, 'data-k': 'project:' + this.pid, placeholder: 'A task for this project', 'aria-label': 'A task for this project',
       ...enterSends(() => this.add()) }) as HTMLTextAreaElement;
-    this.addBtn = sendArrow(h('button', { class: 'chip go', onclick: () => this.add() }), 'Add task') as HTMLButtonElement;
+    this.addBtn = sendArrow(h('button', { class: 'chip go', onclick: () => this.add() }), 'Go: add the task') as HTMLButtonElement;
     this.addMsg = h('div', { class: 'ph-msg' }) as HTMLDivElement;
     const sw = permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, box: this.text });
     this.model = modelPick(() => this.models);
