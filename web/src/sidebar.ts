@@ -37,7 +37,7 @@ export class TaskSidebar {
   el = h('nav', { class: 'side', 'aria-label': 'Tasks and sessions' },
     h('button', { class: 'skip', type: 'button', onclick: toPage }, 'Skip to the page'),
     h('div', { class: 'sd-head' }, h('b', {}, 'Tasks'),
-      h('a', { class: 'chip', href: '#/', title: 'Write a new task' }, 'New task')),
+      h('a', { class: 'chip ghost sd-new', href: '#/', title: 'Write a new task' }, h('span', { class: 'sd-plus', 'aria-hidden': 'true' }, '+'), 'New task')),
     this.search.bar, this.search.list, this.needEl, this.list);
   private tasks: BoardTask[] | null = null;
   private sessions: OpenSession[] = [];
