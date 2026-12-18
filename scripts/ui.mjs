@@ -64,6 +64,9 @@ const SCENES = w => {
     'city-fails': { hash: p + '/city', ready: '.map-wait [role=alert]', not: 'phone', city: 'fails' },
     // a shell on the PC (termpage.ts): a real one, in the made-up home
     terminal: { hash: '#/term', ready: '.xterm-rows > div' },
+    // the search's panel: pressed (its filters, the last searches), then with words typed (search: what is typed)
+    'search-panel': { hash: '#/', ready: 'textarea', search: '' },
+    'search-found': { hash: '#/', ready: 'textarea', search: 'jumps' },
     'analytics-usage': { hash: '#/analytics/usage', ready: 'textarea', not: 'phone' },
     'analytics-sessions': { hash: '#/analytics/sessions', ready: 'textarea', not: 'phone' },
     'analytics-llm': { hash: '#/analytics/llm', ready: '.co-more', not: 'phone' },
@@ -148,6 +151,12 @@ async function look({ scene, s, screen }) {
     await page.exposeFunction('uiShot', t => pic(`press${n}-${String(t).padStart(4, '0')}`));
     await page.goto(world.base + '/' + s.hash, { waitUntil: 'load' });
     await page.waitForSelector(s.ready);
+    if (s.search != null) {
+      await page.locator('.cs-in:visible').first().click();
+      if (s.search) await page.keyboard.type(s.search);
+      await page.waitForSelector(s.search ? '.cs-list .cs-note[data-key=head]' : '.cs-tools .cs-fb');
+      await page.waitForTimeout(600);
+    }
     if (s.city !== 'wait') await page.waitForFunction(() => !window.uiGate.pending(), null, { timeout: 15e3 }).catch(() => add([{ rule: 'never-loads', at: 'page', say: 'a placeholder is still there after 15 s' }]));
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(400);

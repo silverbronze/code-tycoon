@@ -51,7 +51,8 @@ import { onSync, syncStatus, setSync, syncSoon, syncProject, rebaseNow } from '.
 import { startAccountWatch } from './accounts.mjs';
 import { askRestart } from './restart.mjs';
 import { history, exportHistory } from './history.mjs';
-import { search, startSearch } from './search.mjs';
+import { search, startSearch, searchStart, rememberSearch, rememberOpened, forgetSearches } from './search.mjs';
+import { filtersOf } from './searchfilter.mjs';
 import { conversation, conversationVersion } from './conversation.mjs';
 import { scanFolders } from './scan.mjs';
 import { gitStatusOf, gitTreesOf } from './gitstatus.mjs';
@@ -591,9 +592,20 @@ const server = http.createServer(async (req, res) => {
       }
       // the Analytics page's charts over the last ?days= (trends.mjs)
       // search in all chats and tasks (search.mjs): ?q=words, pid = one project only, limit
+      // the search's own lists (searchStart): GET /api/search/start; POST .../recent {q, f} | {clear: true}, .../opened {task} | {s}
+      if (parts[1] === 'search' && parts[2]) {
+        if (parts[2] === 'start' && req.method === 'GET') return send(res, 200, searchStart(), req);
+        if (req.method !== 'POST') return send(res, 405, { error: 'POST only' }, req);
+        if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
+        const b = JSON.parse(await readBody(req) || '{}');
+        if (parts[2] === 'recent') { if (b.clear) forgetSearches(); else rememberSearch(b.q, b.f); return send(res, 200, { ok: true }, req); }
+        if (parts[2] === 'opened') { rememberOpened(b); return send(res, 200, { ok: true }, req); }
+        return send(res, 404, { error: 'not found' }, req);
+      }
+      // ?q= the words, and the filters of searchfilter.mjs (pid, since, who, where, cli, state, file, ran, docs, sort)
       if (parts[1] === 'search' && req.method === 'GET') {
         const q = (u.searchParams.get('q') || '').slice(0, 500);
-        try { return send(res, 200, await search(q, { pid: u.searchParams.get('pid') || null, limit: u.searchParams.get('limit') }), req); }
+        try { return send(res, 200, await search(q, filtersOf(u.searchParams), u.searchParams.get('limit')), req); }
         catch (e) { return send(res, 503, { error: e.message }, req); }
       }
       if (parts[1] === 'trends') return send(res, 200, trends({ days: Number(u.searchParams.get('days')) || 30 }), req);

@@ -95,7 +95,7 @@ export class SearchIndex {
       hash: db.prepare('SELECT hash FROM docs WHERE conv=?'),
       setHash: db.prepare('INSERT INTO docs(conv, hash) VALUES(?,?) ON CONFLICT(conv) DO UPDATE SET hash=excluded.hash'),
       ids: db.prepare('SELECT rowid id FROM fts WHERE fts MATCH ?'),
-      match: db.prepare('SELECT f.rowid id, m.conv, m.role, f.rank r FROM fts f JOIN msgs m ON m.id = f.rowid WHERE fts MATCH ?'),
+      match: db.prepare('SELECT f.rowid id, m.conv, m.role, m.ts, f.rank r FROM fts f JOIN msgs m ON m.id = f.rowid WHERE fts MATCH ?'),
       msg: db.prepare('SELECT * FROM msgs WHERE id=?'),
       like: db.prepare("SELECT term FROM vocab WHERE term LIKE ? ESCAPE '\\' AND term NOT LIKE ? ESCAPE '\\' ORDER BY doc DESC LIMIT 60"),
       near: db.prepare('SELECT term, doc FROM vocab WHERE length(term) BETWEEN ? AND ?'),
@@ -236,19 +236,52 @@ export class SearchIndex {
     return all.filter(r => r.d === best).sort((a, b) => b.doc - a.doc).slice(0, 5).map(r => r.term);
   }
 
-  // The chats that hold every word of q, the best first. A chat is a board task with all its
-  // sessions, or a session of its own.
-  //   { rows: [{ group, pid, ts, title, titleHits, hits, previews: [{ key, role, ts, text, hits }] }], total, all, fixed }
-  // all: how many there are to search
-  search(q, { pid = null, limit = 30, previews = 3 } = {}) {
+  // Which chats the filters leave (searchfilter.mjs): name (a task's key or a session's) -> its own
+  // source and those under it. pid is left for later, so the counts per project see past it.
+  chats({ where = null, cli = null, keys = null, skip = null } = {}) {
+    const members = new Map();
+    for (const s of this.sources.values()) { const g = s.group || s.key; const l = members.get(g); if (l) l.push(s); else members.set(g, [s]); }
+    const out = new Map();
+    for (const [name, l] of members) {
+      const own = this.sources.get(name) || l[0];
+      if (where && (where === 'task') !== name.startsWith('task:')) continue;
+      if (cli && !l.some(s => s.files?.some(f => f.agent === cli))) continue;
+      if (keys && !keys.every(k => k.has(name) || l.some(s => k.has(s.key)))) continue; // each Set must hold the chat or one of its sessions
+      if (skip && (skip.has(name) || l.some(s => skip.has(s.key)))) continue;
+      out.set(name, { own, l });
+    }
+    return out;
+  }
+
+  // The chats that hold every word of q, the best first (sort 'new': the newest first). A chat is a
+  // board task with all its sessions, or a session of its own. With no words (`browse`), every chat
+  // the filters leave, the newest first.
+  //   { rows: [{ group, pid, ts, title, titleHits, hits, why, previews: [{ key, role, ts, text, hits }] }], total, all, fixed, projects: [{ pid, n }] }
+  // all: how many there are to search; projects: how many were found in each project, pid aside
+  // opts beside the filters: keys ([Set], each must hold the chat or one of its sessions), skip (a Set of them), notes (Map key -> [why it was picked])
+  search(q, { pid = null, limit = 30, previews = 3, since = 0, who = null, sort = null, browse = false, notes = null, ...pick } = {}) {
     const terms = parseQuery(q), fixed = {};
-    if (!terms.length) return { rows: [], total: 0, all: 0, fixed };
+    if (!terms.length && !browse) return { rows: [], total: 0, all: 0, fixed, projects: [] };
+    const chats = this.chats(pick), inPid = c => !pid || c.own.pid === pid;
+    const all = [...chats.values()].filter(inPid).length;
+    const why = (name, c) => notes ? [...new Set([name, ...c.l.map(s => s.key)].flatMap(k => notes.get(k) || []))].slice(0, 3) : [];
+    const counts = found => {
+      const n = new Map();
+      for (const g of found) { const p = g.own.pid ?? null; n.set(p, (n.get(p) || 0) + 1); }
+      return [...n].map(([p, k]) => ({ pid: p, n: k })).sort((a, b) => b.n - a.n);
+    };
+    const row = g => ({ group: g.name, pid: g.own.pid ?? null, ts: g.ts || null, title: g.own.title || null,
+      titleHits: g.own.title && terms.length ? ranges(findHits(g.own.title, terms)) : [], hits: g.hits || 0, why: why(g.name, chats.get(g.name)), previews: g.previews || [] });
+    if (!terms.length) {
+      const found = [...chats].map(([name, c]) => ({ name, own: c.own, ts: Math.max(0, ...c.l.map(s => s.ts || 0)) })).filter(g => !since || g.ts >= since);
+      const mine = found.filter(g => !pid || g.own.pid === pid).sort((a, b) => b.ts - a.ts);
+      return { total: mine.length, all, fixed, projects: counts(found), rows: mine.slice(0, limit).map(row) };
+    }
     const groups = new Map(), convs = new Map();
     for (const { id, key } of this.st.keyOf.all()) {
       const s = this.sources.get(key);
-      if (s && (!pid || s.pid === pid)) convs.set(id, s);
+      if (s && chats.has(s.group || s.key)) convs.set(id, s);
     }
-    const all = new Set([...convs.values()].map(s => s.group || s.key)).size;
     for (let i = 0; i < terms.length; i++) {
       const t = terms[i];
       let rows = this.st.match.all(this.exprOf(t));
@@ -256,10 +289,12 @@ export class SearchIndex {
         const alts = this.correct(t.toks[0]);
         if (alts.length) { t.alts = new Set(alts); fixed[t.raw] = alts[0]; rows = this.st.match.all(alts.map(q1).join(' OR ')); }
       }
-      if (!rows.length) return { rows: [], total: 0, all, fixed };
+      if (!rows.length) return { rows: [], total: 0, all, fixed, projects: [] };
       for (const r of rows) {
         const s = convs.get(r.conv);
         if (!s) continue;
+        if (who && r.role !== who) continue;
+        if (since && (r.ts ?? s.ts ?? 0) < since) continue;
         const name = s.group || s.key;
         let g = groups.get(name);
         if (!g) { if (i) continue; groups.set(name, g = { name, at: -1, best: [], msgs: new Map() }); } // every term is needed
@@ -274,11 +309,11 @@ export class SearchIndex {
     const last = terms.length - 1, now = Date.now();
     // the words side by side, as typed: what was most likely meant
     const side = new Set(last && terms.every(t => !t.alts) ? this.st.ids.all(q1(terms.flatMap(t => t.toks).join(' ')) + '*').map(r => r.id) : []);
-    const found = [...groups.values()].filter(g => g.at === last);
+    const every = [...groups.values()].filter(g => g.at === last);
+    for (const g of every) g.own = this.sources.get(g.name) || this.sources.get([...g.msgs.values()][0].key);
+    const found = every.filter(g => !pid || g.own.pid === pid);
     for (const g of found) {
-      const own = this.sources.get(g.name) || this.sources.get([...g.msgs.values()][0].key);
-      g.own = own;
-      g.ts = own.ts || 0;
+      g.ts = g.own.ts || 0;
       g.hits = [...g.msgs.values()].filter(m => m.role !== 'title').length;
       let v = g.best.reduce((a, b) => a + b, 0);
       // all the words in one message mean more than the same words all over a long chat
@@ -287,7 +322,8 @@ export class SearchIndex {
       if (g.side) v *= 2;
       g.score = v * (1 + 0.08 * Math.log2(1 + g.hits)) * (1 + 0.6 * Math.exp(-Math.max(0, now - g.ts) / (30 * DAY)));
     }
-    found.sort((a, b) => b.score - a.score);
+    const order = (a, b) => sort === 'new' ? b.ts - a.ts : b.score - a.score;
+    found.sort(order);
     const top = found.slice(0, Math.max(limit, 40));
     for (const g of top) {
       const picks = [], seen = [];
@@ -304,8 +340,7 @@ export class SearchIndex {
       g.score *= 1 + c / (4 * terms.length + 5) * 0.8;
       g.previews = picks.sort((a, b) => b.p.cover - a.p.cover || b.p.near - a.p.near || b.p.whole - a.p.whole).slice(0, previews).map(({ p, ...x }) => x);
     }
-    top.sort((a, b) => b.score - a.score);
-    return { total: found.length, all, fixed, rows: top.slice(0, limit).map(g => ({ group: g.name, pid: g.own.pid ?? null, ts: g.ts || null, title: g.own.title || null,
-      titleHits: g.own.title ? ranges(findHits(g.own.title, terms)) : [], hits: g.hits, previews: g.previews })) };
+    top.sort(order);
+    return { total: found.length, all, fixed, projects: counts(every), rows: top.slice(0, limit).map(row) };
   }
 }
