@@ -11,6 +11,7 @@ import { notify } from './notify';
 import { thinking } from './thinking';
 import { PermCard, aimLine } from './permcard';
 import { aimOf, askBar, askValue, permBar, wantAfter } from './answer';
+import { holds, ownOf, pickOf, sendOf, type Picks } from './askpick';
 import { permSwitch, permHint, permDefault, rememberPerm, type PermMode } from './permswitch';
 import { modelPick, taskModelPick } from './modelpick';
 import { effortLabel, usualModel, type ModelData } from './modelchoice';
@@ -60,6 +61,7 @@ function workRow(e: BoardLive['log'][number]) {
 
 // something on a task's page that the box at its foot answers
 type ToAnswer = { key: string; q: string; p?: PermRequest; a?: BoardAsk; all: { t: BoardTask; a: BoardAsk }[] };
+type AskOf = { key: string; t: BoardTask; a: BoardAsk; all: { t: BoardTask; a: BoardAsk }[] };
 // an open session that needs the user: its id, what its card shows, and the card
 export type WaitingSession = { id: string; sig: string; card: () => HTMLElement };
 
@@ -169,6 +171,21 @@ export class BoardPanel {
   // and what the words in it were written for (answer.ts)
   private barAim = h('div', {});
   private asksHere: ToAnswer[] = [];
+  // several questions of one task: what is picked for each, not sent yet (askpick.ts)
+  private picks: Picks = new Map();
+  private groups = new Map<string, AskOf[]>();
+  private heldAsk(key: string) { return holds(this.groups.get(key)?.length || 0); }
+  private pickAsk(key: string, v: string, toggle: boolean) { this.picks = pickOf(this.picks, key, v, toggle); this.render(); }
+  // Send answers: one after the other; the last sends the task back to work (board.mjs answerOne)
+  private async sendPicks(group: AskOf[]) {
+    if (!sendOf(group.map(g => g.key), this.picks).ready) return;
+    for (const g of group) {
+      const v = this.picks.get(g.key)!;
+      await this.answerAsk(g.t, g.a, g.all, v);
+      if (this.errors.has(g.key)) return;
+      this.picks = pickOf(this.picks, g.key, '', false);
+    }
+  }
   private aim: string | null = null;
   private want: string | null = null;
   private takeAim() { this.aim = aimOf(this.asksHere.map(x => x.key), this.want, !!(promptOf(this.text) || notReady(this.text))); }
@@ -421,7 +438,7 @@ export class BoardPanel {
   }
   private bar(t: BoardTask) {
     const to = this.asksHere.find(x => x.key === this.aim);
-    return barOf(t, !to ? null : to.p ? permBar(to.p, this.permCards.get(to.p.id)?.card.asking) : askBar(to.a!, to.all.length));
+    return barOf(t, !to ? null : to.p ? permBar(to.p, this.permCards.get(to.p.id)?.card.asking) : askBar(to.a!, to.all.length, this.heldAsk(to.key)));
   }
   // sends the box: the answer to what Claude asks, a message into the running session, or its next turn. bare: the button, which
   // also goes on with an empty box
@@ -439,6 +456,12 @@ export class BoardPanel {
       // the question leaves at once, and its words with it; the next one finds an empty box
       this.text.value = ''; clearFiles(this.text); this.want = null; this.fitText();
       if (to.p) { this.permCards.get(to.p.id)?.card.tell(text); this.render(); return; }
+      // one of several: the words become its answer, sent with the others ("Send answers")
+      if (this.heldAsk(to.key)) {
+        this.picks = pickOf(this.picks, to.key, askValue(to.a!.kind, text), false);
+        this.want = this.groups.get(to.key)!.find(g => !this.picks.has(g.key))?.key || null;
+        this.render(); return;
+      }
       await this.answerAsk(t, to.a!, to.all, askValue(to.a!.kind, text));
       if (text && this.errors.has(to.key)) this.giveBack(to.key, text);
       return;
@@ -685,6 +708,7 @@ export class BoardPanel {
     }
     const items: HTMLElement[] = [], finished: HTMLElement[] = [];
     this.asksHere = [];
+    this.groups = new Map();
     const sorted = d.tasks.filter(t => !this.opt.hides('del:' + t.id)).sort((a, b) => a.updated - b.updated);
     // the same open question from several projects of one fan-out: one item, one answer for all
     const twins = new Map<string, { t: BoardTask; a: BoardAsk }[]>();
@@ -709,12 +733,17 @@ export class BoardPanel {
       if (t.state === 'unrouted') items.push(this.routeItem(t, d));
       if (t.state === 'targets') items.push(this.targetsItem(t, d));
       let first = true; // a task's answer shows once, with its first open question
+      const shown: { a: BoardAsk; all: { t: BoardTask; a: BoardAsk }[]; withAnswer: boolean }[] = [];
       for (const a of t.asks) {
         if (a.answer != null || this.opt.hides(t.id + ':' + a.id)) continue; // answered, or being answered
         const k = twinKey(t, a), all = k ? twins.get(k)! : [];
-        if (all.length > 1) { if (this.opts.task || all[0].a === a) items.push(this.askItem(t, a, all)); }
-        else { items.push(this.askItem(t, a, [], first)); first = false; }
+        if (all.length > 1) { if (this.opts.task || all[0].a === a) shown.push({ a, all, withAnswer: false }); }
+        else { shown.push({ a, all: [], withAnswer: first }); first = false; }
       }
+      // several questions of one task are picked first and sent together (askpick.ts)
+      const group = shown.map(x => ({ key: t.id + ':' + x.a.id, t, a: x.a, all: x.all }));
+      for (const g of group) this.groups.set(g.key, group);
+      for (const x of shown) items.push(this.askItem(t, x.a, x.all, x.withAnswer));
       // finished, but its work never reached the main folder: that needs the user, it is not done
       // (on its own page the message box says it, beside its Merge button: drawBar)
       if (stuck(t)) { if (!this.opts.task) items.push(this.mergeItem(t)); }
@@ -1072,10 +1101,27 @@ export class BoardPanel {
     // on its own page the answer is the conversation's last message: repeated at the foot it took
     // the page, and what was done above could hardly be scrolled. Only shown when there is no conversation
     const reply = withAnswer && !(this.opts.task === t.id && t.pid && !this.conv(t).missing) ? this.answerBox(t) : null;
-    const key = t.id + ':' + a.id, busy = this.busy.has(key), many = all.length > 1;
+    const key = t.id + ':' + a.id, many = all.length > 1;
+    // one of several questions: a press picks (and can be changed), Send answers sends them all
+    const group = this.groups.get(key) || [], held = holds(group.length), picked = held ? this.picks.get(key) : undefined;
+    const sending = held && group.some(g => this.busy.has(g.key)), busy = this.busy.has(key) || sending;
     const send = (v: string) => this.answerAsk(t, a, all, v);
+    const choose = (v: string) => held ? this.pickAsk(key, v, true) : send(v);
+    const chip = (v: string, label: string, cls = 'chip', title?: string) => h('button', { class: held ? 'chip' : cls, disabled: busy, title, 'aria-pressed': held ? String(picked === v) : null, onclick: () => choose(v) }, label);
+    const own = ownOf(a.kind === 'permission' ? ['Allow', 'Allow all commands for this task', 'Deny'] : a.options, picked);
+    const ownLine = own ? h('div', { class: 'bd-why bd-own' }, h('b', {}, 'Your answer: '), own) : null;
+    // the last question of the group carries the button that sends them all
+    const st = held && group.at(-1)!.a === a ? sendOf(group.map(g => g.key), this.picks) : null;
+    const sendAll = st ? h('div', { class: 'bd-opts bd-sendall' },
+      h('button', { class: 'chip go', disabled: sending || !st.ready, onclick: () => this.sendPicks(group) }, st.label),
+      h('span', { class: 'bd-why' }, st.line)) : null;
     const page = !!this.opts.task, cls = 'bd-item' + (page && this.asksHere.length > 1 && this.aim === key ? ' aimed' : ''), aim = page ? this.aimBtn(key) : null;
-    const sendBox = async () => { const v = this.said(box, key); if (v == null) return; await send(v); this.sent(box, key); };
+    const clearBox = () => { this.drafts.delete(key); box.value = ''; clearFiles(box); };
+    const sendBox = async () => {
+      const v = this.said(box, key); if (v == null) return;
+      if (held) { clearBox(); this.pickAsk(key, v, false); return; }
+      await send(v); this.sent(box, key);
+    };
     const proj = many ? all.map(x => x.t.project).join(', ') : undefined;
     const tag = (k: string) => many ? `${k} ×${all.length}` : k;
     const apart = many ? h('button', { class: 'chip ghost', disabled: busy, title: 'Show this question once per project, to answer each one differently',
@@ -1087,20 +1133,27 @@ export class BoardPanel {
         h('div', { class: 'bd-q' }, a.question, a.why ? h('span', { class: 'bd-why' }, ' ', a.why) : null),
         a.cmd ? h('pre', { class: 'bd-cmd' }, a.cmd) : a.detail ? h('pre', { class: 'bd-cmd' }, a.detail) : null,
         h('div', { class: 'bd-opts' },
-          h('button', { class: 'chip go', disabled: busy, onclick: () => send('Allow') }, 'Allow'),
-          h('button', { class: 'chip', disabled: busy, title: 'The session may run any command for this task, without asking again', onclick: () => send('Allow all commands for this task') }, 'Allow all for this task'),
-          h('button', { class: 'chip', disabled: busy, onclick: () => send('Deny') }, 'Deny'), apart, aim),
-        this.err(key));
+          chip('Allow', 'Allow', 'chip go'),
+          chip('Allow all commands for this task', 'Allow all for this task', 'chip', 'The session may run any command for this task, without asking again'),
+          chip('Deny', 'Deny'), apart, aim),
+        ownLine, this.err(key), sendAll);
     }
     const alarm = a.kind === 'approval' || a.kind === 'secret';
     // the task's own page: a lone plain question needs no label over it
     const tag1 = page && !alarm && !many && a.step == null && this.asksHere.length < 2 ? null : this.head(t, tag(KIND[a.kind]), alarm ? 'alarm' : '', a.step, proj);
-    const options = a.options.map(o => h('button', { class: 'chip', disabled: busy, onclick: () => send(o) }, o));
+    // Other: the answer in the user's own words, written in a box (the page's foot box, or the card's)
+    const write = () => {
+      if (page) { if (own && !promptOf(this.text)) { this.text.value = own; this.fitText(); } this.aimAt(key); return; }
+      if (own && !box.value) { box.value = own; this.drafts.set(key, own); }
+      box.focus();
+    };
+    const options = a.options.length ? [...a.options.map(o => chip(o, o)),
+      h('button', { class: 'chip ghost bd-other', disabled: busy, title: 'Write your own answer', 'aria-pressed': held ? String(!!own) : null, onclick: write }, 'Other…')] : [];
     // an action at a console: its command, and a terminal that has it typed in
     const cmd = a.kind === 'action' && a.cmd ? h('pre', { class: 'bd-cmd' }, a.cmd) : null;
     const run = a.kind === 'action' && a.cmd ? runInTerm(t.id, a.cmd) : null;
     if (page) return h('div', { class: cls, 'data-key': key }, tag1, reply, h('div', { class: 'bd-q' }, a.question), a.why ? h('div', { class: 'bd-why' }, a.why) : null, cmd,
-      options.length || apart || aim || run ? h('div', { class: 'bd-opts' }, run, ...options, apart, aim) : null, this.err(key));
+      options.length || apart || aim || run ? h('div', { class: 'bd-opts' }, run, ...options, apart, options.length ? null : aim) : null, ownLine, this.err(key), sendAll);
     const box = h('textarea', { class: 'bd-ans', rows: 1, 'data-k': key, 'aria-label': a.question ? 'Answer: ' + a.question : 'Your answer', placeholder: a.kind === 'secret' ? 'Never paste the secret here. Put it where asked, then press Done.' : 'Your answer',
       oninput: () => this.drafts.set(key, box.value),
       ...enterSends(() => sendBox()) });
@@ -1117,10 +1170,14 @@ export class BoardPanel {
       cmd,
       options.length || run ? h('div', { class: 'bd-opts' }, run, ...options) : null,
       this.composer(box, { sug, acts: [
-        manual ? h('button', { class: 'chip go', disabled: busy, title: 'You did it yourself', onclick: () => { if (notReady(box)) { this.said(box, key); return; } const v = promptOf(box); send(v ? 'Done. ' + v : 'Done').then(() => this.sent(box, key)); } }, 'Done') : null,
-        h('button', { class: 'chip' + (manual ? '' : ' bd-send'), disabled: busy, onclick: sendBox }, many ? `Send to all ${all.length}` : 'Send')] }),
+        manual ? h('button', { class: 'chip go', disabled: busy, title: 'You did it yourself', 'aria-pressed': held ? String(!!picked?.startsWith('Done')) : null, onclick: () => {
+          if (notReady(box)) { this.said(box, key); return; }
+          const v = promptOf(box), done = v ? 'Done. ' + v : 'Done';
+          if (held) { clearBox(); this.pickAsk(key, done, !v); return; }
+          send(done).then(() => this.sent(box, key)); } }, 'Done') : null,
+        h('button', { class: 'chip' + (manual ? '' : ' bd-send'), disabled: busy, onclick: sendBox }, held ? 'Use as answer' : many ? `Send to all ${all.length}` : 'Send')] }),
       apart ? h('div', { class: 'bd-opts' }, apart) : null,
-      this.err(key));
+      ownLine, this.err(key), sendAll);
   }
 
   private err(key: string) { const e = this.errors.get(key); return e ? h('div', { class: 'bd-err' }, e) : null; }
