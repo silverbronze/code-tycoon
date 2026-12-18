@@ -53,7 +53,11 @@ test('merge in the main folder brings in the upstream, never over uncommitted wo
   const { bare, d } = cloned(), other = path.join(scratch(), 'other');
   git(scratch(), 'clone', '-q', '-c', 'core.autocrlf=false', bare, other);
   git(other, 'config', 'user.email', 't@t'); git(other, 'config', 'user.name', 't');
+  // regression: Merge was on (and answered with an error) when the upstream had nothing new
+  assert.deepEqual(await can(d), { commit: false, merge: false, push: false });
   commit(other, { 'x.txt': 'theirs\n' }); git(other, 'push', '-q');
+  git(d, 'fetch', '-q');
+  assert.equal((await can(d)).merge, true, 'one commit to bring in');
   write(d, { 'mine.txt': 'wip\n' });
   assert.equal((await can(d)).merge, false);
   assert.match((await gitAct([d], 'merge')).error, /commit first/);

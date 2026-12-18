@@ -61,7 +61,8 @@ export function gitActs(g: GitStatus, task = false): GitAct[] {
     merge = stuck ? { act: 'merge', label: 'Merge', tip: stuck, can: false }
       : !g.upstream ? { act: 'merge', label: 'Merge', tip: 'This branch follows no remote branch', can: false }
       : g.changed ? { act: 'merge', label: 'Merge', tip: uncommitted, can: false }
-      : { act: 'merge', label: 'Merge', tip: `Fetch ${g.upstream} and merge what it has${g.behind ? ` (${n(g.behind, 'commit')} as of the last fetch)` : ''}`, can: true };
+      : g.behind ? { act: 'merge', label: 'Merge', tip: `Merge ${n(g.behind, 'commit')} from ${g.upstream} (as of the last fetch)`, can: true }
+      : { act: 'merge', label: 'Merge', tip: `Nothing to merge: level with ${g.upstream}, as of the last fetch`, can: false };
   }
   const remotes = g.remotes || [], to = remotes.includes('origin') ? 'origin' : remotes.length === 1 ? remotes[0] : null;
   const push: GitAct = !g.born ? { act: 'push', label: 'Push', tip: 'Nothing is committed yet', can: false }

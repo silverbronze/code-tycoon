@@ -1,11 +1,23 @@
-/* The project list's dialogs (projpick.ts): add a folder by browsing, remove one after a question.
+/* The project picker (projpick.ts): its button and menu, and its dialogs: add a folder by browsing,
+   remove one after a question.
    The veil and box are the settings dialog's (settings.css .st-back, .st-box). */
 .pp-box { width: min(520px, 100%); }
 .pp-body { display: flex; flex-direction: column; gap: 10px; padding: 14px 20px 18px; min-height: 0; overflow: hidden; }
 .pp-help { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.45; }
 .pp-sure { margin: 0; font-size: 15px; line-height: 1.45; }
-.pp-path { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.pp-path code { font-family: var(--mono); font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+/* Browse… and the path, then the way up as a trail of folders */
+.pp-find { display: flex; gap: 8px; }
+.pp-in { flex: 1; min-width: 0; height: 34px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel-solid); color: var(--text); font: 13px var(--mono); outline: none; }
+.pp-in:focus { border-color: var(--text); }
+.pp-find .pp-browse { height: 34px; padding: 0 14px; color: var(--text); border-color: var(--line-2); background: var(--bg); font-weight: 600; font-size: 13px; }
+.pp-trail { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; font-size: 13px; }
+.pp-crumb { padding: 3px 6px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 13px var(--ui); cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.pp-crumb:hover { color: var(--text); text-decoration-color: currentColor; }
+.pp-crumb:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.pp-here { padding: 3px 6px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.pp-sep { color: var(--dim); }
+.pp-div { width: 1px; height: 14px; margin: 0 6px; background: var(--line-2); }
+@media (pointer: coarse) { .pp-in, .pp-find .pp-browse { height: 44px; font-size: 16px; } .pp-crumb, .pp-here { padding: 8px 6px; } }
 .pp-list { display: flex; flex-direction: column; overflow-y: auto; max-height: 46vh; border: 1px solid var(--line); border-radius: 8px; }
 .pp-row { display: block; width: 100%; text-align: left; padding: 8px 12px; font: inherit; font-size: 14px; color: var(--text); background: none; border: 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .pp-row::before { content: '📁'; margin-right: 8px; }
@@ -19,3 +31,18 @@
 .pp-yes { color: #fff; background: var(--red); border-color: var(--red); font-weight: 600; }
 .pp-yes:hover { color: #fff; background: var(--red); filter: brightness(0.92); }
 @media (max-width: 520px) { .pp-list { max-height: none; flex: 1; } .pp-body { flex: 1; } }
+
+/* the button in the task box: reads as the select it replaced, with arrow() in place of the drawn one */
+.pp-sel { display: inline-flex; align-items: center; gap: 2px; padding: 0 10px; background-image: none; color: var(--text); font-family: var(--ui); text-align: left; white-space: nowrap; }
+.pp-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* the menu: a bin beside each project, Add as a button of its own under the list */
+.perm-menu.pp-menu { max-height: min(60vh, 460px); overflow-y: auto; overscroll-behavior: contain; }
+.perm-menu .pm-row { display: flex; align-items: center; gap: 2px; }
+.perm-menu .pm-row > [role^=menuitem] { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.perm-menu button.pp-bin { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; color: var(--muted); }
+.perm-menu button.pp-bin:hover, .perm-menu button.pp-bin:focus-visible { color: var(--red-ink, var(--red)); background: rgba(210, 35, 42, 0.08); }
+.pp-i { display: inline-flex; }
+.perm-menu button.pp-add { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin-top: 6px; padding: 9px 10px; border: 1px solid var(--text); border-radius: 9px; background: var(--bg); color: var(--text); font: 600 13px var(--ui); text-align: center; }
+.perm-menu button.pp-add:hover, .perm-menu button.pp-add:focus-visible { background: var(--text); color: var(--bg); }
+.perm-menu button.pp-add .pp-plus { display: inline; font-size: 18px; line-height: 1; font-weight: 400; color: inherit; margin-top: -2px; }
+@media (pointer: coarse) { .perm-menu button.pp-bin { width: 44px; height: 44px; } .perm-menu button.pp-add { padding: 12px; font-size: 15px; } }

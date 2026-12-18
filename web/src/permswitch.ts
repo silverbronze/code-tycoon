@@ -31,20 +31,23 @@ const cardOf = (el: Element) => el.closest('[data-key]')?.getAttribute('data-key
 export type MenuItem = [id: string, label: string, what: string, off?: boolean];
 // cur: the item picked, or every item that is on (a list: each is a check, not one of a kind)
 // find: a box over a long list that keeps only the items with its words; sheet: on a phone, from the foot
-export type MenuOpts = { find?: string; sheet?: boolean; cls?: string };
+// side: a small button beside an item (the project picker's bin), foot: a button under the list (its Add)
+export type MenuOpts = { find?: string; sheet?: boolean; cls?: string; side?: (id: string, close: () => void) => HTMLElement | null; foot?: (close: () => void) => HTMLElement };
 export function openMenu(by: HTMLElement, list: MenuItem[], cur: string | string[], name: string, scope: string, pick: (m: string) => void, o: MenuOpts = {}) {
   closeMenu?.();
   const many = Array.isArray(cur), isOn = (m: string) => many ? cur.includes(m) : m === cur;
   const items = list.map(([m, l, t, off]) => h('button', { type: 'button', role: many ? 'menuitemcheckbox' : 'menuitemradio', disabled: !!off, 'aria-checked': String(isOn(m)), onclick: () => { close(); pick(m); } }, l, t ? h('span', {}, t) : null) as HTMLButtonElement);
-  const shown = () => items.filter(x => !x.disabled && x.style.display !== 'none');
+  // an item with a button beside it stands in a row with it
+  const rows = items.map((x, i) => { const s = o.side?.(list[i][0], () => close()); return s ? h('div', { class: 'pm-row' }, x, s) : x; });
+  const shown = () => items.filter((x, i) => !x.disabled && rows[i].style.display !== 'none');
   const find = o.find ? h('input', { type: 'text', class: 'pm-find', placeholder: o.find, 'aria-label': o.find, autocomplete: 'off', spellcheck: 'false',
-    oninput: () => { const w = find!.value.trim().toLowerCase(); items.forEach((x, i) => showEl(x, !w || (list[i][1] + ' ' + list[i][2]).toLowerCase().includes(w), 'block')); },
+    oninput: () => { const w = find!.value.trim().toLowerCase(); rows.forEach((x, i) => showEl(x, !w || (list[i][1] + ' ' + list[i][2]).toLowerCase().includes(w), x === items[i] ? 'block' : 'flex')); },
     onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); shown()[0]?.click(); } } }) as HTMLInputElement : null;
   const el = h('div', { class: 'perm-menu' + (o.sheet ? ' sheet' : '') + (o.cls ? ' ' + o.cls : ''), role: 'menu', 'aria-label': name, onkeydown: (e: KeyboardEvent) => {
     const on = shown(), i = on.indexOf(document.activeElement as HTMLButtonElement);
     if (e.key === 'Escape') { e.stopPropagation(); close(); by.focus(); }
     else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && on.length) { e.preventDefault(); on[(i + (e.key === 'ArrowDown' ? 1 : -1) + on.length) % on.length].focus(); }
-  } }, find, ...items, scope ? h('p', {}, scope[0].toUpperCase() + scope.slice(1) + '.') : null);
+  } }, find, ...rows, o.foot?.(() => close()) ?? null, scope ? h('p', {}, scope[0].toUpperCase() + scope.slice(1) + '.') : null);
   const card = cardOf(by);
   const mine = (sw: Element | null) => !!sw && (sw === by || (!by.isConnected && cardOf(sw) === card));
   // a press on the menu's own button is left to its click: closing here made that click open it again

@@ -14,7 +14,7 @@ const { trackedSet } = await import('../server/indexer.mjs');
 const { browseDir, addProject, removeProject } = await import('../server/projlist.mjs');
 const { listBoard, refreshProjectNames } = await import('../server/board.mjs');
 const { buttonName } = await import('../web/src/modelchoice.ts');
-const { pickItems, ADD, REMOVE } = await import('../web/src/pickitems.ts');
+const { pickItems, pickLabel, crumbs, onThisPc } = await import('../web/src/pickitems.ts');
 
 const names = () => { refreshProjectNames(); return listBoard().projects.map(p => p.id); };
 
@@ -52,12 +52,27 @@ test('removing takes it off the list without deleting anything; adding brings it
   assert.ok(removeProject('no/such/project').error);
 });
 
-test('the picker reads "Projects", then the list, then add and remove', () => {
+test('the picker reads "Projects", then the list, each project with a bin; no "Remove a project…" line', () => {
   const o = pickItems([{ id: 'a', name: 'A' }]);
   assert.equal(o[0].label, 'Projects');
   assert.ok(!o.some(x => /find the project/i.test(x.label)));
-  assert.ok(o.some(x => x.value === ADD) && o.some(x => x.value === REMOVE));
-  assert.ok(!pickItems([]).some(x => x.value === REMOVE), 'nothing to remove');
+  assert.ok(!o.some(x => /remove/i.test(x.label)), 'removing is the bin on each project');
+  assert.deepEqual(o.filter(x => x.remove).map(x => x.value), ['a']);
+  assert.equal(pickLabel([{ id: 'a', name: 'A' }], 'a'), 'A');
+  assert.equal(pickLabel([], 'gone'), 'Projects');
+});
+
+test('the folder being browsed is a trail of folders to press, in place of "Up one folder"', () => {
+  assert.deepEqual(crumbs('C:/Users/archi', true), [{ name: 'This PC', dir: '' }, { name: 'C:', dir: 'C:/' }, { name: 'Users', dir: 'C:/Users' }, { name: 'archi', dir: 'C:/Users/archi' }]);
+  assert.deepEqual(crumbs('', true), [{ name: 'This PC', dir: '' }]);
+  assert.deepEqual(crumbs('C:/', true).map(c => c.dir), ['', 'C:/']);
+  assert.deepEqual(crumbs('/home/x', false), [{ name: '/', dir: '/' }, { name: 'home', dir: '/home' }, { name: 'x', dir: '/home/x' }]);
+  assert.deepEqual(crumbs(null, false), []);
+});
+
+test('Browse (the PC\'s own folder picker) is offered only on this PC, not through the tunnel', () => {
+  for (const x of ['localhost', '127.0.0.1', '[::1]']) assert.ok(onThisPc(x), x);
+  for (const x of ['relay.codetycoon.dev', '192.168.1.5', 'localhost.evil.com']) assert.ok(!onThisPc(x), x);
 });
 
 test('the model button reads "Model: <name>"', () => {
