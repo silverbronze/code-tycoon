@@ -1,5 +1,6 @@
 /* the desktop's tabs (tabs.ts), over the pages and beside the sidebar; --tabs is their height */
-.tabs { display: none; position: absolute; top: 0; right: 0; left: var(--side, 0px); height: var(--tabs); box-sizing: border-box; padding: 6px 12px 0; gap: 2px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; background: #f1f1f1; border-bottom: 1px solid var(--line); view-transition-name: tabs; }
+.tabs { display: none; position: absolute; top: 0; right: 0; left: var(--side, 0px); height: var(--tabs); box-sizing: border-box; padding: 6px 12px 0; gap: 2px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; background: linear-gradient(var(--line), var(--line)) bottom / 100% 1px no-repeat, #f1f1f1; view-transition-name: tabs; }
+/* the line under the bar is its background, so the open tab (as tall as the bar, page-coloured) covers it and runs into its page, as in Chrome */
 #app.with-tabs { --tabs: 42px; }
 #app.with-tabs > .tabs { display: flex; }
 #app.with-tabs > :is(.phone, .chat) { top: var(--tabs); }
