@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-const { Follow, opensAtEnd, KEEP_LIVE } = await import('../web/src/follow.ts');
+const { Follow, opensAtEnd, KEEP_LIVE, cameBack, isBack } = await import('../web/src/follow.ts');
 const { barOf, nextOf } = await import('../web/src/taskstate.ts');
 
 test('it follows from the start, and growth alone never stops it', () => {
@@ -94,5 +94,19 @@ test('a working conversation opens at its latest line; a place kept a moment ago
   assert.ok(!opensAtEnd(read, false, now)); // finished: read on where you were
   assert.ok(opensAtEnd({ end: true, at: now - 10 }, false, now));
   const conv = readFileSync(new URL('../web/src/conv.ts', import.meta.url), 'utf8');
-  assert.match(conv, /opensAtEnd\(this\.place\.was, !!t\.live\)\) this\.place\.drop\(\)/);
+  assert.match(conv, /opensAtEnd\(this\.place\.was, !!t\.live, Date\.now\(\), isBack\(location\.hash\)\)\) this\.place\.drop\(\)/);
+});
+
+// regression: closing a file opened from a working session put the session back at its last line, not where the file was opened
+test('back from a file, a conversation opens where it was read, however long the file was', () => {
+  const now = 1e9, read = { end: false, at: now - 3600e3 };
+  assert.ok(!opensAtEnd(read, true, now, true));
+  assert.ok(opensAtEnd({ end: true, at: now }, true, now, true)); // it was following the end: the end still
+  cameBack('#/p/x/chat/s1', now);
+  assert.ok(isBack('#/p/x/chat/s1', now + 1000));
+  assert.ok(!isBack('#/p/x/chat/s2', now + 1000));
+  assert.ok(!isBack('#/p/x/chat/s1', now + 60e3)); // only the page that turned just now
+  const main = readFileSync(new URL('../web/src/main.ts', import.meta.url), 'utf8');
+  assert.match(main, /if \(viewKind === 'doc' && key !== 'doc'\) cameBack\(at\)/);
+  assert.match(main, /tabs\.open\(at, shownAt\)/);
 });

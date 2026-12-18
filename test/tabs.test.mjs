@@ -25,6 +25,18 @@ test('closing the tab on screen goes to its neighbour, closing another one goes 
   const r = closeTab(abc, '#/task/a', '#/task/b');
   assert.deepEqual([r.go, r.tabs.length], [null, 2]);
 });
+// regression: closing a file's tab went to the next tab, not back to the session it was opened from
+test('closing a file goes back to the page it was opened from', () => {
+  const chat = '#/p/x/chat/s1', doc = '#/doc/s1/a.md';
+  const t = openTab([...abc, { hash: chat, title: 's' }], doc, '', chat);
+  assert.equal(t.at(-1).from, chat);
+  assert.equal(closeTab(t, doc, doc).go, chat);
+  assert.equal(closeTab(openTab(abc, doc, '', '#/task/a'), doc, doc).go, '#/task/a');
+  assert.equal(closeTab(openTab(t, '#/task/d'), doc, doc).go, chat); // its opener, not the neighbour
+  assert.equal(closeTab(t, doc, chat).go, null); // not on screen: nowhere
+  assert.equal(openTab(abc, '#/task/d', '', chat).at(-1).from, undefined); // only a file's tab keeps it
+  assert.equal(readTabs(JSON.stringify(t)).at(-1).from, chat); // kept through a reload
+});
 test('the task the server made instead takes over the tab, or the one it has already', () => {
   assert.deepEqual(swapTab(abc, '#/task/b', '#/task/z').map(t => t.hash), ['#/task/a', '#/task/z', '#/task/c']);
   assert.deepEqual(swapTab(abc, '#/task/b', '#/task/a').map(t => t.hash), ['#/task/a', '#/task/c']);

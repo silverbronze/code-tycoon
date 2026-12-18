@@ -48,7 +48,8 @@ export class Tabs {
   }
 
   // before the page turns, so the slide goes the way of the tabs
-  open(hash: string) { this.set(openTab(this.tabs, hash)); }
+  // from: the page on screen before it, kept by a file's tab to go back to when it closes
+  open(hash: string, from = '') { this.set(openTab(this.tabs, hash, '', from)); }
   index(hash: string) { return tabAt(this.tabs, hash); }
   show(on: boolean, hash: string) { this.on = on; this.at = hash; this.draw(); if (on) this.list.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
   names(info: TabInfo) { this.info = info; this.draw(); }

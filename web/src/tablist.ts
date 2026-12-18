@@ -3,7 +3,8 @@
 // always there and is not in the list.
 import { docRoute, projectRoute, taskRoute, termRoute } from './routes';
 
-export type Tab = { hash: string; title: string };
+// from: a file's tab, the page it was opened from (a session, a task): closing it goes back there
+export type Tab = { hash: string; title: string; from?: string };
 
 // what an address shows: two spellings of one page are one tab. null: no page of a tab
 export function tabKey(hash: string): string | null {
@@ -19,14 +20,19 @@ export function tabKey(hash: string): string | null {
 export const tabAt = (tabs: Tab[], hash: string) => { const k = tabKey(hash); return k ? tabs.findIndex(t => tabKey(t.hash) === k) : -1; };
 
 // a new one stands last; one that is open already stays where it is
-export const openTab = (tabs: Tab[], hash: string, title = ''): Tab[] => !tabKey(hash) || tabAt(tabs, hash) >= 0 ? tabs : [...tabs, { hash, title }];
+export function openTab(tabs: Tab[], hash: string, title = '', from = ''): Tab[] {
+  if (!tabKey(hash) || tabAt(tabs, hash) >= 0) return tabs;
+  const by = docRoute(hash) && from && tabKey(from) !== tabKey(hash) ? from : '';
+  return [...tabs, by ? { hash, title, from: by } : { hash, title }];
+}
 
-// go: where the page goes when the closed tab was the one on screen: the next tab, else the one before, else the home
+// go: where the page goes when the closed tab was the one on screen: the page a file was opened
+// from, else the next tab, else the one before, else the home
 export function closeTab(tabs: Tab[], hash: string, current: string): { tabs: Tab[]; go: string | null } {
   const i = tabAt(tabs, hash);
   if (i < 0) return { tabs, go: null };
   const left = tabs.filter((_, j) => j !== i);
-  return { tabs: left, go: tabKey(hash) === tabKey(current) ? (left[i] || left[i - 1])?.hash ?? '#/' : null };
+  return { tabs: left, go: tabKey(hash) !== tabKey(current) ? null : tabs[i].from || ((left[i] || left[i - 1])?.hash ?? '#/') };
 }
 // the server made another task of the prompt than the page had opened: its tab takes the place
 export const swapTab = (tabs: Tab[], from: string, to: string): Tab[] => {
@@ -43,6 +49,6 @@ export const nameTab = (tabs: Tab[], hash: string, title: string): Tab[] => {
 export function readTabs(json: string | null): Tab[] {
   try {
     const l = JSON.parse(json || '[]');
-    return Array.isArray(l) ? l.filter(t => typeof t?.hash === 'string' && tabKey(t.hash)).map(t => ({ hash: t.hash, title: String(t.title || '') })) : [];
+    return Array.isArray(l) ? l.filter(t => typeof t?.hash === 'string' && tabKey(t.hash)).map(t => typeof t.from === 'string' && t.from ? { hash: t.hash, title: String(t.title || ''), from: t.from } : { hash: t.hash, title: String(t.title || '') }) : [];
   } catch { return []; }
 }
