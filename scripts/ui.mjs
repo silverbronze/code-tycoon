@@ -76,6 +76,8 @@ const SCENES = w => {
     'analytics-llm': { hash: '#/analytics/llm', ready: '.co-more', not: 'phone' },
     'analytics-backup': { hash: '#/analytics/backup', ready: '.sa-more', not: 'phone' },
     'analytics-projects': { hash: '#/analytics/projects', ready: 'textarea', not: 'phone' },
+    // Add a project from the task box's picker: Browse…, the path, the trail of folders (clicks: pressed in turn, then shown: waited for)
+    'add-project': { hash: '#/', ready: 'textarea', clicks: ['.pp-sel', '.pp-add'], shown: '.pp-trail .pp-here' },
   };
 };
 
@@ -155,6 +157,8 @@ async function look({ scene, s, screen }) {
     await page.exposeFunction('uiShot', t => pic(`press${n}-${String(t).padStart(4, '0')}`));
     await page.goto(world.base + '/' + s.hash, { waitUntil: 'load' });
     await page.waitForSelector(s.ready);
+    for (const c of s.clicks || []) await page.locator(c + ':visible').first().click();
+    if (s.shown) await page.waitForSelector(s.shown);
     if (s.search != null) {
       await page.locator('.cs-in:visible').first().click();
       if (s.search) await page.keyboard.type(s.search);

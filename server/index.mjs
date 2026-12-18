@@ -59,6 +59,7 @@ import { scanFolders } from './scan.mjs';
 import { gitStatusOf, gitTreesOf } from './gitstatus.mjs';
 import { gitAct } from './gitact.mjs';
 import { browseDir, addProject, removeProject } from './projlist.mjs';
+import { pickFolder } from './folderpick.mjs';
 import { preview as previewHandoff, warm as warmHandoff, send as sendNext, pendingConversation } from './handoff.mjs';
 
 // Shared secret the hook sends, so no web page can post fake activity to /hook.
@@ -756,6 +757,12 @@ const server = http.createServer(async (req, res) => {
       // the task box's project list (projlist.mjs): browse folders, add one, take one off
       if (parts[1] === 'browse' && req.method === 'GET') {
         const r = browseDir(u.searchParams.has('dir') ? u.searchParams.get('dir') : null);
+        return send(res, r.error ? 400 : 200, r, req);
+      }
+      // Browse…: the PC's own folder picker, opened on the PC (folderpick.mjs); answers when it closes
+      if (parts[1] === 'browse' && parts[2] === 'pick' && req.method === 'POST') {
+        if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
+        const r = await pickFolder(JSON.parse(await readBody(req) || '{}').dir);
         return send(res, r.error ? 400 : 200, r, req);
       }
       if (parts[1] === 'projects' && parts[2] === 'add' && parts.length === 3 && req.method === 'POST') {
