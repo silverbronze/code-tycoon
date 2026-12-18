@@ -18,11 +18,13 @@ import { docRoute, historyRoute, projectRoute, taskRoute, termRoute, termHash } 
 import { installMotion, turnPage } from './motion';
 import { installScrollHold } from './util';
 import { lastPage, notePage } from './place';
+import { watchKeyboard } from './keyboard';
 
 window.fetch = guardFetch(window.fetch.bind(window)); // no request waits for good on a dead line (line.ts); before busy.ts wraps it
 installBusy(); // press ripple + working sweep + ✓/✕ on any clicked control (busy.ts)
 installBeat(); // the fade of running labels survives redraws (beat.ts)
 installScrollHold(); // no redraw while the reader scrolls (util.ts)
+watchKeyboard(); // html.kb-open while a phone keyboard shows (keyboard.ts)
 installMotion(); // popups slide in and out, as the lists do (motion.ts)
 const app = document.getElementById('app')!;
 type View = { dispose(): void; focusWhenReady?(sid: string): void };
