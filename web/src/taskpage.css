@@ -81,3 +81,18 @@
   .tp-row .chip { height: 44px; }
   .tp-row > .chip.go { flex: 1; justify-content: center; font-size: 15px; }
 }
+/* phone: folded to one line (words, Go) until used; foot.ts folding() opens it */
+@media (max-width: 600px) {
+  .tp-bar:not(.tp-open) { padding-top: 6px; }
+  .tp-bar:not(.tp-open) .tp-box { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; padding: 4px 4px 4px 12px; }
+  .tp-bar:not(.tp-open) .tp-box > * { flex: 1 1 100%; }
+  .tp-bar:not(.tp-open) .tp-box > .bd-text { flex: 1 1 0; min-width: 0; min-height: 0; max-height: 44px; overflow: hidden; }
+  .tp-bar:not(.tp-open) .tp-row { display: contents; }
+  .tp-bar:not(.tp-open) .tp-opts, .tp-bar:not(.tp-open) .tp-under { display: none; }
+  .tp-bar:not(.tp-open) .tp-row > .box-icons { display: none; }
+  .tp-bar:not(.tp-open) .bd-text::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tp-bar:not(.tp-open) .tp-row > .chip.go { flex: none; margin-left: 0; padding: 0 16px; }
+  .tp-bar:not(.tp-open) .tp-box > .tp-sug { order: 1; }
+}
+/* the keyboard is up: iOS floats its hide-the-keyboard button over the bottom right corner */
+@media (max-width: 600px) and (pointer: coarse) { .kb-open .tp-bar.tp-open .tp-row { padding-right: 46px; } }

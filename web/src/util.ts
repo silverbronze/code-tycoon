@@ -87,8 +87,13 @@ function patchKids(el: Element, fresh: Node[]) {
   while (el.childNodes.length > next.length) el.lastChild!.remove();
 }
 
+// Our boxes take prompts and answers, never logins, cards or addresses: without these a phone's
+// browser lays its passwords / cards / addresses bar over the keyboard (Chrome, Safari) and
+// password managers put their icon in the box (the user, 2026-12-18).
+export const NO_FILL = { autocomplete: 'off', 'data-1p-ignore': 'true', 'data-lpignore': 'true', 'data-bwignore': 'true', 'data-form-type': 'other' };
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, any> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
+  if ((tag === 'textarea' || tag === 'input') && !('autocomplete' in attrs)) attrs = { ...NO_FILL, ...attrs };
   for (const [k, v] of Object.entries(attrs)) {
     if (v == null || v === false) continue;
     if (k.startsWith('on') && typeof v === 'function') { el.addEventListener(k.slice(2).toLowerCase(), v); ON.set(el, (ON.get(el) || '') + k + ','); }

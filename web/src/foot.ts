@@ -18,6 +18,28 @@ export type Foot = {
 export function fillFoot(bar: HTMLElement, p: Foot) {
   p.text.rows = 1;
   p.hint.className = 'tp-hint';
-  bar.append(p.aim, h('div', { class: 'tp-box' }, p.merge, p.text, p.sug, h('div', { class: 'tp-row' }, p.opts, p.icons, h('div', { class: 'tp-acts' }, p.acts), p.send)),
-    h('div', { class: 'tp-under' }, p.hint, sendTip()), p.err);
+  const box = h('div', { class: 'tp-box' }, p.merge, p.text, p.sug, h('div', { class: 'tp-row' }, p.opts, p.icons, h('div', { class: 'tp-acts' }, p.acts), p.send));
+  bar.append(p.aim, box, h('div', { class: 'tp-under' }, p.hint, sendTip()), p.err);
+  if (bar.classList.contains('tp-bar')) folding(bar, box, p.text);
+}
+
+// On a phone the box at the foot of a session's or task's page is one line (words, Go)
+// until it is used: pressed or focused it opens whole (pickers, hint), and it folds back once
+// the words lose focus (the user, 2026-12-18: it took too much of the screen). CSS: taskpage.css
+// `.tp-bar:not(.tp-open)`. A press inside the box (Go, a picker) never folds it under the finger;
+// a picker's open menu keeps it open.
+function folding(bar: HTMLElement, box: HTMLElement, text: HTMLTextAreaElement) {
+  let pressed = 0;
+  const keep = () => document.activeElement === text || Date.now() - pressed < 500 || !!box.querySelector('[aria-expanded="true"]');
+  const shut = () => { if (bar.isConnected && !keep()) bar.classList.remove('tp-open'); };
+  box.addEventListener('pointerdown', () => { pressed = Date.now(); bar.classList.add('tp-open'); setTimeout(shut, 700); });
+  text.addEventListener('focus', () => bar.classList.add('tp-open'));
+  text.addEventListener('blur', () => setTimeout(shut, 0));
+  // a press elsewhere on the page (not in a menu on <body>) after a picker's menu closed
+  const outside = (e: PointerEvent) => {
+    if (!bar.isConnected) return document.removeEventListener('pointerdown', outside, true);
+    const t = e.target as Element | null;
+    if (t && !bar.contains(t) && t.closest('#app')) setTimeout(shut, 0);
+  };
+  document.addEventListener('pointerdown', outside, true);
 }
