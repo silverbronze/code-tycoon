@@ -114,11 +114,24 @@ button{font:inherit;cursor:pointer;color:inherit}
 .lead{font-size:1.125rem;line-height:1.6;color:var(--text-2);max-width:62ch}
 .lead--center{text-align:center;margin:0 auto;max-width:58ch}
 .card{display:flex;flex-direction:column;gap:12px;padding:28px;background:var(--card);border:1px solid var(--border);border-radius:var(--r-lg);box-shadow:var(--shadow-card)}
-.vs-list{list-style:none;margin:40px 0 0;padding:0;display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr))}
-.vs-list .card{height:100%;gap:8px;padding:22px;color:inherit;text-decoration:none;transition:border-color .15s}
-.vs-list .card:hover{border-color:var(--gold)}
-.vs-list b{font-family:var(--font-h);font-size:1.0625rem;font-weight:600;line-height:1.3}
-.vs-list span{font-size:.875rem;line-height:1.55;color:var(--text-2)}
+.vs-wrap{margin:40px 0 0;overflow-x:auto;border:1px solid var(--border);border-radius:var(--r-lg);background:var(--card);box-shadow:var(--shadow-card);-webkit-overflow-scrolling:touch}
+.vs{width:100%;min-width:880px;border-collapse:collapse;font-size:.875rem;line-height:1.5}
+.vs th,.vs td{padding:14px 16px;text-align:left;vertical-align:top;border-bottom:1px solid var(--border)}
+.vs tbody tr:last-child th,.vs tbody tr:last-child td{border-bottom:0}
+.vs thead th{font-family:var(--font-h);font-size:.9375rem;font-weight:600;line-height:1.3;vertical-align:bottom;background:var(--bg)}
+.vs thead a{color:inherit;text-decoration:none;border-bottom:1px solid var(--border-raised)}
+.vs thead a:hover{border-color:var(--gold)}
+.vs tbody th{font-weight:600;color:var(--text);width:112px;min-width:112px}
+@media (min-width:768px){.vs tbody th{width:auto;white-space:nowrap}}
+.vs td{color:var(--text-2)}
+.vs .ct{background:var(--accent-wash);color:var(--text)}
+.vs thead .ct{background:var(--gold);color:var(--ink)}
+.vs .no{color:var(--muted)}
+.vs th:first-child{position:sticky;left:0;z-index:1;background:var(--card);box-shadow:1px 0 var(--border)}
+.vs thead th:first-child{background:var(--bg)}
+.vs-note{margin-top:14px;font-size:.875rem;color:var(--muted);text-align:center}
+.vs-note a{color:inherit}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* pill CTA */
 .start{display:inline-flex;align-items:center;gap:24px;min-height:56px;padding:0 8px 0 24px;border-radius:var(--r-full);border:1px solid rgba(24,24,27,.08);background:linear-gradient(180deg,#fff,#f4f4f5);box-shadow:var(--shadow-lg),inset 0 1px #fff;color:var(--text);font-weight:600;text-decoration:none;transition:box-shadow .2s ease}
@@ -885,16 +898,36 @@ button{font:inherit;cursor:pointer;color:inherit}
   </div>
 </section>
 
-<!-- COMPARE: links to the /vs/ pages (built in the private GTMchik repo, served from the website, not this repo) -->
+<!-- COMPARE: facts from the /vs/ pages (built in the private GTMchik repo, served from the website, not this repo); keep them in step -->
 <section class="section" id="compare">
   <h2 class="h2 h2--center">Code Tycoon compared</h2>
-  <p class="lead lead--center">Honest side-by-side pages: what each tool does, what it costs, and when the other one is the better pick.</p>
-  <ul class="vs-list">
-    <li><a class="card" href="/vs/code-tycoon-vs-claude-code-remote-control"><b>Code Tycoon vs Claude Code Remote Control</b><span>Anthropic's built-in window into one session, or every session, its cost and a server that stays on.</span></a></li>
-    <li><a class="card" href="/vs/code-tycoon-vs-happy"><b>Code Tycoon vs Happy</b><span>A free phone and desktop app for your sessions, or a dashboard with costs and a map of your code.</span></a></li>
-    <li><a class="card" href="/vs/code-tycoon-vs-claude-squad"><b>Code Tycoon vs Claude Squad</b><span>A terminal app with a worktree per agent, or a browser view of every session from any device.</span></a></li>
-    <li><a class="card" href="/vs/code-tycoon-vs-vibe-kanban"><b>Code Tycoon vs Vibe Kanban</b><span>A kanban board with diff review on one PC, or a watch over all your agents, anywhere.</span></a></li>
-  </ul>
+  <p class="lead lead--center">What each tool does, what it costs, and when the other one is the better pick. Tap a name for the full side-by-side page.</p>
+  <div class="vs-wrap" tabindex="0" role="region" aria-label="Comparison table, scrolls sideways">
+    <table class="vs">
+      <thead><tr>
+        <th scope="col"><span class="sr-only">Feature</span></th>
+        <th scope="col" class="ct">Code Tycoon</th>
+        <th scope="col"><a href="/vs/code-tycoon-vs-claude-code-remote-control">Claude Code Remote Control</a></th>
+        <th scope="col"><a href="/vs/code-tycoon-vs-happy">Happy</a></th>
+        <th scope="col"><a href="/vs/code-tycoon-vs-claude-squad">Claude Squad</a></th>
+        <th scope="col"><a href="/vs/code-tycoon-vs-vibe-kanban">Vibe Kanban</a></th>
+      </tr></thead>
+      <tbody>
+      <tr><th scope="row">What it is</th><td class="ct">Browser dashboard and task board for all your agent sessions</td><td>A window from the Claude app into one session on your machine</td><td>Desktop, server and phone app for your agents</td><td>Terminal app running agents in tmux and worktrees</td><td>Agent workspaces with diff review and a kanban board</td></tr>
+      <tr><th scope="row">Agents</th><td class="ct">Claude Code, Codex, Gemini CLI</td><td>Claude Code only</td><td>Claude, Codex, Gemini, Grok and more</td><td>Claude Code, Codex, Gemini, Aider and more</td><td>Claude Code, Codex, Gemini CLI and seven more</td></tr>
+      <tr><th scope="row">On your phone</th><td class="ct">Any browser, no app to install</td><td>Claude app or claude.ai/code</td><td>Native iOS and Android apps</td><td class="no">—</td><td class="no">—</td></tr>
+      <tr><th scope="row">Runs with the PC off</th><td class="ct">Yes, on a hosted server</td><td>No, the PC must stay on</td><td>With a server you run yourself</td><td class="no">—</td><td class="no">—</td></tr>
+      <tr><th scope="row">Task board</th><td class="ct">Yes, routes each task to its project</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td>Kanban, self-hosted only</td></tr>
+      <tr><th scope="row">Git worktrees</th><td class="ct">One per task, merged for you</td><td class="no">—</td><td class="no">—</td><td>One per session</td><td>Yes, per workspace</td></tr>
+      <tr><th scope="row">Cost per task</th><td class="ct">Yes, across all three CLIs</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td></tr>
+      <tr><th scope="row">Map of your code</th><td class="ct">Yes: city, schematic, domain map</td><td class="no">—</td><td class="no">—</td><td class="no">—</td><td class="no">—</td></tr>
+      <tr><th scope="row">Open source</th><td class="ct">AGPL-3.0</td><td>No</td><td>MIT</td><td>AGPL-3.0</td><td>Apache-2.0</td></tr>
+      <tr><th scope="row">Price</th><td class="ct">Free; servers $39, $69 or $129 a month</td><td>In paid Claude plans</td><td>Free; voice is paid</td><td>Free</td><td>Free</td></tr>
+      <tr><th scope="row">Best for</th><td class="ct">Many sessions across projects, from any device</td><td>One or a few sessions, already on a Claude plan</td><td>A native phone app and end-to-end encryption</td><td>Terminal users who want a branch per agent</td><td>Running and reviewing agents on one machine</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="vs-note">— means the tool doesn't list it. Full comparisons: <a href="/vs/">all pages</a>.</p>
 </section>
 
 <!-- CLOSING -->
