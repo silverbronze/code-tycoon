@@ -130,11 +130,15 @@ async function look({ scene, s, screen }) {
   await ctx.route(u => !u.href.startsWith(world.base) && !/^(data|blob):/.test(u.href), r => r.abort());
   await ctx.route(u => /^\/api\/board/.test(u.pathname), async r => {
     if (r.request().method() !== 'GET') return s.send ? sent(r) : r.abort(); // it looks, it starts nothing
-    const res = await r.fetch(), j = await res.json().catch(() => null);
+    // regression: a request cut on its way (the page closing at the end of a scene, a reset socket)
+    // threw out of this handler and the unhandled rejection killed the whole gate (ECONNRESET)
+    const res = await r.fetch().catch(() => null);
+    if (!res) return r.abort().catch(() => {});
+    const j = await res.json().catch(() => null);
     const fix = t => s.task && t?.id === s.hash.split('/').pop() ? { ...t, ...s.task, runs: s.task.state === 'running' ? t.runs?.map(x => ({ ...x, ended: null })) : t.runs } : t;
     if (j?.tasks) j.tasks = j.tasks.map(fix); else if (j?.task) j.task = fix(j.task);
     if (j?.groups) { Object.assign(j, MODELS); if ('project' in j) j.project = PROJECT_MODEL; for (const p of j.projects || []) p.model = PROJECT_MODEL; }
-    return r.fulfill({ response: res, json: j });
+    return r.fulfill({ response: res, json: j }).catch(() => {});
   });
   if (s.city) await ctx.route(u => /^\/api\/projects\/[^/]+\/city$/.test(u.pathname), r => s.city === 'fails' ? r.fulfill({ status: 500, json: { error: 'database is locked' } }) : null);
   // a suggested follow-up is a model call: here there is none
@@ -143,12 +147,13 @@ async function look({ scene, s, screen }) {
   let at = 2, steps = 99;
   if (s.grow) await ctx.route(u => /^\/api\/session\/[^/]+\/conversation$/.test(u.pathname), async r => {
     const u = new URL(r.request().url()); u.searchParams.delete('ver');
-    const j = await (await r.fetch({ url: u.href })).json(), all = [];
+    const j = await r.fetch({ url: u.href }).then(x => x.json()).catch(() => null), all = [];
+    if (!j?.messages) return r.abort().catch(() => {}); // cut on its way (see above)
     // a call is there twice: while it runs, then with what came back
     j.messages.forEach((m, i) => { const was = j.messages.slice(0, i); if (m.k === 'tool') all.push([...was, { ...m, out: null, rows: null }]); all.push([...was, m]); });
     steps = all.length;
     const messages = all[Math.min(at, steps) - 1];
-    return r.fulfill({ json: { ...j, messages, total: messages.length, state: 'working', ver: 'step' + at } });
+    return r.fulfill({ json: { ...j, messages, total: messages.length, state: 'working', ver: 'step' + at } }).catch(() => {});
   });
   let n = 0;
   const pic = async name => { if (shots) { fs.mkdirSync(path.join(shots, scene), { recursive: true }); await page.screenshot({ path: path.join(shots, scene, `${screen}-${name}.png`) }); } };
