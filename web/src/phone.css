@@ -79,7 +79,6 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .phone-board .bd-compose .bd-row .bd-sel { grid-row: 2; grid-column: 1; width: 100%; min-width: 0; max-width: none; height: 44px; font-size: 16px; }
 .phone-board .bd-compose .bd-row .perm-sw { grid-row: 3; grid-column: 1; justify-self: start; height: 44px; }
 .phone-board .bd-compose .bd-row > .attach { grid-row: 3; grid-column: 3; display: block; }
-.phone-board .bd-compose .bd-row .attach-btn { width: 44px; height: 44px; }
 .phone-board .bd-compose .bd-row .chip.go { grid-row: 3; grid-column: 4; flex: none; height: 44px; padding: 0 18px; justify-content: center; }
 /* narrow: project + permissions, the model, then Attach + a wide Add task */
 @media (max-width: 600px) {
@@ -95,7 +94,7 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .phone-board .bd-compose .bd-text { max-height: 30vh; font-size: 16px; }
 /* the model and permissions, then Attach (always bottom left) and Add, as on the home */
 .ph-addrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; flex: 1 1 100%; }
-.ph-addrow > .attach { display: block; grid-row: 2; grid-column: 1; }
+.ph-addrow > .box-icons { grid-row: 2; grid-column: 1; }
 .ph-addrow .chip.go { grid-row: 2; grid-column: 2 / 4; }
 .ph-addrow .perm-sw { grid-row: 1; grid-column: 3; }
 .ph-addrow .mp-btn { grid-row: 1; grid-column: 1 / 3; width: 100%; min-width: 0; max-width: none; height: 44px; font-size: 16px; }
@@ -156,7 +155,6 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .phone-board .bd-compose > .att-tray { grid-row: 1; grid-column: 1 / -1; align-self: start; z-index: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 10px 12px 8px; }
 .phone-board .bd-compose > .att-tray + .bd-text { padding-top: 84px; min-height: 150px; }
 .ph-add > .att-tray { flex: 1 1 100%; padding: 0 2px; }
-.ph-addrow .attach-btn { width: 44px; height: 44px; }
 
 /* the new-task boxes (home: BoardPanel's .bd-compose; a project: .ph-add): a box to write in, not a row
    of buttons (the user, 2026-12-18). Project, model and permissions are quiet words with their arrow, a
@@ -171,42 +169,48 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 /* nothing to send yet: the arrow waits in grey (it still answers a press: the box gets the cursor) */
 :is(.bd-compose, .ph-add):has(textarea:placeholder-shown):not(:has(.att-chip)) .send-go.chip.go { background-color: #cfcfcf; border-color: #cfcfcf; }
 @media (pointer: coarse) { .send-go.chip.go { min-width: 60px; height: 44px; border-radius: 22px; } }
-/* a wide screen: everything under the words in one line, the arrow at its end; it wraps where it can't fit */
-@media (min-width: 601px) {
-  .phone-board:not(.an-board) .bd-compose { display: block; padding: 12px 12px 10px 14px; }
-  .phone-board:not(.an-board) .bd-compose > .att-tray { padding: 0 0 6px; }
-  .phone-board:not(.an-board) .bd-compose > .att-tray + .bd-text { padding-top: 4px; min-height: 44px; }
-  .phone-board:not(.an-board) .bd-compose .bd-text { padding: 4px 2px; }
-  .phone-board:not(.an-board) .bd-compose .bd-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
-  .phone-board:not(.an-board) .bd-compose .bd-row :is(.bd-sel, .mp-btn) { flex: none; width: auto; height: 36px; font-size: 14px; color: var(--muted); }
-  .phone-board:not(.an-board) .bd-compose .bd-row .bd-sel { max-width: 240px; }
-  .phone-board:not(.an-board) .bd-compose .bd-row .mp-btn { max-width: 300px; }
-  .phone-board:not(.an-board) .bd-compose .bd-row .perm-sw { height: 36px; font-weight: 500; }
-  .phone-board:not(.an-board) .bd-compose .bd-row .attach-btn { width: 36px; height: 36px; margin-left: auto; }
-  .phone-board:not(.an-board) .bd-compose .bd-row .chip.go { flex: none; width: auto; padding: 0 14px; }
-  .phone.home.desk .bd-compose .chip.go.send-go { padding: 0 14px; }
-}
-/* a phone: the words, then project and permissions, then the model with Attach and the arrow */
+/* everything under the words in one line, the icons and the arrow at its end; it wraps where it can't fit */
+.phone-board:not(.an-board) .bd-compose { display: block; padding: 12px 12px 10px 14px; }
+.phone-board:not(.an-board) .bd-compose > .att-tray { padding: 0 0 6px; }
+.phone-board:not(.an-board) .bd-compose > .att-tray + .bd-text { padding-top: 4px; min-height: 44px; }
+.phone-board:not(.an-board) .bd-compose .bd-text { padding: 4px 2px; min-height: 52px; }
+.phone-board:not(.an-board) .bd-compose .bd-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
+.phone-board:not(.an-board) .bd-compose .bd-row :is(.bd-sel, .mp-btn) { flex: none; width: auto; height: 36px; font-size: 14px; color: var(--muted); }
+.phone-board:not(.an-board) .bd-compose .bd-row .bd-sel { max-width: 240px; }
+.phone-board:not(.an-board) .bd-compose .bd-row .mp-btn { max-width: 300px; }
+.phone-board:not(.an-board) .bd-compose .bd-row .perm-sw { height: 36px; font-weight: 500; }
+.phone-board:not(.an-board) .bd-compose .bd-row > .box-icons { margin-left: auto; }
+.phone-board:not(.an-board) .bd-compose .bd-row .chip.go { flex: none; width: auto; padding: 0 14px; }
+.phone.home.desk .bd-compose .chip.go.send-go { padding: 0 14px; }
+.box-icons .vc-lang { display: none; }
+.box-icons .vc.docked .vc-btn { width: 34px; height: 34px; }
+@media (pointer: coarse) { .box-icons .vc.docked .vc-btn { width: 44px; height: 44px; } }
+/* a phone: the words, the pickers as quiet words from the box's edge, wrapping, then a line of their own
+   with the mic, Attach and Terminal bottom left and the arrow bottom right; each opens a sheet from the foot */
 @media (max-width: 600px) {
-  .phone-board:not(.an-board) .bd-compose { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto; gap: 2px 4px; }
-  .phone-board:not(.an-board) .bd-compose .bd-row .bd-sel { grid-row: 2; grid-column: 1; justify-self: start; width: auto; max-width: 100%; }
-  .phone-board:not(.an-board) .bd-compose .bd-row .perm-sw { grid-row: 2; grid-column: 2 / -1; justify-self: end; }
-  .phone-board:not(.an-board) .bd-compose .bd-row .mp-btn { grid-row: 3; grid-column: 1 / 3; justify-self: start; width: auto; max-width: 100%; }
-  .phone-board:not(.an-board) .bd-compose .bd-row > .attach { grid-row: 3; grid-column: 3; }
-  .phone-board:not(.an-board) .bd-compose .bd-row .chip.go { grid-row: 3; grid-column: 4; width: auto; }
+  .phone-board:not(.an-board) .bd-compose .bd-row { gap: 0 2px; margin: 4px -8px 0; }
+  .phone-board:not(.an-board) .bd-compose .bd-row :is(.bd-sel, .mp-btn, .perm-sw) { height: 40px; padding-left: 8px; max-width: 100%; font-size: 14px; }
+  .phone-board:not(.an-board) .bd-compose .bd-row::after { content: ''; order: 9; flex: 0 0 100%; height: 2px; }
+  .phone-board:not(.an-board) .bd-compose .bd-row > .box-icons { order: 10; margin-left: 0; margin-right: auto; }
+  .phone-board:not(.an-board) .bd-compose .bd-row .chip.go { order: 11; margin-right: 8px; }
+}
+@media (max-width: 600px) and (pointer: coarse) {
+  .phone-board:not(.an-board) .bd-compose .bd-row :is(.bd-sel, .mp-btn, .perm-sw) { height: 44px; }
 }
 /* a project's box: the same, one line under the words where it fits */
-.ph-add .ph-addrow { grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr) auto auto; gap: 4px; }
-.ph-add .ph-addrow :is(.mp-btn, .perm-sw) { grid-row: 1; justify-self: start; width: auto; max-width: 100%; }
-.ph-add .ph-addrow .mp-btn { grid-column: 1; }
-.ph-add .ph-addrow .perm-sw { grid-column: 2; }
-.ph-add .ph-addrow > .attach { grid-row: 1; grid-column: 4; }
-.ph-add .ph-addrow .chip.go { grid-row: 1; grid-column: 5; flex: none; }
+.ph-add { gap: 4px; padding: 12px 12px 10px 14px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel-solid); }
+.ph-add .ph-text { min-height: 52px; max-height: 30vh; padding: 4px 2px; border: 0; border-radius: 0; outline: 0; background: none; }
+.ph-add .ph-addrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ph-add .ph-addrow :is(.mp-btn, .perm-sw) { flex: none; width: auto; max-width: 100%; }
+.ph-add .ph-addrow > .box-icons { margin-left: auto; }
+.ph-add .ph-addrow .chip.go { flex: none; }
 @media (max-width: 600px) {
-  .ph-add .ph-addrow { grid-template-columns: minmax(0, 1fr) auto auto; }
-  .ph-add .ph-addrow .perm-sw { grid-column: 2 / 4; justify-self: end; }
-  .ph-add .ph-addrow > .attach { grid-row: 2; grid-column: 2; }
-  .ph-add .ph-addrow .chip.go { grid-row: 2; grid-column: 3; }
+  .ph-add .ph-addrow { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; margin: 0 -8px; }
+  .ph-add .ph-addrow :is(.mp-btn, .perm-sw) { flex: none; width: auto; max-width: 100%; height: 44px; padding-left: 8px; font-size: 14px; }
+  .ph-add .ph-addrow .mp-btn { color: var(--muted); }
+  .ph-add .ph-addrow::after { content: ''; order: 9; flex: 0 0 100%; height: 2px; }
+  .ph-add .ph-addrow > .box-icons { order: 10; margin-left: 0; margin-right: auto; }
+  .ph-add .ph-addrow .chip.go { order: 11; flex: none; margin-right: 8px; }
 }
 /* under "Finished" on the phone's home: the History page (historypage.ts) */
 .ph-fin-all:has(.ph-hist) { justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; }

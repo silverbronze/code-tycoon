@@ -8,7 +8,7 @@
 // Both are built for a slow line (often through the relay): they subscribe `quiet` (no map
 // events), refresh on live messages with a slow fallback timer that rests while the page is
 // hidden, and fetch the slim variants of the API (one project, a lite board).
-import { openTermAt } from './termopen';
+import { termButton } from './termopen';
 import './phone.css';
 import { PHONE_MQ, isPhone } from './phonemq';
 import { api, live, type LiveSession, type OpenSession, type BoardTask, type PlanLimit } from './api';
@@ -112,10 +112,8 @@ export class PhoneHome {
     if (desk) this.setup = new SetupBanner();
     this.root = h('div', { class: 'phone home' + (desk ? ' desk' : ''), role: 'main' },
       // the desktop has no header: the logo, Analytics and Settings are in the tab strip (tabs.ts),
-      // the mic and Terminal in the task box, where a task's and a session's box have them (board.ts)
-      desk ? null : h('header', { class: 'ph-top ph-head' }, h('div', { class: 'ph-bar' }, logo, h('span', { class: 'ph-grow' }),
-        h('a', { class: 'chip ph-analytics', href: '#/term', title: 'A terminal on the PC: for logins, 2FA codes, prompts, publishing' }, 'Terminal'),
-        h('span', { class: 'vc-slot' }), settingsButton(false))),
+      // the mic and Terminal are icons in the task box, as in a task's and a session's box (board.ts)
+      desk ? null : h('header', { class: 'ph-top ph-head' }, h('div', { class: 'ph-bar' }, logo, h('span', { class: 'ph-grow' }), settingsButton(false))),
       this.setup?.el, this.limitEl, this.board.el);
     // between the board's own boxes (task box, Needs you, task list, finished): phone.css orders them
     this.board.el.append(this.workHead, this.runEl);
@@ -215,8 +213,7 @@ export class PhoneProject {
     this.body = h('div', { class: 'ph-body' });
     this.root.append(h('header', { class: 'ph-top' }, back, h('h1', { class: 'ph-name' }, tail(pid, 1)), h('span', { class: 'ph-grow' }),
       h('button', { class: 'chip ph-analytics', title: 'Every prompt this project ever had, from every session, account, agent and machine: search, open the conversation, export', onclick: () => openHistory(pid, tail(pid, 1)) }, 'History'),
-      h('button', { class: 'chip ph-analytics', title: 'A terminal on the PC in this project\'s folder: for logins, 2FA codes, prompts, publishing', onclick: () => openTermAt({ pid }) }, 'Terminal'),
-      h('span', { class: 'vc-slot' })),
+),
       this.taskBox(), this.body);
     parent.appendChild(this.root);
     this.place = new Place('project:' + pid, this.root);
@@ -257,7 +254,9 @@ export class PhoneProject {
     const models = () => api.taskModels(this.pid).then(d => { this.models = d; this.model.paint(); }, () => {});
     models();
     addEventListener('vz-models', models); // a maker connected in the picker
-    const box = h('section', { class: 'ph-add' }, this.text, h('div', { class: 'ph-addrow' }, this.model.el, sw, attachButton(() => this.text), this.addBtn), sendTip(), this.addMsg);
+    const box = h('section', { class: 'ph-add' }, this.text, h('div', { class: 'ph-addrow' }, this.model.el, sw,
+      // the mic, Attach and a terminal in this folder: bare icons in the box, as on every prompt box
+      h('div', { class: 'box-icons' }, h('span', { class: 'vc-slot' }), attachButton(() => this.text), termButton(() => ({ pid: this.pid }))), this.addBtn), sendTip(), this.addMsg);
     this.text.value = unstash('project:' + this.pid);
     const offDraft = keepDraft(() => stash('project:' + this.pid, this.text.value));
     this.offDraft = () => { removeEventListener('vz-models', models); offDraft(); };

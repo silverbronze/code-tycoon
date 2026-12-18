@@ -5,7 +5,7 @@
 import { api } from './api';
 import { arrow, h, put, skeleton } from './util';
 import { swap } from './motion';
-import { openMenu, menuOf, shutMenu, type MenuItem } from './permswitch';
+import { openMenu, menuOf, shutMenu, sheetHere, type MenuItem } from './permswitch';
 import './settings.css';
 import './projpick.css';
 import { crumbs, onThisPc, pickItems, pickLabel } from './pickitems';
@@ -38,7 +38,7 @@ export class ProjectPick {
   }
   private open() {
     const items = pickItems(this.list);
-    const sheet = matchMedia('(pointer: coarse) and (max-width: 600px)').matches;
+    const sheet = sheetHere(this.el);
     openMenu(this.el, items.map(o => [o.value, o.label, ''] as MenuItem), this.v, 'Project', '', v => { if (v !== this.v) { this.v = v; this.paint(); this.onChange(); } }, {
       sheet, cls: 'pp-menu', find: this.list.length > 8 ? 'Find a project' : undefined,
       side: (id, close) => {

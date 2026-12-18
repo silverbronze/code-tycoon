@@ -88,9 +88,9 @@ export class ChatView {
     this.git = new GitChip(trees => api.git({ sid }, trees), (a, m) => api.gitAct({ sid }, a, m));
     const mic = h('span', { class: 'vc-slot' }); // voice.ts looks for it
     fillFoot(this.barEl, { aim: this.aimEl, merge: this.mergeEl, text: this.text, sug: this.sugEl, opts: this.opts, acts: this.acts, send: this.sendBtn, hint: this.hintEl, err: this.errEl,
-      icons: h('div', { class: 'box-icons' }, this.phone ? null : mic, attachButton(() => this.text), this.git.el, termButton(() => ({ sid }))) });
+      icons: h('div', { class: 'box-icons' }, mic, attachButton(() => this.text), this.git.el, termButton(() => ({ sid }))) });
     this.root = h('div', { class: 'phone desk taskpage chatpage', role: 'main' },
-      this.phone ? h('header', { class: 'ph-top' }, h('a', { class: 'ph-back', href: '#/p/' + encodeURIComponent(pid), title: 'Back', 'aria-label': 'Back', onclick: goBack }, '←'), this.ttl, mic) : null,
+      this.phone ? h('header', { class: 'ph-top' }, h('a', { class: 'ph-back', href: '#/p/' + encodeURIComponent(pid), title: 'Back', 'aria-label': 'Back', onclick: goBack }, '←'), this.ttl) : null,
       h('section', { class: 'board phone-board one-task' }, this.convEl, this.todoEl, this.barEl));
     const ready = opening(this.root);
     attachable(this.root);

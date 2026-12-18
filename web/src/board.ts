@@ -230,7 +230,9 @@ export class BoardPanel {
     const compose = opts.task ? null : home || h('div', { class: 'bd-compose' }, this.text,
       h('div', { class: 'bd-row' }, opts.analytics ? null : this.pick.el, this.model.el,
         permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, box: this.text }),
-        attachButton(() => this.text), opts.phone ? null : h('span', { class: 'bd-hint', title: `${SEND_KEY} sends, Enter adds a line` }, SEND_KEY), this.addBtn),
+        // the mic, Attach and a terminal: bare icons in the box (Analytics has its mic in its header)
+        opts.analytics ? attachButton(() => this.text) : h('div', { class: 'box-icons' }, h('span', { class: 'vc-slot' }), attachButton(() => this.text), termButton(() => ({ pid: this.pick.value || undefined }))),
+        opts.phone ? null : h('span', { class: 'bd-hint', title: `${SEND_KEY} sends, Enter adds a line` }, SEND_KEY), this.addBtn),
       opts.phone ? sendTip() : null, this.addErr);
     this.el = opts.task ? h('section', { class: 'board phone-board one-task' }, this.convEl, this.lowEl, this.todoEl, this.barEl)
       : opts.phone
