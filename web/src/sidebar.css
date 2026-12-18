@@ -7,6 +7,9 @@
 #app.with-side > :is(.phone, .chat, .termpage) { left: var(--side); }
 .sd-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 65px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); font-size: 15px; }
 .sd-head .chip { height: 36px; padding: 0 12px; text-decoration: none; }
+/* New task: words with a plus, a ground only under the mouse (not a boxed button) */
+.sd-head .sd-new { gap: 6px; padding: 0 10px; color: var(--text); font-size: 14px; border-radius: 10px; }
+.sd-plus { font-size: 18px; line-height: 1; font-weight: 300; margin-top: -1px; }
 .sd-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
 .sd-row { flex: none; display: block; padding: 9px 8px; border-radius: 10px; color: var(--text); text-decoration: none; }
 /* finished, not looked at yet (unread.ts) */

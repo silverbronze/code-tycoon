@@ -22,7 +22,7 @@ import { titleOf, barOf, nextOf, termOf, isOf, ofTask, STATE, canMerge, chipOf, 
 import { askStop, recheckStop, stopButton } from './stopask';
 import { withoutSessions } from './sessiontasks';
 import { pickAuto, sugBox, type SugCand } from './autosug';
-import { enterSends, sendTip, SEND_KEY } from './enter';
+import { enterSends, sendTip, sendArrow, SEND_KEY } from './enter';
 import { keepDraft, stash, unstash } from './drafts';
 import { endOf, homeless } from './sidelist';
 import { lineRow } from './listrow';
@@ -198,6 +198,7 @@ export class BoardPanel {
     this.pick = h('select', { class: 'bd-sel', title: 'Which project the task is for', 'aria-label': 'Project', onchange: () => this.model.paint() }, h('option', { value: '' }, 'Find the project for me'));
     this.model = modelPick(() => this.modelData(this.pick.value || null));
     this.addBtn = h('button', { class: 'chip go', title: SEND_KEY, onclick: () => opts.task ? this.tell(true) : this.add() }, opts.task ? 'Send' : opts.analytics ? 'Ask' : 'Add task');
+    if (!opts.task && !opts.analytics) sendArrow(this.addBtn, 'Add task');
     this.addErr = h('div', { class: 'bd-err' });
     this.todoEl = h('div', { class: 'bd-todo' });
     this.listEl = h('div', { class: 'bd-list' });

@@ -29,7 +29,7 @@ import { SetupBanner } from './setupbanner';
 import { answered } from './busy';
 import { pendingTask, startStage, withPending, idFor, sendTask, tellSent, twinNote, type Unsent } from './sending';
 import { attachable, attachButton, clearFiles, notReady, promptOf } from './attach';
-import { enterSends, sendTip, SEND_KEY } from './enter';
+import { enterSends, sendTip, sendArrow, SEND_KEY } from './enter';
 import { keepDraft, stash, unstash } from './drafts';
 import { arrived, notSent, openTask } from './opentask';
 import { taskHash } from './routes';
@@ -250,7 +250,7 @@ export class PhoneProject {
   private taskBox() {
     this.text = h('textarea', { class: 'ph-text', rows: 2, 'data-k': 'project:' + this.pid, placeholder: 'A task for this project', 'aria-label': 'A task for this project',
       ...enterSends(() => this.add()) }) as HTMLTextAreaElement;
-    this.addBtn = h('button', { class: 'chip go', title: SEND_KEY, onclick: () => this.add() }, 'Add task') as HTMLButtonElement;
+    this.addBtn = sendArrow(h('button', { class: 'chip go', onclick: () => this.add() }), 'Add task') as HTMLButtonElement;
     this.addMsg = h('div', { class: 'ph-msg' }) as HTMLDivElement;
     const sw = permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, box: this.text });
     this.model = modelPick(() => this.models);
