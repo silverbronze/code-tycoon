@@ -208,3 +208,7 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
   .ph-add .ph-addrow > .attach { grid-row: 2; grid-column: 2; }
   .ph-add .ph-addrow .chip.go { grid-row: 2; grid-column: 3; }
 }
+/* under "Finished" on the phone's home: the History page (historypage.ts) */
+.ph-fin-all:has(.ph-hist) { justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; }
+.ph-hist { padding: 8px 2px; font: 400 14px var(--ui); color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+.ph-hist:hover { color: var(--text); text-decoration-thickness: 2px; }

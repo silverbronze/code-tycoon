@@ -13,7 +13,7 @@ import { analyticsHash } from './analytics';
 import { TaskSidebar } from './sidebar';
 import { Tabs } from './tabs';
 import { TaskPage } from './taskpage';
-import { docRoute, projectRoute, taskRoute, termRoute, termHash } from './routes';
+import { docRoute, historyRoute, projectRoute, taskRoute, termRoute, termHash } from './routes';
 import { installMotion, turnPage } from './motion';
 import { installScrollHold } from './util';
 import { lastPage, notePage } from './place';
@@ -43,6 +43,8 @@ const chatView = () => import('./chat').then(m => m.ChatView);
 const docPage = () => import('./docpage').then(m => m.DocPage);
 // a terminal on the PC: xterm.js only loads when one is opened
 const termPage = () => import('./termpage').then(m => m.TermPage);
+// every finished task and session, with the search (historypage.ts)
+const historyPage = () => import('./historypage').then(m => m.HistoryPage);
 
 // the code of a page; gone with an older version of the app: the app is loaded anew (line.ts)
 // (no line at all: the page is opened once there is one)
@@ -68,6 +70,14 @@ async function route() {
     if (viewPid === 'task:' + task && viewKind === TaskPage && view) return;
     ++seq;
     show(() => new TaskPage(app, task), 'task:' + task, TaskPage);
+    return;
+  }
+  // #/history: what has finished, and the search over every session (historypage.ts)
+  if (historyRoute(location.hash)) {
+    if (viewKind === 'history' && view) return;
+    const my = ++seq;
+    const Kind = await code(historyPage());
+    if (my === seq) show(() => new Kind(app), 'history', 'history');
     return;
   }
   // #/doc/<sid>/<path>: a file a session wrote or named (docpage.ts)
@@ -112,10 +122,10 @@ async function route() {
   show(() => pid ? new Kind(app, pid, sid) : new Kind(app), id, key);
 }
 // how deep a page sits: going to a shallower one slides back
-const depth = (key: unknown) => key === PhoneHome ? 0 : key === 'doc' ? 3 : key === 'chat' || key === 'term' || key === 'city' ? 2 : 1;
+const depth = (key: unknown) => key === PhoneHome ? 0 : key === 'doc' ? 3 : key === 'chat' || key === 'term' || key === 'city' ? 2 : 1; // history: 1
 function show(make: () => View, pid: string | null, key: unknown) {
   const first = !view, at = location.hash;
-  const beside = !isPhone() && (key === PhoneHome || key === PhoneProject || key === TaskPage || key === 'chat' || key === 'doc' || key === 'term');
+  const beside = !isPhone() && (key === PhoneHome || key === PhoneProject || key === TaskPage || key === 'chat' || key === 'doc' || key === 'term' || key === 'history');
   let back = depth(key) < depth(viewKind);
   if (beside) {
     tabs ||= new Tabs(app);

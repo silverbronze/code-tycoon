@@ -1,7 +1,7 @@
 // The desktop's tabs, as a plain list (pure: tested in test/tabs.test.mjs; drawn by tabs.ts).
 // A tab is an address: a task's page, a session's conversation or a project's page. The home is
 // always there and is not in the list.
-import { docRoute, projectRoute, taskRoute, termRoute } from './routes';
+import { docRoute, historyRoute, projectRoute, taskRoute, termRoute } from './routes';
 
 export type Tab = { hash: string; title: string };
 
@@ -9,6 +9,7 @@ export type Tab = { hash: string; title: string };
 export function tabKey(hash: string): string | null {
   const t = taskRoute(hash);
   if (t) return 'task:' + t;
+  if (historyRoute(hash)) return 'history';
   const term = termRoute(hash);
   if (term) return term === 'new' ? null : 'term:' + term;
   const d = docRoute(hash);
