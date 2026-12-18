@@ -20,7 +20,7 @@
 .ph-msg:empty { display: none; }
 .ph-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 12px 0 0; font-size: 13px; color: var(--muted); }
 .ph-status .bad, .ph-facts .bad { color: var(--red); }
-.ph-sect { margin-top: 24px; }
+.ph-sect { margin-top: 32px; }
 .ph-h { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font: 600 12px/1 var(--ui); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
 .ph-h span { font-family: var(--mono); color: var(--dim); letter-spacing: 0; }
 .ph-list { display: flex; flex-direction: column; gap: 8px; }
