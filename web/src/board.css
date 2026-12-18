@@ -153,6 +153,10 @@
 .bd-fan-p.needs-you { color: #fff; background: var(--red); box-shadow: none; }
 .bd-fan-p.failed { color: var(--red); box-shadow: inset 0 0 0 1px var(--red); }
 .bd-fan-p.done { color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+/* a phone's fan-out, opened: what to do with all of them, then a line for each (listrow.ts) */
+.bd-fan-in { padding: 0 0 0 14px; }
+.bd-fan-in > .bd-acts { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 12px 0; }
+.bd-fan-in > .bd-task-row { border-top: 1px solid var(--line); border-radius: 0; }
 .bd-fan-rows { margin: 0 6px 8px 24px; border-left: 2px solid var(--line-2); padding-left: 6px; }
 .bd-state.targets { color: #fff; background: var(--red); box-shadow: none; }
 .bd-state.stopped { color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-2); }
@@ -205,3 +209,4 @@
 .bd-sugs :is(.bd-sug, .bd-sug-wait), .tp-sug > * { margin: 4px 0 6px; }
 .has-sug::placeholder { font-style: italic; }
 textarea.has-sug::placeholder, textarea.has-sug:focus::placeholder { color: var(--muted); opacity: 1; }
+

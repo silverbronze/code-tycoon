@@ -21,10 +21,11 @@ import { execFile, execFileSync } from 'node:child_process';
 import { db, kvGet, kvSet } from './db.mjs';
 import { norm } from './paths.mjs';
 import { isGeminiFile, geminiCwd } from './gemini.mjs';
-import { runAgent, provider, isModelFor } from './llm.mjs';
+import { runAgent, provider, isModelFor, isPickable, providerOf } from './llm.mjs';
 import { commitAll, ahead, mergeIntoBase, changedFiles } from './worktree.mjs';
 import { boardSids, denialAsks } from './board.mjs';
 import { toMode } from './permmodes.mjs';
+import { fromOf } from './lineage.mjs';
 
 const WINDOW = 24 * 3600e3; // turns older than this drop off
 const TAIL = 2 * 1024 * 1024; // bytes read from the end of a transcript for the last reply
@@ -209,7 +210,9 @@ export async function listReplies() {
     // a follow-up sent from here shows until OK, whatever the session did since
     const seen = kvGet('reply-ok:' + s.id) || 0;
     if (!f && (!done || seen >= s.last_ts)) return;
-    const task = db.prepare('SELECT id, prompt, ts FROM tasks WHERE session_id=? ORDER BY ts DESC LIMIT 1').get(s.id);
+    // one started here from another session has its prompt from us: it is not one the indexer counts
+    const from = fromOf(s.id);
+    const task = db.prepare('SELECT id, prompt, ts FROM tasks WHERE session_id=? ORDER BY ts DESC LIMIT 1').get(s.id) || (from && { prompt: from.prompt, ts: from.at });
     if (!task) return; // a headless session (summarizer, scripts): no prompt of yours
     const file = db.prepare('SELECT file FROM transcripts WHERE session_id=? AND agent_id IS NULL LIMIT 1').get(s.id)?.file;
     const tail = file ? readTail(file) : null;
@@ -221,7 +224,7 @@ export async function listReplies() {
     const prompt = fu && fu.at > task.ts ? fu.prompt : task.prompt;
     const codex = /[\\/]\.(codex|gemini)[\\/]/.test(file || ''); // not resumable from here
     const plan = await mergePlan(s.id, tail?.cwd || null, s.last_ts);
-    return { sid: s.id, pid: s.pid, project: s.project, title: s.title, prompt: String(prompt || '').slice(0, 1000), at: s.last_ts,
+    return { sid: s.id, pid: s.pid, project: s.project, title: s.title || from?.prompt?.slice(0, 120) || null, ...(from ? { from: { task: null, sid: from.sid, title: from.title } } : null), prompt: String(prompt || '').slice(0, 1000), at: s.last_ts,
       text, cwd: tail?.cwd || null, branch: tail?.branch || null,
       merge: planView(plan), merging: busy.has(s.id),
       follow: f ? { state: f.state, prompt: f.prompt, at: f.at, error: f.error || null,
@@ -262,8 +265,8 @@ export function seeReplies(sids) {
   for (const sid of sids) kvSet('reply-seen:' + sid, Date.now());
 }
 // "OK" on every card at once
-export function okAll() {
-  for (const r of listReplies().replies) if (r.follow?.state !== 'running') kvSet('reply-ok:' + r.sid, Math.max(r.at, Date.now()));
+export async function okAll() {
+  for (const r of (await listReplies()).replies) if (r.follow?.state !== 'running') kvSet('reply-ok:' + r.sid, Math.max(r.at, Date.now()));
   for (const [sid, f] of follows) if (f.state !== 'running') drop(sid, f);
   changed();
   return { ok: true };
@@ -327,6 +330,18 @@ function restore(sid) {
 }
 const keep = (sid, f) => kvSet('reply-follow:' + sid, { prompt: f.prompt, at: f.at, ...(f.asks?.length ? { asks: f.asks } : {}) });
 
+// the runs of the user's own sessions started from here (a follow-up, a fresh session: handoff.mjs), for Stop
+const procs = new Map(); // sid -> the process
+export const holdRun = (sid, p) => { procs.set(sid, p); return p; };
+export const endRun = sid => procs.delete(sid);
+export const canStop = sid => procs.has(sid);
+export function stopRun(sid) {
+  const p = procs.get(sid);
+  if (!p) return { error: 'it was not started from here: stop it in its own window' };
+  p.stopped = true; p.kill();
+  return { ok: true };
+}
+
 // one more turn of the same session, in the background. `shown` is what the card shows as the
 // prompt (the user's words), `prompt` what the session gets.
 function runFollow(sid, s, cwd, shown, prompt) {
@@ -335,8 +350,9 @@ function runFollow(sid, s, cwd, shown, prompt) {
   follows.set(sid, f);
   keep(sid, f);
   changed();
-  runAgent({ want: isModelFor(s.model) ? s.model : null, tools: 'task', perm: permMode(p), asker: { kind: 'reply', sid }, allow: p.allow, resume: sid, persist: true,
-    budgetUsd: FOLLOW_USD, cwd, prompt, timeoutMs: FOLLOW_MS })
+  const own = kvGet('session-model:' + sid), m = own?.model && isPickable(own.model) ? own.model : null; // picked on its page (handoff.mjs)
+  runAgent({ want: m || (isModelFor(s.model) ? s.model : null), effort: own?.effort || null, ...(m ? { prov: providerOf(m) } : null), tools: 'task', perm: permMode(p), asker: { kind: 'reply', sid }, allow: p.allow, resume: sid, persist: true,
+    budgetUsd: FOLLOW_USD, cwd, prompt, timeoutMs: FOLLOW_MS, onSpawn: p => holdRun(sid, p) })
     .then(({ text, denials }) => {
       // every command it was not allowed to run becomes a question on the card
       const said = new Set(f.liveDenied || []); // denied live (perms.mjs): answered already
@@ -346,9 +362,9 @@ function runFollow(sid, s, cwd, shown, prompt) {
         error: n && !asks.length ? `${n} command${n === 1 ? ' was' : 's were'} blocked (not allowed without asking). Open the session to run ${n === 1 ? 'it' : 'them'}.` : null });
       keep(sid, f);
     })
-    .catch(e => Object.assign(f, { state: 'failed', error: e.message }))
+    .catch(e => Object.assign(f, e.message === 'stopped' ? { state: 'done', error: null } : { state: 'failed', error: e.message }))
     // the transcript is indexed a moment later: the new reply shows once it is
-    .finally(() => { plans.delete(sid); changed(); setTimeout(changed, 3000); });
+    .finally(() => { endRun(sid); plans.delete(sid); changed(); setTimeout(changed, 3000); });
   return { ok: true };
 }
 
@@ -437,7 +453,7 @@ export function replyContext(sid) {
   if (!s) return null;
   const f = follows.get(sid);
   if (f?.state === 'running') return null;
-  const task = db.prepare('SELECT prompt, ts FROM tasks WHERE session_id=? ORDER BY ts DESC LIMIT 1').get(sid);
+  const from = fromOf(sid), task = db.prepare('SELECT prompt, ts FROM tasks WHERE session_id=? ORDER BY ts DESC LIMIT 1').get(sid) || (from && { prompt: from.prompt, ts: from.at });
   const fu = kvGet('reply-follow:' + sid);
   const prompt = fu && fu.at > (task?.ts || 0) ? fu.prompt : task?.prompt;
   const file = db.prepare('SELECT file FROM transcripts WHERE session_id=? AND agent_id IS NULL LIMIT 1').get(sid)?.file;
@@ -449,6 +465,7 @@ export function replyContext(sid) {
 export function repliesAction(sid, action, b = {}) {
   if (action === 'ok') return ok(sid);
   if (action === 'merge') return merge(sid);
+  if (action === 'stop') return stopRun(sid);
   if (action === 'follow') return followUp(sid, b.note);
   if (action === 'allow') return allow(sid, b);
   if (action === 'perm') return setPerm(sid, b.mode);

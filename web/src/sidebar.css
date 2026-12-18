@@ -47,3 +47,10 @@
 .sd-row.need[aria-current] { background: rgba(210, 35, 42, 0.12); }
 @keyframes vz-call { 50% { background-color: rgba(210, 35, 42, 0.17); } }
 div.sd-row { cursor: default; }
+
+/* a fresh session under the one it went on from (nest.ts): further in, hung on an elbow */
+.sd-row.nest { position: relative; margin-left: calc(var(--nest) * 16px); }
+.sd-row.nest::before { content: ''; position: absolute; left: -9px; top: -4px; width: 9px; height: 23px; border: solid var(--line-2); border-width: 0 0 1px 1px; border-bottom-left-radius: 7px; pointer-events: none; }
+.sd-row.nest.more::after { content: ''; position: absolute; left: -9px; top: 12px; bottom: -2px; border-left: 1px solid var(--line-2); pointer-events: none; }
+.sd-from { display: block; margin-top: 4px; font-size: 12px; line-height: 1.35; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sd-row.need .sd-from { color: var(--text); }

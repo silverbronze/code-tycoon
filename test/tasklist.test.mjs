@@ -234,6 +234,6 @@ test('the last line of a task\'s page has a dot in the colour of its state', () 
 test('no bars above a conversation on the desktop: only a phone gets the header', () => {
   const src = f => readFileSync(new URL('../web/src/' + f, import.meta.url), 'utf8');
   assert.match(src('taskpage.ts'), /this\.phone \? this\.top : null/);
-  assert.match(src('chat.ts'), /this\.phone \? h\('div', \{ class: 'ch-head' \}/);
+  assert.match(src('chat.ts'), /this\.phone \? h\('header', \{ class: 'ph-top' \}/);
   assert.match(src('board.ts'), /one-task' \}, this\.convEl,/); // the conversation comes first
 });

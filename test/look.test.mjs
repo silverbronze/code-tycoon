@@ -31,7 +31,7 @@ test('no words under 12 px', () => {
 
 // regression: these boxes had only a placeholder, which is gone once something is typed
 test('boxes a screen reader could not name have a name', () => {
-  for (const [f, cls] of [['chat.ts', 'ch-input'], ['phone.ts', 'ph-text'], ['cityview.ts', 'search']]) {
+  for (const [f, cls] of [['chat.ts', 'bd-text'], ['docpage.ts', 'ch-input'], ['phone.ts', 'ph-text'], ['cityview.ts', 'search']]) {
     const box = read(f).split(`class: '${cls}'`)[1]?.slice(0, 260);
     assert.match(box || '', /'aria-label': '/, `${f} .${cls}`);
   }
@@ -55,7 +55,7 @@ test('no card has a red edge', () => {
   const bad = [];
   for (const f of ['board.css', 'phone.css', 'styles.css', 'permcard.css', 'taskpage.css'])
     for (const m of read(f).matchAll(/([^{}]+)\{([^{}]*)\}/g))
-      if (/\.(bd-item|ph-card|ph-task|task\.live|toast\.needs-you)(?![\w-])[^ ]*\s*(,|$)/.test(m[1].trim()) && /(border[\w-]*|box-shadow):[^;]*--red/.test(m[2])) bad.push(f + ' ' + m[1].trim());
+      if (/\.(bd-item|ls-one|task\.live|toast\.needs-you)(?![\w-])[^ ]*\s*(,|$)/.test(m[1].trim()) && /(border[\w-]*|box-shadow):[^;]*--red/.test(m[2])) bad.push(f + ' ' + m[1].trim());
   assert.deepEqual(bad, []);
 });
 
@@ -76,5 +76,27 @@ test('no menu marks the picked one with a bar', () => {
 test('the icons by a prompt box are bare and stand together, the buttons after them', () => {
   assert.match(read('styles.css'), /\.icon-btn \{[^}]*border: 0;[^}]*background: none;/);
   assert.match(read('voice.css'), /\.vc\.docked \.vc-btn \{[^}]*border: 0;[^}]*background: none;/);
-  assert.match(read('board.ts'), /this\.barOpts, this\.icons, h\('div', \{ class: 'tp-acts' \}/);
+  assert.match(read('foot.ts'), /p\.opts, p\.icons, h\('div', \{ class: 'tp-acts' \}, p\.acts\), p\.send/);
+  for (const f of ['board.ts', 'chat.ts']) assert.match(read(f), /fillFoot\(/); // a task's page and a session's: one box
+});
+
+// regression: Analytics draws the mic's slot once its data is here, after the page was announced; the
+// mic floated over the "30 days" button for up to a second
+test('Analytics calls the mic once its slot is there', () => {
+  assert.match(read('overview.ts'), /'vc-slot'[^\n]*\n\s*dispatchEvent\(new Event\('vz-view'\)\)/);
+});
+
+// regression: on the phone a line of the list had its state and project over the words, as far from its
+// own as from the next one's, and a big "Open session" button; the words were the first line only
+// ("For code tycoon:"), cut at the edge. The user, 2026-12-17: which words belong to which session?
+test('a phone\'s list is lines that are links: the words first, then where it stands', () => {
+  const row = read('listrow.ts');
+  assert.ok(row.indexOf("class: 'ls-title'") < row.indexOf("class: 'ls-meta'"));
+  assert.match(row, /l\.href \? arrow\('right'/);
+  assert.match(read('listrow.css'), /:not\(:first-child[^{]*\{ border-top: 1px solid/);
+  assert.match(read('listrow.css'), /\.ls-title \{[^}]*-webkit-line-clamp: 2/);
+  const board = read('board.ts'), lean = board.slice(board.indexOf('private row('), board.indexOf('// phone: an open task'));
+  assert.match(lean, /lineRow\(\{ title: name \|\| titleOf\(t\)[\s\S]*href: t\.pending \? null : taskHash\(t\.id\)/);
+  assert.doesNotMatch(lean.slice(lean.indexOf('!isOpen')), /openBtn/);
+  for (const f of ['board.ts', 'phone.ts']) assert.match(read(f), /lineRow\(/, f);
 });

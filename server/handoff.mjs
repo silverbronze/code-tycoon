@@ -10,6 +10,13 @@
 //             context size, compactions, an expired cache); when none is clear, one small model
 //             call reads the brief and the prompt. Unsure in the end = fresh (the user's pick).
 //
+// The session of a board task has the same choice (on its own page, web/src/board.ts, and here):
+// continue is the task's next turn, fresh a task of its own that goes on from it (board.mjs
+// createFrom), with a worktree, a merge and a ship like any other. A task that is not finished and
+// merged can only continue: a fresh one would start without its work.
+//
+// Which session came from which is kept (lineage.mjs, a task's `from`), so the lists nest them.
+//
 // The brief is written once per turn of the old session (kv `handoff-brief:<sid>`, keyed on the
 // session's last_ts) on the map model, from a digest of the conversation; with no model answer it
 // falls back to one built from the facts alone.
@@ -17,11 +24,14 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { db, kvGet, kvSet } from './db.mjs';
-import { runAgent, provider, isModelFor } from './llm.mjs';
+import { runAgent, provider, isModelFor, isPickable, providerOf, onClaude } from './llm.mjs';
+import { isEffort } from './models.mjs';
 import { readable } from './sessioncopy.mjs';
 import { conversation, MARK } from './conversation.mjs';
 import { toMode } from './permmodes.mjs';
-import { taskTurn, tellTask } from './board.mjs';
+import { taskTurn, tellTask, createFrom } from './board.mjs';
+import { cameFrom } from './lineage.mjs';
+import { holdRun, endRun } from './replies.mjs';
 
 const BIG = 150e3;         // context worth leaving behind
 const SMALL = 30e3;        // context cheap to keep
@@ -179,15 +189,21 @@ const runs = new Map();   // old sid -> { mode, state, newSid, prompt, at, error
 const byNew = new Map();  // new sid -> old sid (the page opens the new session before it exists)
 
 // the session of a board task goes on as the task itself (its steps, its branch, its state)
-const TASK_TURN = { mode: 'continue', why: 'this session is a task on your board', sure: true };
+const TASK_TURN = { mode: 'continue', why: 'this task is not finished and merged yet, so it goes on where it is', sure: true };
+// what this session's next prompts run on, when the user picked something else than its own model
+export const sessionModel = sid => { const m = kvGet('session-model:' + sid); return { model: m?.model && isPickable(m.model) ? m.model : null, effort: m?.effort || null }; };
+function keepModel(sid, { model, effort }) {
+  if (model === undefined && effort === undefined) return;
+  kvSet('session-model:' + sid, { model: model && isPickable(model) && onClaude(providerOf(model)) ? model : null, effort: isEffort(effort) ? effort : null });
+}
 
 export function preview(sid, prompt) {
   const sg = signals(sid);
   if (!sg) return { error: 'unknown session' };
   const task = sg.canResume && taskTurn(sid);
-  if (task) return { ...TASK_TURN, ctx: sg.ctx, canResume: true, run: runs.get(sid) || null, perm: task.mode };
+  if (task) return { ...(task.fresh ? decideRule({ prompt, ...sg }) : TASK_TURN), canFresh: task.fresh, ctx: sg.ctx, canResume: true, run: null, perm: task.mode, model: task.model, effort: task.effort };
   const d = decideRule({ prompt, ...sg });
-  return { ...d, ctx: sg.ctx, canResume: sg.canResume, run: runs.get(sid) || null, perm: kvGet('reply-perm:' + sid)?.full ? 'full' : toMode(kvGet('reply-perm:' + sid)?.mode) };
+  return { ...d, canFresh: true, ctx: sg.ctx, canResume: sg.canResume, ...sessionModel(sid), run: runs.get(sid) || null, perm: kvGet('reply-perm:' + sid)?.full ? 'full' : toMode(kvGet('reply-perm:' + sid)?.mode) };
 }
 
 // start building the brief while the user types, when fresh looks likely
@@ -198,24 +214,33 @@ export function warm(sid, prompt) {
 }
 
 // perm: the box's permissions mode (permmodes.mjs), kept for this session's next prompts too
-export async function send(sid, { prompt, mode = 'auto', perm = null } = {}) {
+// model, effort: what it runs on from now on (null: the session's own); left out, it stays as it was
+export async function send(sid, { prompt, mode = 'auto', perm = null, model, effort } = {}) {
   prompt = String(prompt || '').trim().slice(0, 8000);
   if (!prompt) return { error: 'write the prompt first' };
   const s = q.session.get(sid);
   if (!s) return { error: 'unknown session' };
   if (runs.get(sid)?.state === 'running') return { error: 'busy' };
   const sg = signals(sid);
-  const task = mode !== 'fresh' && sg.canResume && taskTurn(sid);
-  if (task) {
-    const r = tellTask(task.id, prompt, perm);
-    return r.error ? r : { ok: true, mode: 'continue', why: TASK_TURN.why, sid };
-  }
+  const task = taskTurn(sid);
+  if (task && !task.fresh && mode === 'fresh') return { error: 'this task is not finished and merged yet: a fresh session would start without its work' };
   let d;
-  if (mode === 'continue' || mode === 'fresh') d = { mode, why: 'your pick', sure: true };
+  if (task && !task.fresh) d = TASK_TURN;
+  else if (mode === 'continue' || mode === 'fresh') d = { mode, why: 'your pick', sure: true };
   else {
     d = decideRule({ prompt, ...sg });
     if (!d.sure) d = (await askModel((await briefFor(sid)).brief, prompt)) || d;
   }
+  if (task && (sg.canResume || d.mode === 'fresh')) {
+    if (d.mode === 'continue') {
+      const r = tellTask(task.id, prompt, perm);
+      return r.error ? r : { ok: true, mode: 'continue', why: d.why, sid, task: task.id };
+    }
+    const r = createFrom({ task: task.id, sid, title: clip(task.text.replace(/\s+/g, ' '), 140) },
+      { text: prompt, pid: task.pid, mode: toMode(perm || task.mode), autoRun: true, model: task.model, effort: task.effort });
+    return r.error ? r : { ok: true, mode: 'fresh', why: d.why, sid: null, task: r.task.id };
+  }
+  keepModel(sid, { model, effort });
   if (d.mode === 'continue') {
     if (!sg.canResume) return { error: 'this session can’t be resumed from here: start a fresh one' };
     const { followUp, setPerm, followMode } = await import('./replies.mjs');
@@ -237,12 +262,15 @@ async function startFresh(s, prompt, why, perm) {
   // our own id, so the page can open the new session right away (Claude Code only)
   const newSid = provider() === 'claude' ? randomUUID() : null;
   run.newSid = newSid;
-  if (newSid) { byNew.set(newSid, s.id); if (perm !== 'full') kvSet('reply-perm:' + newSid, { allow: [], mode: perm }); }
-  runAgent({ want: isModelFor(s.model) ? s.model : null, tools: 'task', perm, asker: newSid ? { kind: 'session', sid: newSid } : null, persist: true, sessionId: newSid,
-    name: clip(prompt.replace(/\s+/g, ' '), 60), budgetUsd: TASK_USD, cwd, timeoutMs: TASK_MS,
+  if (newSid) { byNew.set(newSid, s.id); cameFrom(newSid, { sid: s.id, title: s.title || f.title, prompt }); if (perm !== 'full') kvSet('reply-perm:' + newSid, { allow: [], mode: perm }); }
+  const own = sessionModel(s.id);
+  if (newSid && (own.model || own.effort)) kvSet('session-model:' + newSid, own);
+  runAgent({ want: own.model || (isModelFor(s.model) ? s.model : null), effort: own.effort, ...(own.model ? { prov: providerOf(own.model) } : null), tools: 'task', perm, asker: newSid ? { kind: 'session', sid: newSid } : null, persist: true, sessionId: newSid,
+    name: clip(prompt.replace(/\s+/g, ' '), 60), budgetUsd: TASK_USD, cwd, timeoutMs: TASK_MS, onSpawn: p => { if (newSid) holdRun(newSid, p); },
     prompt: handoffPrompt({ sid: s.id, title: s.title || f.title, brief, facts: f, prompt }) })
     .then(r => Object.assign(run, { state: 'done', newSid: r.sid || newSid }))
-    .catch(e => Object.assign(run, { state: 'failed', error: e.message }));
+    .catch(e => Object.assign(run, { state: 'failed', error: e.message }))
+    .finally(() => endRun(newSid));
   return { ok: true, mode: 'fresh', why, sid: newSid };
 }
 

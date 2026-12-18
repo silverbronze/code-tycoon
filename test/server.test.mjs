@@ -41,6 +41,19 @@ test('/api/version names the running commit', async () => {
   assert.ok('sha' in v);
 });
 
+// regression: code of an older build came back as the page itself, and a tap on a phone left open over a release did nothing
+test('a code file of an older build is 404, an address of the app is the app', async () => {
+  const r = await fetch(base + '/assets/chat-0ld.js');
+  assert.equal(r.status, 404);
+});
+
+// regression: a phone could not tell a socket that died in its sleep (web/src/line.ts)
+test('/ws answers a ping', async () => {
+  const ws = new WebSocket(base.replace('http', 'ws') + '/ws');
+  const got = await new Promise((yes, no) => { ws.onopen = () => ws.send('{"type":"ping"}'); ws.onmessage = e => { if (JSON.parse(e.data).type === 'pong') yes('pong'); }; ws.onerror = no; setTimeout(() => no(new Error('no answer')), 10e3).unref(); });
+  assert.equal(got, 'pong'); ws.close();
+});
+
 test('/api/projects answers with a list in an empty home', async () => {
   const r = await fetch(base + '/api/projects');
   assert.equal(r.status, 200);

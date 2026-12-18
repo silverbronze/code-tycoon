@@ -7,6 +7,7 @@ export interface Project {
   kind?: 'project' | 'folder'; why?: string;
 }
 // Share of the plan's weekly limit (server/planshare.mjs). mode 'api': no plan login, show dollars.
+import { BEAT, GRACE, Pulse, WRITE_GRACE, cut } from './line';
 import type { ModelData, ModelGroup, ModelOption, ProjectModel } from './modelchoice';
 export interface PlanUsage {
   mode: 'plan' | 'api' | 'unknown'; plan?: string | null; percent?: number; start?: number; resets?: number; cost?: number;
@@ -111,7 +112,7 @@ export interface Trends {
     buckets: { label: string; n: number }[]; priciest: TrendSession[] };
 }
 export interface Coach { days: number; pid: string | null; since: number; totals: CoachRoll; projects: (CoachRoll & { id: string; name: string })[]; sessions: CoachSession[]; at: number }
-export interface OpenSession extends LiveSession { project: string | null; tracked: boolean }
+export interface OpenSession extends LiveSession { project: string | null; tracked: boolean; from?: Kin | null }
 export interface ProcGroup { n: number; mem: number; cpu: number }
 export interface PulseT {
   open: number; needs: number; tracked: number; summarizer: { enabled: boolean; running: boolean; total: number; done: number };
@@ -277,7 +278,7 @@ export interface BoardTask {
   route: { how: 'named' | 'model' | 'you' | 'none' | 'error'; why: string; conf?: number; picks: { pid: string; name: string; why: string }[] } | null;
   mode: PermMode; autoRun: boolean; state: BoardState;
   // the model and effort level picked for it (null: the project's model, the CLI's level)
-  model?: string | null; effort?: string | null; runs: BoardRun[]; sid: string | null; cost: number;
+  model?: string | null; effort?: string | null; from?: Kin | null; runs: BoardRun[]; sid: string | null; cost: number;
   asks: BoardAsk[]; summary: string | null; error: string | null; open: number;
   // tldr: one line on what was done; seen: false while a finished task has not been looked at (unread.ts)
   tldr?: string | null; seen?: boolean;
@@ -346,6 +347,7 @@ export type ReplyMerge =
   | { kind: 'main'; branch: string; files: string[]; count: number; can: boolean; landed?: boolean }
   | { kind: 'none'; why: string; can: false };
 export type Reply = {
+  from?: Kin | null;
   sid: string; pid: string; project: string; title: string | null; prompt: string; at: number;
   text: string | null; cwd: string | null; branch: string | null; merge: ReplyMerge; merging: boolean;
   follow: { state: 'running' | 'done' | 'failed'; prompt: string; at: number; error: string | null;
@@ -385,8 +387,13 @@ export type ConvMsg =
 // the next prompt from a session's page (server/handoff.mjs)
 export type NextMode = 'auto' | 'continue' | 'fresh';
 export type NextPreview = { mode: 'continue' | 'fresh'; why: string; sure: boolean; ctx: number; canResume: boolean; perm?: PermMode;
+  canFresh?: boolean; // false: a task that is not finished and merged can only go on where it is
+  model?: string | null; effort?: string | null; // picked for what it runs next; null: its own
   run: { mode: string; state: 'running' | 'done' | 'failed'; newSid: string | null; prompt: string; at: number; error: string | null } | null; error?: string };
+// the session a fresh one went on from, or one that went on from this: a board task when it has one
+export type Kin = { task: string | null; sid: string | null; title: string };
 export type Conversation = {
+  from?: Kin | null; next?: Kin[]; stop?: boolean; // stop: it runs from here, so it can be stopped here
   session: { id: string; pid: string; project: string | null; title: string | null; cwd: string | null; branch: string | null; model: string | null;
     entrypoint: string | null; first: number | null; last: number | null; source: 'transcript' | 'index';
     // a board task's session in an untracked project: read from its file, in no other list
@@ -398,10 +405,12 @@ export type Doc = { path: string; name: string; kind: 'md' | 'text' | 'html' | '
 
 export const api = {
   nextPreview: (sid: string, prompt: string, warm = false) => get<NextPreview>(`/api/session/${enc(sid)}/next?prompt=${enc(prompt.slice(0, 2000))}${warm ? '&warm=1' : ''}`),
-  sendNext: async (sid: string, prompt: string, mode: NextMode, perm: PermMode) => {
-    const r = await post(`/api/session/${enc(sid)}/next`, { prompt, mode, perm }), d = await r.json();
+  // run: the model and effort picked for it (left out: as it was)
+  sendNext: async (sid: string, prompt: string, mode: NextMode, perm: PermMode, run: { model?: string | null; effort?: string | null } = {}) => {
+    const r = await post(`/api/session/${enc(sid)}/next`, { prompt, mode, perm, ...run }), d = await r.json();
     if (!r.ok || d.error) throw new Error(d.error || String(r.status));
-    return d as { ok: true; mode: 'continue' | 'fresh'; why: string; sid: string | null };
+    // task: a board task's session went on as that task, or as a new one (fresh)
+    return d as { ok: true; mode: 'continue' | 'fresh'; why: string; sid: string | null; task?: string };
   },
   doc: (sid: string, path: string, ver?: number) => get<Doc | { same: true }>(`/api/doc?sid=${enc(sid)}&path=${enc(path)}${ver ? '&ver=' + ver : ''}`),
   docRaw: (sid: string, path: string) => `/api/doc?sid=${enc(sid)}&path=${enc(path)}&raw=1`,
@@ -443,7 +452,7 @@ export const api = {
     if (!r.ok) throw new Error(d.error || String(r.status));
     return d as { ok: boolean };
   },
-  replyAction: async (sid: string, action: 'ok' | 'merge' | 'follow' | 'allow' | 'perm', b: Record<string, unknown> = {}) => {
+  replyAction: async (sid: string, action: 'ok' | 'merge' | 'follow' | 'allow' | 'perm' | 'stop', b: Record<string, unknown> = {}) => {
     const r = await post(`/api/replies/${enc(sid)}/${action}`, b), d = await r.json();
     if (!r.ok) throw new Error(d.error || String(r.status));
     return d as { ok: boolean; done?: string };
@@ -465,6 +474,7 @@ export const api = {
   boardLite: (pid?: string) => get<Board>(`/api/board?${pid ? `pid=${enc(pid)}&` : ''}lite=1`),
   // every installed CLI's models and effort levels, and what this project's tasks run on by default
   taskModels: (pid: string) => get<ModelData>('/api/board/models?pid=' + enc(pid)),
+  sessionModels: (pid: string, sid: string) => get<ModelData>('/api/board/models?pid=' + enc(pid) + '&sid=' + enc(sid)),
   connectOpenRouter: async (key: string, pid: string | null) => {
     const r = await post('/api/board/models/openrouter' + (pid ? '?pid=' + enc(pid) : ''), { key }), d = await r.json();
     if (!r.ok) throw new Error(d.error || String(r.status));
@@ -541,24 +551,47 @@ export class Live {
   private pid: string | null = null;
   private quiet = false;
   private retry = 500;
+  // a socket can be dead and say it is open (line.ts): no answer, and a new one takes its place, with
+  // everything that waited on the old line asked again
+  private pulse = new Pulse(() => this.send({ type: 'ping' }), () => { cut(Date.now()); this.renew(); });
+  private hid = 0;
   constructor() {
     this.connect();
-    // a phone suspends the page in the background and the socket usually dies with it: on the
-    // way back, reconnect at once instead of waiting out the backoff
+    // a phone suspends the page in the background and its connections usually die with it
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && this.ws && this.ws.readyState > 1) { this.retry = 500; clearTimeout(this.again); this.connect(); }
+      if (document.visibilityState !== 'visible') { this.hid = Date.now(); return; }
+      this.woke(this.hid ? Date.now() - this.hid : 0);
     });
+    addEventListener('online', () => this.woke(60e3)); // another network: the old connections are gone
+    setInterval(() => { if (document.visibilityState === 'visible' && this.ws?.readyState === 1) this.pulse.ask(); }, BEAT);
   }
+  // back on screen after `ms`
+  private woke(ms: number) {
+    // reconnect at once instead of waiting out the backoff
+    if (this.ws && this.ws.readyState > 1) this.renew();
+    else if (this.ws?.readyState === 1) this.pulse.ask(GRACE);
+    if (ms < 3000) return;
+    const at = Date.now();
+    setTimeout(() => cut(at), GRACE);
+    if (ms >= 30e3) setTimeout(() => cut(at, true), WRITE_GRACE);
+  }
+  private renew() { this.retry = 500; clearTimeout(this.again); this.connect(); }
+  private send(o: unknown) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(o)); }
   private again = 0;
   private connect() {
+    const old = this.ws;
     const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
     this.ws = ws;
-    ws.onopen = () => { this.retry = 500; this.subscribe(this.pid, this.quiet); this.handlers.forEach(h => h({ type: 'connected' })); };
-    ws.onmessage = e => { const m = JSON.parse(e.data); this.handlers.forEach(h => h(m)); };
-    ws.onclose = () => { if (this.ws !== ws) return; this.handlers.forEach(h => h({ type: 'disconnected' })); this.again = window.setTimeout(() => this.connect(), this.retry = Math.min(this.retry * 2, 8000)); };
+    this.pulse.stop();
+    if (old && old.readyState <= 1) old.close(); // its handlers see that it is not the one any more
+    // an attempt made while there was no network can hang as well
+    const slow = setTimeout(() => { if (this.ws === ws && ws.readyState === 0) this.connect(); }, 20e3);
+    ws.onopen = () => { clearTimeout(slow); if (this.ws !== ws) return; this.retry = 500; this.subscribe(this.pid, this.quiet); this.send({ type: 'ping' }); this.handlers.forEach(h => h({ type: 'connected' })); };
+    ws.onmessage = e => { if (this.ws !== ws) return; const m = JSON.parse(e.data); this.pulse.heard(m.type === 'pong'); if (m.type !== 'pong') this.handlers.forEach(h => h(m)); };
+    ws.onclose = () => { clearTimeout(slow); if (this.ws !== ws) return; this.pulse.stop(); this.handlers.forEach(h => h({ type: 'disconnected' })); this.again = window.setTimeout(() => this.connect(), this.retry = Math.min(this.retry * 2, 8000)); };
   }
   // quiet: a page without a map, which needs no map events (server/index.mjs QUIET_OK)
-  subscribe(pid: string | null, quiet = false) { this.pid = pid; this.quiet = quiet; if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ type: 'subscribe', pid, quiet })); }
+  subscribe(pid: string | null, quiet = false) { this.pid = pid; this.quiet = quiet; this.send({ type: 'subscribe', pid, quiet }); }
   on(h: Handler) { this.handlers.push(h); return () => { this.handlers = this.handlers.filter(x => x !== h); }; }
 }
 export const live = new Live();

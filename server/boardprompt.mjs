@@ -3,9 +3,11 @@
 // one-line note, and the JSON report at the end of a reply is left out (the board shows it).
 // The wordings are board.mjs's (firstPrompt, stepPrompt, followUp, cutShortPrompt, a failed ship).
 const OPEN = "You are working on a task from the user's task board.";
+export const GOES_ON = 'This task goes on from an earlier session:';
 // where the board's instructions start: today's, and those of sessions from before 2026-12-17
 const RULES = ['Answer as you would in any session with the user:', 'Do as much of the task as you can on your own,'];
 const AFTER_TASK = [
+  GOES_ON,
   'The user wrote this on the Analytics page of Code Tycoon,',
   "This is a question about the user's projects as a whole,",
   'The user asked for this same change in ',
@@ -34,7 +36,14 @@ function answered(block) {
   return { said: said.join('\n\n') || null, notes };
 }
 
-// null: not a board prompt. Else { text: your words or null, notes: [one-liners] }
+// the earlier session a task goes on from, and its brief
+function handedOver(s) {
+  const i = s.lastIndexOf('\n\n' + GOES_ON);
+  const m = i >= 0 && / "([^"\n]*)" \(([^)\n]*)\)[\s\S]*?<brief>\n([\s\S]*)\n<\/brief>/.exec(s.slice(i));
+  return m ? { from: m[2], title: m[1], brief: m[3].trim() } : null;
+}
+
+// null: not a board prompt. Else { text: your words or null, notes: [one-liners], from: the session it goes on from }
 export function boardTurn(text) {
   const s = String(text || '');
   if (s.startsWith(OPEN)) {
@@ -44,9 +53,10 @@ export function boardTurn(text) {
     // the last one: the task's own words may quote the board's
     const end = Math.max(...RULES.map(r => task.lastIndexOf('\n\n' + r)));
     if (end >= 0) task = task.slice(0, end);
+    const from = handedOver(task);
     for (const m of AFTER_TASK) { const k = task.indexOf('\n\n' + m); if (k >= 0) task = task.slice(0, k); }
     const note = stepNote(s.slice(i + 8 + Math.max(end, 0)));
-    return { text: task.trim() || null, notes: note ? [note] : [] };
+    return { text: task.trim() || null, notes: note ? [note] : [], ...(from ? { from } : null) };
   }
   const note = stepNote(s);
   if (s.startsWith('The user answered what you left for them:\n')) {

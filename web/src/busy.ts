@@ -170,7 +170,7 @@ function idle(busy: boolean) { document.documentElement.classList.toggle('vz-bus
 
 // The instant answer to a press: a ripple spreading from where the pointer went down, drawn in
 // an overlay clipped to the control (never inside it, see morph() above), in its text colour.
-const PRESS = CONTROL + ', summary, [data-key][tabindex], .ph-card, .ph-task.link, .ph-prow';
+const PRESS = CONTROL + ', summary, [data-key][tabindex], .ph-prow';
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function press(e: PointerEvent) {
   if (e.button !== 0 || !(e.target instanceof Element)) return;

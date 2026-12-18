@@ -14,13 +14,17 @@ import { permSwitch, permHint, permDefault, rememberPerm, type PermMode } from '
 import { modelPick, taskModelPick } from './modelpick';
 import { effortLabel, usualModel, type ModelData } from './modelchoice';
 import { chatHash, sessionOf, foldReply, phoneReply, showsAsWorking } from './phonelist';
-import { barOf, nextOf, termOf, isOf, ofTask, STATE, canMerge, chipOf, dotOf, queuedLine, canDelete, canClose, shipBusy, shipNowTip, stuck, unmerged, waits, stopAsk, hasDetails, planShown, LAND, landOf, landOfAll, landOfReply } from './taskstate';
+import { NextPick } from './nextmode';
+import { fillFoot } from './foot';
+import { kinKey, nestUnder } from './nest';
+import { titleOf, barOf, nextOf, termOf, isOf, ofTask, STATE, canMerge, chipOf, dotOf, queuedLine, canDelete, canClose, shipBusy, shipNowTip, stuck, unmerged, waits, stopAsk, hasDetails, planShown, LAND, landOf, landOfAll, landOfReply } from './taskstate';
 import { askStop, recheckStop, stopButton } from './stopask';
 import { withoutSessions } from './sessiontasks';
 import { pickAuto, sugBox, type SugCand } from './autosug';
 import { enterSends, sendTip, SEND_KEY } from './enter';
 import { keepDraft, stash, unstash } from './drafts';
-import { homeless } from './sidelist';
+import { endOf, homeless } from './sidelist';
+import { lineRow } from './listrow';
 import './board.css';
 import { cityHash, taskHash } from './routes';
 import { arrived, notSent } from './opentask';
@@ -127,12 +131,15 @@ export class BoardPanel {
   task: BoardTask | null = null;
   get loaded() { return !!this.data; }
 
+  // the phone's home: a line is a link to the task's or session's own page, nothing opens in the list but a fan-out
+  private get pages() { return !!this.opts.phone && !this.opts.analytics; }
+
   // what is open here, for the page to bring back after a reload or on Back (place.ts)
   kept() { return { done: this.showDone, open: [...this.open], info: [...this.infoOpen], unfolded: [...this.unfolded] }; }
   keep(s: { done?: boolean; open?: string[]; info?: string[]; unfolded?: string[] } | null | undefined) {
     if (!s) return;
     this.showDone = !!s.done;
-    for (const k of s.open || []) this.open.add(k);
+    for (const k of s.open || []) if (!this.pages || k.startsWith('fan:')) this.open.add(k);
     for (const k of s.info || []) this.infoOpen.add(k);
     for (const k of s.unfolded || []) this.unfolded.add(k);
   }
@@ -146,6 +153,11 @@ export class BoardPanel {
   private barTop = h('div', { class: 'tp-sug' });
   private barOpts = h('div', { class: 'tp-opts' });
   private barStop = h('div', { class: 'tp-stop' });
+  private barHint = h('div', {});
+  private next: NextPick | null = null;
+  private nextAt = ''; // the turn `next` looked at
+  // finished and merged: only then can a fresh session go on from it (handoff.mjs)
+  private get goesOn() { const t = this.task; return !!t && t.state === 'done' && !!t.sid && !!t.pid && !unmerged(t) && !t.pending; }
   private barMerge = h('div', {}); // its work is not in the main folder, and why
   private icons = h('div', { class: 'box-icons' }); // mic, Attach, git: in one run, before the buttons
   private git: GitChip | null = null; // where its folder stands in git
@@ -200,8 +212,10 @@ export class BoardPanel {
     if (opts.task) {
       this.convEl.dataset.conv = opts.task;
       this.convEl.append(this.jumpBtn);
-      this.barEl.append(this.barAim, h('div', { class: 'tp-box' }, this.barMerge, this.text, this.barTop, h('div', { class: 'tp-row' }, this.barOpts, this.icons, h('div', { class: 'tp-acts' }, this.barStop), this.addBtn)), sendTip(), this.addErr);
-      this.text.rows = 1;
+      fillFoot(this.barEl, { aim: this.barAim, merge: this.barMerge, text: this.text, sug: this.barTop, opts: this.barOpts, icons: this.icons, acts: this.barStop, send: this.addBtn, hint: this.barHint, err: this.addErr });
+      // where its next turn goes: on in its session, or a fresh one as a task of its own
+      this.next = new NextPick(() => this.task?.sid || null, () => this.text.value, () => this.drawBar());
+      this.text.addEventListener('input', () => { if (this.goesOn) this.next!.typed(); });
       // Tab in the empty box takes the suggested follow-up
       this.text.addEventListener('keydown', e => {
         if (e.key !== 'Tab' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || this.text.value.trim() || !this.barSug) return;
@@ -368,7 +382,11 @@ export class BoardPanel {
     const t = this.task;
     if (!t) return;
     const to = this.asksHere.find(x => x.key === this.aim), b = this.bar(t), key = t.id + ':note', busy = this.busy.has(key), set = this.busy.has(t.id);
-    this.addBtn.textContent = b.sendText && promptOf(this.text) ? b.sendText : b.send;
+    const pick = b.kind === 'follow' && this.goesOn && this.next?.pv?.canFresh ? this.next : null;
+    if (this.goesOn && this.next && this.nextAt !== `${t.sid}:${t.runs.length}`) { this.nextAt = `${t.sid}:${t.runs.length}`; this.next.load(); }
+    this.addBtn.textContent = this.sendingNext ? 'Sending…' : pick?.to === 'fresh' ? 'Start fresh' : b.sendText && promptOf(this.text) ? b.sendText : b.send;
+    if (this.sendingNext) morph(this.barHint, thinking('send:' + t.id, pick?.to === 'continue' ? 'Sending your prompt' : 'Deciding where it goes'));
+    else morph(this.barHint, h('span', {}, pick ? pick.line(false).text : ''));
     // a stopped task goes on without a word too; everything else needs one
     this.addBtn.disabled = busy || b.kind === 'wait' || !(b.bare || b.kind === 'follow' && t.state !== 'done') && !promptOf(this.text) && !notReady(this.text);
     this.addErr.textContent = this.errors.get(key) || this.errors.get(t.id) || '';
@@ -389,6 +407,7 @@ export class BoardPanel {
     morph(this.barTop, promptOf(this.text) ? null : take);
     morph(this.barOpts, t.pending ? null : [
       permSwitch(t.mode, m => this.act(t, 'mode', { mode: m }), { disabled: set, scope: t.state === 'running' ? (t.live ? 'for this task, from now on' : 'for this task, from its next run') : 'for this task and its follow-ups' }),
+      pick ? pick.button(set || busy) : null,
       this.taskModel(t, set)]);
   }
   private bar(t: BoardTask) {
@@ -415,11 +434,31 @@ export class BoardPanel {
       if (text && this.errors.has(to.key)) this.giveBack(to.key, text);
       return;
     }
+    // Auto, or a fresh session: the server decides and says where it went
+    const pick = b.kind === 'follow' && this.goesOn && this.next?.pv?.canFresh ? this.next : null;
+    if (pick && !(pick.sure && pick.to === 'continue')) { await this.sendNext(t, pick, text, typed, key); return; }
     if (b.kind === 'say') await this.act(t, 'say', { text }, key); else await this.act(t, 'again', { note: text }, key);
     if (this.errors.has(key)) { if (this.disposed) stash(this.draftKey, typed); return; } // its tab was left meanwhile
     // what was typed while it was on its way stays
     this.text.value = this.text.value === typed ? '' : this.text.value.startsWith(typed) ? this.text.value.slice(typed.length).trimStart() : this.text.value;
     clearFiles(this.text); this.fitText(); this.drawBar();
+  }
+
+  private sendingNext = false;
+  private async sendNext(t: BoardTask, pick: NextPick, text: string, typed: string, key: string) {
+    this.busy.add(key); this.errors.delete(key); this.sendingNext = true; this.drawBar();
+    let to: string | null = null;
+    try {
+      const r = await api.sendNext(t.sid!, text, pick.mode, t.mode);
+      if (r.mode === 'fresh' && r.task) to = r.task;
+    } catch (e) { this.errors.set(key, (e as Error).message); }
+    this.busy.delete(key); this.sendingNext = false;
+    if (this.errors.has(key)) { if (this.disposed) stash(this.draftKey, typed); else this.drawBar(); return; }
+    this.text.value = this.text.value === typed ? '' : this.text.value.startsWith(typed) ? this.text.value.slice(typed.length).trimStart() : this.text.value;
+    clearFiles(this.text);
+    if (this.disposed) return; // its tab was left meanwhile: the sidebar shows what started
+    this.fitText(); this.drawBar();
+    if (to) location.hash = taskHash(to);
   }
 
   // what is typed and not sent, for when this page is built again (drafts.ts); never what is on its way
@@ -696,7 +735,8 @@ export class BoardPanel {
 
   // A finished turn of one of your own sessions: what you asked, its last message, and
   // OK (seen) / Merge (commit, and merge a worktree's branch) / a follow-up to the same session.
-  private replyItem(r: Reply) {
+  // page: as a line of a list that links to its session
+  private replyItem(r: Reply, page = false) {
     const key = 'reply:' + r.sid, busy = this.busy.has(key) || r.merging;
     const running = r.follow?.state === 'running';
     const asks = running ? [] : r.follow?.asks || [];
@@ -715,13 +755,15 @@ export class BoardPanel {
     const send = async () => { const v = this.said(note, 'reply:' + r.sid); if (v == null) return; await this.replyAct(r, 'follow', { note: v }); this.sent(note, 'reply:' + r.sid); };
     const open = () => { location.hash = '#/p/' + encodeURIComponent(r.pid) + '/chat/' + encodeURIComponent(r.sid); };
     const land = needsAnswer(r.text) ? null : landOfReply(r);
-    // phone: the title only (the project and what you asked); a tap unfolds the reply and its buttons
+    // phone: what it is about and where it stands; a press opens its page, or (Needs you) the reply and its buttons
     const phone = !!this.opts.phone;
-    if (phone && foldReply({ asks: asks.length, running, failed: !!r.follow?.error, draft: !!this.drafts.get(key)?.trim(), error: this.errors.has(key) }, this.unfolded.has(key)))
-      return h('div', { class: 'bd-item reply folded' + (this.marks && !running && replyUnread(r) ? ' unread' : ''), 'data-key': key },
-        h('button', { class: 'bd-fold', 'aria-expanded': 'false', title: 'Show the whole reply, OK, Commit and a follow-up', onclick: () => { this.unfolded.add(key); this.render(); } },
-          h('span', { class: 'bd-proj' }, land ? statePill(['done', LAND[land.at]], land) : null, r.project, this.marks && !running && replyUnread(r) ? unreadDot() : null), h('span', { class: 'bd-fask' }, short(r.prompt, 140))),
+    if (phone && foldReply({ asks: asks.length, running, failed: !!r.follow?.error, draft: !!this.drafts.get(key)?.trim(), error: this.errors.has(key) }, !page && this.unfolded.has(key))) {
+      const unread = this.marks && !running && replyUnread(r);
+      return h('div', { class: (page ? 'bd-task-row lean' : 'bd-item reply folded') + (unread ? ' unread' : ''), 'data-key': key },
+        lineRow({ title: titleOf({ text: r.title || r.prompt }), full: r.prompt.slice(0, 300), state: page ? ['done', land ? LAND[land.at] : 'Finished'] : ['needs-you', 'Needs you'], land: page ? land : null, project: r.project, when: ago(r.at), unread,
+          ...(page ? { href: chatHash(r.pid, r.sid) } : { press: () => { this.unfolded.add(key); this.render(); } }) }),
         this.err(key));
+    }
     return h('div', { class: 'bd-item reply' + (running ? ' running' : ''), 'data-key': key },
       h('div', { class: 'bd-ihead' }, h('span', { class: 'bd-tag' + (asks.length ? ' alarm' : '') }, running ? 'Working' : asks.length ? 'Allow?' : 'Reply'), h('span', { class: 'bd-proj' }, r.project),
         h('span', { class: 'bd-task', title: r.prompt }, short(r.prompt, 140)), h('span', { class: 'bd-part', title: new Date(r.at).toLocaleString() }, ago(r.at))),
@@ -1190,11 +1232,17 @@ export class BoardPanel {
       const unread = this.marks ? done.flat().filter(taskUnread) : [], newReps = this.marks ? reps.filter(replyUnread) : [];
       // the home lists a task that waits on you under Needs you only
       const rows = this.opts.analytics ? active : active.filter(e => showsAsWorking(e.map(t => ({ waits: waits(t), finished: finished(t) }))));
-      return { rows: [...going, ...rows.map(show)], fin: n ? h('div', { class: 'ph-fin' + (this.showDone ? ' open' : ''), 'data-key': 'finished' },
-        h('button', { class: 'ph-fin-h', 'aria-expanded': String(this.showDone), onclick: () => { this.showDone = !this.showDone; this.render(); } },
+      // a fresh session's task under the one it went on from
+      const nested = (l: BoardTask[][]) => nestUnder(l, e => 't:' + e[0].id, e => kinKey(e[0].from)).flat().map(n => {
+        const el = show(n.row);
+        if (n.depth) { el.classList.add('nest'); if (n.more) el.classList.add('more'); el.style.setProperty('--nest', String(n.depth)); }
+        return el;
+      });
+      return { rows: [...going, ...nested(rows)], fin: n ? h('div', { class: 'ph-fin' + (this.showDone ? ' open' : ''), 'data-key': 'finished' },
+        h('button', { class: 'ph-fin-h', 'data-key': 'fin-h', 'aria-expanded': String(this.showDone), onclick: () => { this.showDone = !this.showDone; this.render(); } },
           'Finished', unread.length + newReps.length ? unreadDot() : null, h('span', { class: 'ph-fin-n' }, n), arrow(this.showDone)),
         this.showDone && unread.length + newReps.length ? h('div', { class: 'ph-fin-all' }, readAllButton(unread.length + newReps.length, () => this.see(unread, newReps))) : null,
-        ...(this.showDone ? [...reps.map(r => this.replyItem(r)), ...done.map(show)] : [])) : null };
+        this.showDone ? h('div', { class: 'ls', 'data-key': 'fin-in', 'data-fold': 'fin-h' }, ...reps.map(r => this.replyItem(r, true)), ...nested(done)) : null) : null };
     }
     return { fin: null, rows: [
       ...going,
@@ -1235,9 +1283,17 @@ export class BoardPanel {
     const acts = this.fanActs(ts, key, busy), fresh = this.marks && ts.every(isFinished) && ts.some(taskUnread);
     const strip = h('div', { class: 'bd-fan-strip' }, ...ts.map(t => h('span', { class: 'bd-fan-p ' + t.state,
       title: `${t.project}: ${STATE[t.state]}${t.tldr ? '. ' + t.tldr : t.error ? '. ' + t.error : ''}` }, landIcon(landOf(t)), t.project || '?')));
+    const state: [string, string] = [st, st === 'done' && land && land.at !== 'none' ? LAND[land.at] : STATE[st]];
+    const toggle = () => { if (isOpen) this.open.delete(key); else this.open.add(key); this.render(); };
+    if (this.opts.phone) return h('div', { class: 'bd-task-row bd-fan lean ' + st + (isOpen ? ' open' : '') + (fresh ? ' unread' : ''), 'data-key': key },
+      lineRow({ title: titleOf(ts[0]), state, land, project: `${ts.length} projects`, when: ago(Math.max(...ts.map(endOf))), unread: fresh, open: isOpen, press: toggle,
+        more: [counts.length > 1 ? h('span', { class: 'ls-meta' }, line) : null] }),
+      isOpen ? h('div', { class: 'bd-fan-in', 'data-key': key + ':in', 'data-fold': key },
+        acts.some(Boolean) ? h('div', { class: 'bd-acts' }, ...acts) : null, ...ts.map(t => this.row(t, t.project || '?'))) : null,
+      this.err(key));
     return h('div', { class: 'bd-task-row bd-fan ' + st + (isOpen ? ' open' : '') + (fresh ? ' unread' : ''), 'data-key': key },
-      h('div', { class: 'bd-main', onclick: () => { if (isOpen) this.open.delete(key); else this.open.add(key); this.render(); } },
-        statePill([st, st === 'done' && land && land.at !== 'none' ? LAND[land.at] : STATE[st]], land),
+      h('div', { class: 'bd-main', onclick: toggle },
+        statePill(state, land),
         h('span', { class: 'bd-proj' }, `${ts.length} projects`, fresh ? unreadDot() : null),
         h('div', { class: 'bd-body' }, h('div', { class: 'bd-text-1' }, short(ts[0].text, 160)), h('div', { class: 'bd-line' }, line), strip),
         h('span', { class: 'bd-meta' }, cost ? spend(cost) : '', h('i', {}, ago(Math.max(...ts.map(t => t.updated))))),
@@ -1324,21 +1380,19 @@ export class BoardPanel {
       : t.error ? t.error : t.summary || (t.state === 'ready' ? 'Press Run to start a session' : '');
   }
 
-  private row(t: BoardTask) {
-    const busy = this.busy.has(t.id), isOpen = this.open.has(t.id);
+  // name: what the line says instead of the task's words (a fan-out's lines differ only by project)
+  private row(t: BoardTask, name?: string) {
+    const busy = this.busy.has(t.id), isOpen = !this.pages && this.open.has(t.id);
     const acts = [this.openBtn(t, t.state === 'running' ? 'chip go' : 'chip'), ...this.actsOf(t, busy), this.watchBtn(t)];
     const N = t.steps.length, line = this.lineOf(t);
     const stage = startStage(t), fresh = t.pending ? ' sending' : '', unread = this.marks && taskUnread(t);
     const toggle = t.pending ? null : () => { if (isOpen) this.open.delete(t.id); else this.open.add(t.id); this.render(); };
-    // phone: the state, project and title only; a tap opens the rest (status line, buttons, details)
+    // phone: what it is about and where it stands; a press opens its own page (on Analytics: the rest, under it)
     if (this.opts.phone && !isOpen) return h('div', { class: 'bd-task-row lean ' + t.state + fresh + (unread ? ' unread' : ''), 'data-key': 'row:' + t.id },
-      h('div', { class: 'bd-main', 'aria-expanded': 'false', onclick: toggle },
-        statePill(chipOf(t), landOf(t)),
-        h('span', { class: 'bd-proj' }, t.project || '—', unread ? unreadDot() : null),
-        h('div', { class: 'bd-body' }, h('div', { class: 'bd-text-1' }, short(t.text.split('\n')[0], 120)),
-          // until its session starts: what is happening to it right now
-          stage ? h('div', { class: 'bd-line bd-going' }, thinking(t.id, stage), h('span', {}, stage)) : null),
-        this.openBtn(t, 'chip bd-open')),
+      lineRow({ title: name || titleOf(t), full: t.text.slice(0, 300), state: chipOf(t), land: landOf(t), project: name ? null : t.project || '—', unread,
+        when: t.pending ? '' : ago(isFinished(t) ? endOf(t) : t.created), ...(this.pages ? { href: t.pending ? null : taskHash(t.id) } : { press: toggle }),
+        // until its session starts: what is happening to it right now
+        more: [stage ? h('div', { class: 'bd-line bd-going' }, thinking(t.id, stage), h('span', {}, stage)) : null] }),
       this.err(t.id));
     // phone: an open task is taller than the screen, so its way back stays pinned under the header
     const shut = () => {
@@ -1477,7 +1531,7 @@ export class BoardPanel {
   }
 
   private offView: () => void;
-  dispose() { removeEventListener('vz-models', this.onModels); this.git?.dispose(); this.offDraft(); this.disposed = true; this.offSent(); this.off(); this.offView(); this.stopTick(); for (const c of this.convs.values()) c.dispose(); this.convs.clear(); this.el.remove(); }
+  dispose() { this.next?.dispose(); removeEventListener('vz-models', this.onModels); this.git?.dispose(); this.offDraft(); this.disposed = true; this.offSent(); this.off(); this.offView(); this.stopTick(); for (const c of this.convs.values()) c.dispose(); this.convs.clear(); this.el.remove(); }
 }
 
 function mergeLine(t: BoardTask) {

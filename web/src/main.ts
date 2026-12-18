@@ -1,6 +1,8 @@
 import './fonts';
 import './styles.css';
 import './notify';
+import { api, live } from './api';
+import { guardFetch, loadedOr } from './line';
 import { installBusy, busyWhile } from './busy';
 import { installBeat } from './beat';
 import { Voice } from './voice';
@@ -15,6 +17,7 @@ import { installMotion, turnPage } from './motion';
 import { installScrollHold } from './util';
 import { lastPage, notePage } from './place';
 
+window.fetch = guardFetch(window.fetch.bind(window)); // no request waits for good on a dead line (line.ts); before busy.ts wraps it
 installBusy(); // press ripple + working sweep + ✓/✕ on any clicked control (busy.ts)
 installBeat(); // the fade of running labels survives redraws (beat.ts)
 installScrollHold(); // no redraw while the reader scrolls (util.ts)
@@ -38,6 +41,12 @@ const desktopCity = () => import('./cityview').then(m => m.CityView);
 const chatView = () => import('./chat').then(m => m.ChatView);
 const docPage = () => import('./docpage').then(m => m.DocPage);
 
+// the code of a page; gone with an older version of the app: the app is loaded anew (line.ts)
+// (no line at all: the page is opened once there is one)
+let missed = false;
+const code = <T>(p: Promise<T>) => busyWhile(loadedOr(p, () => location.reload(), { there: api.version }).catch(e => { missed = true; throw e; }));
+live.on(m => { if (m.type === 'connected' && missed) { missed = false; route(); } });
+
 // The addresses: routes.ts (projects) and analytics.ts. The city and the maps are desktop views.
 async function route() {
   // #/analytics[/<tab>]: every number, project and city (overview.ts); a phone stays on its home
@@ -45,7 +54,7 @@ async function route() {
   if (tab && !isPhone()) {
     if (viewKind === 'analytics' && view) { (view as any).showTab?.(tab); return; }
     const my = ++seq;
-    const Kind: any = await busyWhile(desktopOverview());
+    const Kind: any = await code(desktopOverview());
     if (my !== seq) return;
     show(() => new Kind(app, tab), null, 'analytics');
     return;
@@ -64,7 +73,7 @@ async function route() {
     const id = 'doc:' + doc.sid + ':' + doc.path;
     if (viewPid === id && viewKind === 'doc' && view) return;
     const my = ++seq;
-    const Kind = await busyWhile(docPage());
+    const Kind = await code(docPage());
     if (my === seq) show(() => new Kind(app, doc.sid, doc.path), id, 'doc');
     return;
   }
@@ -74,12 +83,12 @@ async function route() {
   // the home and the project page are the same plain pages on every screen (phone.ts); the
   // numbers are in Analytics, and a project's city and maps have their own address (routes.ts)
   const key = r?.page === 'chat' ? 'chat' : r?.page === 'city' && !phone ? 'city' : pid ? PhoneProject : PhoneHome;
-  // on the desktop each session is a tab, with a page of its own
-  const id = key === 'chat' && !phone ? pid + '\n' + sid : pid;
+  // each session has a page of its own
+  const id = key === 'chat' ? pid + '\n' + sid : pid;
   if (id && id === viewPid && key === viewKind) { if (sid) view?.focusWhenReady?.(sid); return; }
   if (!pid && viewPid === null && key === viewKind && view) return;
   const my = ++seq;
-  const Kind: any = key === 'chat' ? await busyWhile(chatView()) : key === 'city' ? await busyWhile(desktopCity()) : key;
+  const Kind: any = key === 'chat' ? await code(chatView()) : key === 'city' ? await code(desktopCity()) : key;
   if (my !== seq) return; // another route started while this one loaded
   show(() => pid ? new Kind(app, pid, sid) : new Kind(app), id, key);
 }
