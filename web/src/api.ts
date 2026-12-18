@@ -403,7 +403,18 @@ export type Conversation = {
 };
 export type Doc = { path: string; name: string; kind: 'md' | 'text' | 'html' | 'pdf' | 'image' | 'other'; size: number; mtime: number; text?: string; cut?: boolean; pid: string | null };
 
+// a shell on this PC (server/terminal.mjs, termpage.ts)
+export type Term = { id: string; cwd: string; shell: string; started: number; pty: boolean; exited: { code: number | null; at: number } | null; title: string };
+
 export const api = {
+  // a new terminal in the folder of a task, a session or a project (none: the home)
+  openTerm: async (at: { task?: string; sid?: string; pid?: string; cwd?: string; title?: string; type?: string } = {}) => {
+    const r = await post('/api/terms', at), d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || String(r.status));
+    return d.term as Term;
+  },
+  terms: () => get<{ terms: Term[] }>('/api/terms'),
+  closeTerm: (id: string) => fetch('/api/terms/' + enc(id), { method: 'DELETE' }),
   nextPreview: (sid: string, prompt: string, warm = false) => get<NextPreview>(`/api/session/${enc(sid)}/next?prompt=${enc(prompt.slice(0, 2000))}${warm ? '&warm=1' : ''}`),
   // run: the model and effort picked for it (left out: as it was)
   sendNext: async (sid: string, prompt: string, mode: NextMode, perm: PermMode, run: { model?: string | null; effort?: string | null } = {}) => {

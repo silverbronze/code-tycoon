@@ -44,6 +44,7 @@ import { voiceStatus, voiceCommand } from './voice.mjs';
 import { saveAttachment, ATTACH_MAX } from './attach.mjs';
 import { accountLimits, accountLimitsNow } from './limits.mjs';
 import { startTunnel, tunnelStatus, reloadTunnel } from './tunnel.mjs';
+import { openTerm, closeTerm, listTerms, termOf, attachTerm } from './terminal.mjs';
 import { startUpdates, updateStatus } from './update.mjs';
 import { startSignin, signinState, savedAccount, signOut, DEFAULT_RELAY } from './connect.mjs';
 import { onSync, syncStatus, setSync, syncSoon, syncProject, rebaseNow } from './gitsync.mjs';
@@ -550,6 +551,19 @@ const server = http.createServer(async (req, res) => {
         const dirs = task ? taskFolders(task) : sid ? foldersOfSession(sid) || sessionFolders(sid) : null;
         return dirs ? send(res, 200, await (u.searchParams.get('trees') ? gitTreesOf(dirs, taskOfFolder) : gitStatusOf(dirs)), req) : send(res, 404, { error: 'not found' }, req);
       }
+      // terminals on this PC (terminal.mjs): GET the open ones, POST { task | sid | pid | cwd } = a new
+      // shell in that folder, DELETE /<id> = close it; typing goes over the /term WebSocket
+      if (parts[1] === 'terms') {
+        if (req.method === 'GET') return parts[2] ? send(res, ...((t => t ? [200, { term: t }] : [404, { error: 'not found' }])(termOf(parts[2]))), req) : send(res, 200, { terms: listTerms() }, req);
+        if (req.method === 'DELETE' && parts[2]) return send(res, closeTerm(parts[2]) ? 200 : 404, {}, req);
+        if (req.method !== 'POST') return send(res, 405, { error: 'GET, POST or DELETE' }, req);
+        if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
+        const b = JSON.parse(await readBody(req) || '{}') || {};
+        const root = b.pid ? db.prepare('SELECT root FROM projects WHERE id=?').get(b.pid)?.root : null;
+        const dirs = b.task ? taskFolders(b.task) : b.sid ? foldersOfSession(b.sid) || sessionFolders(b.sid) : root ? [root] : b.cwd ? [b.cwd] : [];
+        const cwd = (dirs || []).find(d => { try { return fs.statSync(d).isDirectory(); } catch { return false; } });
+        return send(res, 200, { term: await openTerm({ cwd, title: typeof b.title === 'string' ? b.title.slice(0, 80) : '', type: typeof b.type === 'string' ? b.type.slice(0, 500) : '', cols: b.cols, rows: b.rows }) }, req);
+      }
       // the next prompt from a session's page (handoff.mjs): GET = what Auto would do (?warm=1 starts
       // the brief), POST { prompt, mode: auto | continue | fresh } = send it
       if (parts[1] === 'session' && parts[2] && parts[3] === 'next') {
@@ -862,8 +876,16 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-const wss = new WebSocketServer({ server, path: '/ws', verifyClient: ({ req }) => allowed(req) });
-wss.on('error', () => {}); // ws re-emits the http server's errors; handled on `server` below
+// two WebSocket addresses on one server: the live feed (/ws) and the terminals (/term?id=,
+// terminal.mjs); each server is told only its own upgrades, or one would refuse the other's
+const wss = new WebSocketServer({ noServer: true });
+const termWss = new WebSocketServer({ noServer: true });
+server.on('upgrade', (req, socket, head) => {
+  const p = (req.url || '').split('?')[0];
+  if (!allowed(req) || (p !== '/ws' && p !== '/term')) { socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n'); return socket.destroy(); }
+  if (p === '/ws') return wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
+  termWss.handleUpgrade(req, socket, head, ws => attachTerm(ws, new URL(req.url, 'http://x').searchParams.get('id') || ''));
+});
 wss.on('connection', ws => {
   clients.add(ws);
   ws.on('message', m => { try { const j = JSON.parse(m); if (j.type === 'subscribe') { ws.pid = j.pid || null; ws.quiet = !!j.quiet; } else if (j.type === 'ping') ws.send('{"type":"pong"}'); } catch {} });

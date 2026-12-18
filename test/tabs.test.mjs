@@ -54,6 +54,10 @@ test('the sidebar opens in the page', () => {
   assert.doesNotMatch(readFileSync(new URL('../web/src/sidebar.ts', import.meta.url), 'utf8'), /_blank/);
 });
 
+test('an open terminal has a tab; the address that makes a new one does not', () => {
+  assert.deepEqual(['#/term/ab12', '#/term'].map(tabKey), ['term:ab12', null]);
+});
+
 // regression: the bar's bottom border ran under the open tab, cutting it off from its page
 test('the open tab runs into its page, no line between them', () => {
   const css = readFileSync(new URL('../web/src/tabs.css', import.meta.url), 'utf8');

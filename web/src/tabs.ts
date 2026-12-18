@@ -14,6 +14,9 @@ export type TabInfo = Map<string, { title: string; need: boolean; works: boolean
 
 const TITLE = 'vz-title';
 export const titleTab = (hash: string, title: string) => window.dispatchEvent(new CustomEvent(TITLE, { detail: { hash, title } }));
+// a page that ends its own thing (a terminal) closes its tab, and the page goes where closing it would
+const SHUT = 'vz-shut';
+export const shutTab = (hash: string) => window.dispatchEvent(new CustomEvent(SHUT, { detail: { hash } }));
 
 export class Tabs {
   el = h('nav', { class: 'tabs', 'aria-label': 'Open tabs' });
@@ -28,6 +31,7 @@ export class Tabs {
     this.tabs = readTabs(kept);
     host.prepend(this.el);
     window.addEventListener(TITLE, e => { const { hash, title } = (e as CustomEvent).detail; this.set(nameTab(this.tabs, hash, title)); });
+    window.addEventListener(SHUT, e => { const t = this.tabs[tabAt(this.tabs, (e as CustomEvent).detail.hash)]; if (t) this.close(t); });
     onSent(e => {
       if (!('settled' in e)) return;
       const was = taskHash(e.settled);
@@ -62,7 +66,7 @@ export class Tabs {
     const cur = tabKey(this.at);
     morph(this.el, h('a', { class: 'tb tb-home', 'data-key': 'home', href: '#/', 'aria-current': cur ? null : 'page' }, 'Home'), ...this.tabs.map(t => {
       const k = tabKey(t.hash)!, i = this.info.get(k), r = projectRoute(t.hash);
-      const title = i?.title || t.title || (k.startsWith('task:') ? 'Task' : k.startsWith('doc:') ? tail(docRoute(t.hash)!.path.replace(/\\/g, '/'), 1) : r?.page === 'chat' ? 'Session' : tail(r!.pid, 1));
+      const title = i?.title || t.title || (k.startsWith('task:') ? 'Task' : k.startsWith('term:') ? 'Terminal' : k.startsWith('doc:') ? tail(docRoute(t.hash)!.path.replace(/\\/g, '/'), 1) : r?.page === 'chat' ? 'Session' : tail(r!.pid, 1));
       if (title !== t.title) { t.title = title; named = true; }
       return h('div', { class: 'tb' + (i?.need ? ' need' : i?.works ? ' works' : ''), 'data-key': 'tab:' + k, 'aria-current': k === cur ? 'page' : null },
         h('a', { href: t.hash, title: title + (i?.need ? '\nNeeds you' : ''), onauxclick: (e: MouseEvent) => { if (e.button === 1) { e.preventDefault(); this.close(t); } } }, title),

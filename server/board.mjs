@@ -418,7 +418,7 @@ Answer as you would in any session with the user: your reply is what they read, 
 - Nothing wakes you up after this turn: wait for every subagent and background command before you end it.${shipNote(t)}
 
 After your reply, as the very last thing, add this JSON for the board (the user does not see it, so nothing may stand only there):
-{"status": "done" | "needs-you" | "failed", "tldr": "the result in 12 words at most", "summary": "what you did and what is left, 2 sentences at most", "answer": true if the task asked a question and this reply answers it, else false, "asks": [{"kind": "decision" | "secret" | "action" | "info" | "approval", "question": "one clear question", "why": "what it blocks", "options": ["short choice"]}]}
+{"status": "done" | "needs-you" | "failed", "tldr": "the result in 12 words at most", "summary": "what you did and what is left, 2 sentences at most", "answer": true if the task asked a question and this reply answers it, else false, "asks": [{"kind": "decision" | "secret" | "action" | "info" | "approval", "question": "one clear question", "why": "what it blocks", "options": ["short choice"], "cmd": "only for an action they must do at a console (a login, a 2FA code, a prompt): the command, run for them in a terminal of the app"}]}
 "asks" is what you leave for the user, [] when nothing; with any, the status is "needs-you".`;
 }
 
@@ -707,7 +707,9 @@ function run(t, retry = true) {
       const stepOf = x => did.includes(Number(x?.step)) ? Number(x.step) : has(Number(x?.step)) && t.steps.find(s => s.n === Number(x.step)).state !== 'done' ? Number(x.step) : mine;
       const asks = (Array.isArray(j?.asks) ? j.asks : []).filter(a => a && a.question).slice(0, 8).map(a => ({
         id: newId(), run: rec.n, step: stepOf(a), kind: ASK_KINDS.has(a.kind) ? a.kind : 'info', question: String(a.question).slice(0, 600), why: String(a.why || '').slice(0, 400),
-        options: (Array.isArray(a.options) ? a.options : []).map(o => String(o).slice(0, 80)).filter(Boolean).slice(0, 5), answer: null }));
+        options: (Array.isArray(a.options) ? a.options : []).map(o => String(o).slice(0, 80)).filter(Boolean).slice(0, 5), answer: null,
+        // an action at a console: its card opens a terminal with the command typed in (termopen.ts)
+        ...(a.kind === 'action' && typeof a.cmd === 'string' && a.cmd.trim() ? { cmd: a.cmd.trim().slice(0, 500) } : {}) }));
       // a command the user denied live (perms.mjs) is answered already: not a question again
       const said = new Set(t.liveDenied || []);
       t.liveDenied = [];

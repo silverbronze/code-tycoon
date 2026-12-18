@@ -3,7 +3,7 @@
 /* the line under the bar is its background, so the open tab (as tall as the bar, page-coloured) covers it and runs into its page, as in Chrome */
 #app.with-tabs { --tabs: 42px; }
 #app.with-tabs > .tabs { display: flex; }
-#app.with-tabs > :is(.phone, .chat) { top: var(--tabs); }
+#app.with-tabs > :is(.phone, .chat, .termpage) { top: var(--tabs); }
 .tb { flex: 0 1 220px; min-width: 96px; display: flex; align-items: center; border-radius: 9px 9px 0 0; color: var(--muted); font-size: 13px; }
 .tb:hover { background: rgba(0, 0, 0, 0.05); }
 .tb[aria-current] { background: var(--bg); color: var(--text); box-shadow: 0 0 0 1px var(--line); clip-path: inset(-1px -1px 0); }
