@@ -21,13 +21,13 @@ export function sendTip() {
   return el;
 }
 
-// the round send button of a new-task box: an arrow up, its words only for screen readers and the
+// the send button of a new-task box: a short "Go!" (the user, 2026-12-18), its longer words only for screen readers and the
 // tooltip (styles.css .send-go), so the box reads as a box to write in, not a row of buttons
 export function sendArrow(btn: HTMLElement, label: string) {
   btn.classList.add('send-go');
   btn.setAttribute('aria-label', label);
   btn.title = `${label} (${SEND_KEY})`;
-  btn.innerHTML = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 16V4M4.5 9.5 10 4l5.5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  btn.textContent = 'Go!';
   return btn;
 }
 

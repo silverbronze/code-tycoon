@@ -57,6 +57,7 @@ import { conversation, conversationVersion } from './conversation.mjs';
 import { scanFolders } from './scan.mjs';
 import { gitStatusOf, gitTreesOf } from './gitstatus.mjs';
 import { gitAct } from './gitact.mjs';
+import { browseDir, addProject, removeProject } from './projlist.mjs';
 import { preview as previewHandoff, warm as warmHandoff, send as sendNext, pendingConversation } from './handoff.mjs';
 
 // Shared secret the hook sends, so no web page can post fake activity to /hook.
@@ -749,6 +750,17 @@ const server = http.createServer(async (req, res) => {
         }
         return send(res, 200, { alerts: listAlerts(u.searchParams.get('pid')) }, req);
       }
+      // the task box's project list (projlist.mjs): browse folders, add one, take one off
+      if (parts[1] === 'browse' && req.method === 'GET') {
+        const r = browseDir(u.searchParams.has('dir') ? u.searchParams.get('dir') : null);
+        return send(res, r.error ? 400 : 200, r, req);
+      }
+      if (parts[1] === 'projects' && parts[2] === 'add' && parts.length === 3 && req.method === 'POST') {
+        if (!/^application\/json/.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'json only' }, req);
+        const r = addProject(JSON.parse(await readBody(req) || '{}').root);
+        if (!r.error) refreshProjectNames();
+        return send(res, r.error ? 400 : 200, r, req);
+      }
       const pid = parts[2];
       if (parts[1] === 'projects' && pid) {
         const proj = db.prepare('SELECT * FROM projects WHERE id=?').get(pid);
@@ -765,6 +777,12 @@ const server = http.createServer(async (req, res) => {
             });
           }
           return send(res, 202, { ok: true }, req);
+        }
+        // off the task box's list; nothing is deleted
+        if (parts[3] === 'remove' && req.method === 'POST') {
+          const r = removeProject(pid);
+          if (!r.error) refreshProjectNames();
+          return send(res, r.error ? 400 : 200, r, req);
         }
         if (parts[3] === 'untrack' && req.method === 'POST') {
           setTracked(pid, false); cities.delete(pid);
