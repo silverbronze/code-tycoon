@@ -14,7 +14,9 @@ export type Fold = {
   words: string; add: number; del: number; ends: [number, Ended][];
   dot: 'live' | 'ok' | 'bad' | 'warn' | 'none';
 };
-export type Item = { kind: 'msg'; m: ConvMsg; i: number } | { kind: 'fold'; fold: Fold };
+export type Item = { kind: 'msg'; m: ConvMsg; i: number; reply?: boolean } | { kind: 'fold'; fold: Fold }
+  // a finished turn: all it did before its last words, as one line (finished())
+  | { kind: 'work'; key: string; fold: Fold; items: Item[]; said: number };
 
 // in the order the line names them; rank: which ones stay when there are more than four kinds
 type Kind = { did: string; does?: string; tried?: string; one: string; many?: string; rank: number };
@@ -162,5 +164,32 @@ export function foldTurns(msgs: ConvMsg[], live: boolean, from = 0): Item[] {
     out.push({ kind: 'msg', m, i: from + i });
   });
   flush(true);
+  return out;
+}
+
+// A finished turn reads as a message received (the user, 2026-12-18): your prompt, one line for
+// everything it did on the way ("Read 9 files, edited 3 files, ran 12 commands · 4 messages"), then
+// its last words, the reply, set apart. The line opens to the work as it was. The turn still being
+// worked on (live, the last one) and a turn that ended in calls, not words, stay as they are.
+export function finished(items: Item[], live: boolean): Item[] {
+  const out: Item[] = [], turns: Item[][] = [[]];
+  for (const it of items) {
+    if (it.kind === 'msg' && (it.m.k === 'user' || it.m.k === 'handoff')) turns.push([it]); else turns[turns.length - 1].push(it);
+  }
+  turns.forEach((t, n) => {
+    const head = t[0]?.kind === 'msg' && (t[0].m.k === 'user' || t[0].m.k === 'handoff') ? 1 : 0;
+    let j = t.length - 1;
+    while (j >= head && t[j].kind === 'msg' && (t[j] as any).m.k === 'note') j--;
+    const last = t[j];
+    if ((live && n === turns.length - 1) || j < head || last.kind !== 'msg' || last.m.k !== 'text') { out.push(...t); return; }
+    const body = t.slice(head, j);
+    out.push(...t.slice(0, head));
+    if (body.length > 1) {
+      const steps = body.flatMap(b => b.kind === 'fold' ? b.fold.steps : []);
+      const first = body[0], key = 'w:' + (first.kind === 'msg' ? keyOf(first.m, first.i) : first.kind === 'fold' ? first.fold.key : first.key);
+      out.push({ kind: 'work', key, fold: makeFold(steps, key, false), items: body, said: body.filter(b => b.kind === 'msg' && b.m.k === 'text').length });
+    } else out.push(...body);
+    out.push({ ...last, reply: true }, ...t.slice(j + 1));
+  });
   return out;
 }

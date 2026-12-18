@@ -104,9 +104,14 @@ test('a phone\'s list is lines that are links: the words first, then where it st
 // regression: Claude's messages in the middle of the work had the same grey dot and the same black
 // text as the commands around them, so a message worth reading looked like one more step
 test("Claude's words stand apart from the work", () => {
-  const css = read('conv.css');
+  const css = read('conv.css').replace(/\/\*[\s\S]*?\*\//g, '');
   const rule = sel => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(m => (m[1].trim() === sel || m[1].split(',').some(s => s.trim() === sel))).map(m => m[2]).join(';');
   for (const sel of ['.cv-fold', '.cv-head', '.tm-cmd']) assert.match(rule(sel), /color: var\(--cv-quiet\)/, sel);
-  assert.match(rule(':is(.cv-list, .ch-list, .cv-turn) > .cv-text::before'), /background: var\(--text\)/);
+  assert.match(rule(':is(.cv-list, .ch-list, .cv-turn, .cv-did) > .cv-text::before'), /background: var\(--text\)/);
   assert.doesNotMatch(rule('.cv-text'), /color: var\(--cv-quiet\)/);
+  // regression: a finished turn's reply read as one more step of the work, on the rail like the calls
+  const reply = rule(':is(.cv-list, .ch-list, .cv-turn) > .cv-text.cv-reply');
+  assert.match(reply, /background: none/);
+  assert.match(reply, /border-top: 1px solid var\(--line\)/);
+  assert.match(rule(':is(.cv-list, .ch-list, .cv-turn) > .cv-text.cv-reply::before'), /content: none/);
 });

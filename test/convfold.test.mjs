@@ -1,7 +1,7 @@
 // A conversation folded the way VS Code folds it (web/src/convfold.ts, server/boardprompt.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { foldTurns, foldWords, makeFold, endWords, liveWords, keepRead, callArg, cutRows, resultWords, elapsed } from '../web/src/convfold.ts';
+import { foldTurns, finished, foldWords, makeFold, endWords, liveWords, keepRead, callArg, cutRows, resultWords, elapsed } from '../web/src/convfold.ts';
 import { boardTurn, withoutReport } from '../server/boardprompt.mjs';
 import { analyticsNote } from '../server/askanalytics.mjs';
 import { parseConversation } from '../server/conversation.mjs';
@@ -42,6 +42,25 @@ test('a call without an answer runs while the session works, and was stopped oth
   // an earlier turn's unanswered call is not the one running now
   assert.equal(foldTurns([...msgs, say('x'), T('Read', 'b')], true)[0].fold.live, null);
   assert.equal(liveWords(T('Write')), 'Writing a file…');
+});
+
+// regression: a finished turn's last words read as one more step after all the work above them
+test('a finished turn is the prompt, one line for its work, and its reply', () => {
+  const user = text => ({ k: 'user', ts: 1, text });
+  const msgs = [user('go'), T('Read', 'a.ts'), say('Looking.'), T('Edit', 'a.ts', { add: 4 }), T('Bash', 'test'), say('All done: fixed it.'), { k: 'note', ts: 1, text: 'Compacted' },
+    user('and then?'), T('Read', 'b.ts'), say('Still on it')];
+  const shape = items => items.map(i => i.kind === 'work' ? `work:${i.fold.words}·${i.said}` : i.kind === 'fold' ? 'fold' : (i.reply ? 'reply:' : '') + i.m.text);
+  // while it works the last turn stays as it goes; the one before is folded
+  assert.deepEqual(shape(finished(foldTurns(msgs, true), true)), ['go', 'work:Read a file, ran a command, edited a file·1', 'reply:All done: fixed it.', 'Compacted', 'and then?', 'fold', 'Still on it']);
+  const done = finished(foldTurns(msgs, false), false);
+  assert.deepEqual(shape(done).slice(4), ['and then?', 'fold', 'reply:Still on it']); // one line of work is not folded again
+  assert.equal(done[1].fold.add, 4);
+  assert.deepEqual(shape(done[1].items), ['fold', 'Looking.', 'fold']);
+  // a turn that ended in calls has no reply to set apart
+  assert.deepEqual(shape(finished(foldTurns([user('go'), say('hm'), T('Read', 'a')], false), false)), ['go', 'hm', 'fold']);
+  // the key holds when earlier messages load
+  assert.equal(finished(foldTurns(msgs.slice(7), false, 7), false)[0].m.text, 'and then?');
+  assert.equal(finished(foldTurns(msgs, false), false)[1].key, finished(foldTurns(msgs.slice(0), false, 0), false)[1].key);
 });
 
 test('a lone thought reads as its length; keys hold when earlier messages load', () => {
