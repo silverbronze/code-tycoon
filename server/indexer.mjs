@@ -240,7 +240,9 @@ export async function backfillResults(pid, discovered) {
 const COUNT_COL ={ read: 0, search: 0, write: 1, cmd: 2, touch: -1, remote: 3, spawn: 4 };
 
 // Index new bytes of one transcript. Returns the new items (for live fan-out).
-export function indexFile(pid, f, slug) {
+// opts.until (a Date.now() deadline) stops after the chunk in which it passed, the rest is read on the next call
+// (the result has more: true); opts.chunk reads smaller pieces. Only the catch-up uses them.
+export function indexFile(pid, f, slug, opts = {}) {
   if (isCodexFile(f)) return indexForeignFile(pid, f, slug, 'codex');
   if (isGeminiFile(f)) return indexForeignFile(pid, f, slug, 'gemini');
   const { sid: sessionId, agentId } = claudeIds(f), isSub = !!agentId;
@@ -261,8 +263,9 @@ export function indexFile(pid, f, slug) {
       try { agentMeta = JSON.parse(fs.readFileSync(f.replace(/\.jsonl$/, '.meta.json'), 'utf8')); } catch { agentMeta = {}; }
     }
     st.insSess.run(sessionId, pid, null, null);
+    const chunk = opts.chunk || CHUNK;
     while (pos < size) {
-      const len = Math.min(CHUNK, size - pos);
+      const len = Math.min(chunk, size - pos);
       const buf = Buffer.alloc(len);
       fs.readSync(fd, buf, 0, len, pos);
       pos += len;
@@ -326,6 +329,7 @@ export function indexFile(pid, f, slug) {
         }
         st.putT.run(f, slug, pid, sessionId, agentId, consumedTo, size, null);
       });
+      if (opts.until != null && Date.now() >= opts.until && pos < size) { fresh.more = true; break; }
     }
   } finally { fs.closeSync(fd); }
   return fresh;
@@ -483,7 +487,7 @@ export function indexProject(pid, discovered, onProgress) {
 // grew is asked of the disk beside the thread (grownFiles), only those are read, and the
 // server answers requests between files. Every restart (each board change to server/) used
 // to answer pages in 6-10 s for about a minute while all of it ran in one go.
-export async function catchUp(pid, discovered, onProgress, { slice = 30 } = {}) {
+export async function catchUp(pid, discovered, onProgress, { slice = 30, chunk = 1 << 20 } = {}) {
   const p = discovered.get(pid);
   if (!p) return { files: 0, fresh: 0 };
   const offsets = new Map(db.prepare('SELECT file, offset FROM transcripts WHERE project_id=?').all(pid).map(r => [r.file, r.offset]));
@@ -492,7 +496,13 @@ export async function catchUp(pid, discovered, onProgress, { slice = 30 } = {}) 
   const files = p.files.filter(f => grown.has(f.file) || isCodexFile(f.file) || isGeminiFile(f.file)).sort((a, b) => (a.file.includes('subagents') ? 1 : 0) - (b.file.includes('subagents') ? 1 : 0));
   let done = 0, fresh = 0, t0 = Date.now();
   for (const f of files) {
-    fresh += indexFile(pid, f.file, f.slug).length;
+    // a file that grew a lot is read a piece at a time too, the server answering between pieces
+    for (;;) {
+      const got = indexFile(pid, f.file, f.slug, { chunk, until: t0 + slice });
+      fresh += got.length;
+      if (!got.more) break;
+      await new Promise(r => setImmediate(r)); t0 = Date.now();
+    }
     done++;
     if (onProgress) onProgress(done, files.length);
     if (Date.now() - t0 > slice) { await new Promise(r => setImmediate(r)); t0 = Date.now(); }

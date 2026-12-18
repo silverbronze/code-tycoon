@@ -12,7 +12,7 @@ import { CODEX_DIRS, isCodexFile, codexCwd, codexSlug } from './codex.mjs';
 import { startCopies } from './sessioncopy.mjs';
 import { GEMINI_DIR, isGeminiFile, geminiCwd, geminiSlug } from './gemini.mjs';
 import crypto from 'node:crypto';
-import { discover, indexFile, indexProject, catchUp, listProjects, setTracked, setProjectName, trackedSet, refreshProjectAgg, backfillUsage, backfillResults, backfillCoach, repriceUsage } from './indexer.mjs';
+import { discover, indexFile, catchUp, listProjects, setTracked, setProjectName, trackedSet, refreshProjectAgg, backfillUsage, backfillResults, backfillCoach, repriceUsage } from './indexer.mjs';
 import { buildCity, invalidateScan, KIND_INDEX, KINDS } from './citymap.mjs';
 import { onHook, onTranscriptItems, onLive, openSessions, trackPlace, syncFromDb, sessions, listAlerts, dismissAlerts, alertOnce, decorateSessions, touchSession } from './live.mjs';
 import { sessionHealth, checkSession, review, insights, look, cosmetics, setCosmetic, taskFlags, weekly, fileHistory } from './analytics.mjs';
@@ -787,10 +787,17 @@ const server = http.createServer(async (req, res) => {
           setTracked(pid, true);
           if (!indexing.has(pid)) {
             indexing.set(pid, { done: 0, total: 1 });
-            setImmediate(() => {
-              try { indexProject(pid, discover(), (d, n) => indexing.set(pid, { done: d, total: n })); backfillUsage(pid).catch(e => console.warn('[usage]', e.message)); backfillResults(pid).then(() => backfillCoach(pid)).then(resetCoach).catch(e => console.warn('[results]', e.message)); }
+            // the folder list on a thread, then the catch-up a slice at a time: indexing a whole
+            // project in one go (discover() + indexProject) froze every page for as long as it took
+            (async () => {
+              try {
+                await rescan();
+                await catchUp(pid, discovered, (d, n) => indexing.set(pid, { done: d, total: n }));
+                backfillUsage(pid, discovered).catch(e => console.warn('[usage]', e.message));
+                backfillResults(pid, discovered).then(() => backfillCoach(pid, discovered)).then(resetCoach).catch(e => console.warn('[results]', e.message));
+              } catch (e) { console.warn('[index]', e.message); }
               finally { indexing.delete(pid); cities.delete(pid); broadcast({ type: 'indexed', pid }); schedulePump(); }
-            });
+            })();
           }
           return send(res, 202, { ok: true }, req);
         }

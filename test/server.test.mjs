@@ -8,6 +8,9 @@ import { spawn } from 'node:child_process';
 import { HOME, REPO } from './helpers.mjs';
 
 const SID = '11111111-2222-4333-8444-555555555555';
+// a second project, tracked by the last test (the search tests want findme the only one)
+const TRACK_SID = '11111111-2222-4333-8444-666666666666', TRACK_DIR = path.join(HOME, '.claude', 'projects', '-home-x-trackme');
+const trackLine = (content, extra = {}) => JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), cwd: '/home/x/trackme', sessionId: TRACK_SID, message: { role: 'user', content }, ...extra }) + '\n';
 let proc, base, log = '';
 const freePort = () => new Promise(res => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
 
@@ -16,6 +19,8 @@ before(async () => {
   const chats = path.join(HOME, '.claude', 'projects', '-home-x-findme');
   fs.mkdirSync(chats, { recursive: true });
   fs.writeFileSync(path.join(chats, SID + '.jsonl'), JSON.stringify({ type: 'user', timestamp: new Date().toISOString(), cwd: '/home/x/findme', sessionId: SID, message: { role: 'user', content: 'paint the zeppelin' } }) + '\n');
+  fs.mkdirSync(TRACK_DIR, { recursive: true });
+  fs.writeFileSync(path.join(TRACK_DIR, TRACK_SID + '.jsonl'), trackLine('hello'));
   const port = await freePort();
   base = `http://127.0.0.1:${port}`;
   const cwd = path.join(HOME, 'server-cwd'); // the PowerShell sampler drops a cache folder into the cwd
@@ -215,4 +220,23 @@ test('a terminal opened with a command has it typed in, not run', async () => {
   });
   assert.ok(got); ws.close();
   await fetch(base + '/api/terms/' + term.id, { method: 'DELETE' });
+});
+
+// tracking a project indexes it beside the pages (rescan + catchUp); it used to run discover() + indexProject in one synchronous go
+test('tracking a project indexes it in the background, and the server keeps answering', async () => {
+  const pid = '/home/x/trackme';
+  assert.equal((await fetch(base + `/api/projects/${encodeURIComponent(pid)}`)).status, 200, 'the project of the chat on disk is known');
+  // grown while untracked: the catch-up after tracking must read it
+  fs.appendFileSync(path.join(TRACK_DIR, TRACK_SID + '.jsonl'), trackLine('count the gears', { uuid: 'tr1', origin: { kind: 'human' } }));
+  const r = await fetch(base + `/api/projects/${encodeURIComponent(pid)}/track`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+  assert.equal(r.status, 202);
+  const until = Date.now() + 20e3;
+  let row;
+  while (Date.now() < until) {
+    row = (await (await fetch(base + `/api/projects/${encodeURIComponent(pid)}`)).json()).project;
+    if (row?.prompts > 0) break;
+    await new Promise(res => setTimeout(res, 200));
+  }
+  assert.ok(row?.prompts > 0, 'the chat was indexed: ' + JSON.stringify(row).slice(0, 300));
+  assert.doesNotMatch(log, /\[index\]|TypeError|ReferenceError/);
 });
