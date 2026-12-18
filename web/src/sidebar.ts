@@ -13,7 +13,7 @@ import { foldOf, sideList, threads, type SideRow } from './sidelist';
 import type { Nested } from './nest';
 import { tabKey } from './tablist';
 import { chatHash } from './phonelist';
-import { taskHash } from './routes';
+import { historyHash, taskHash } from './routes';
 import type { TabInfo } from './tabs';
 import { notify } from './notify';
 import { Place } from './place';
@@ -141,7 +141,7 @@ export class TaskSidebar {
     morph(this.needEl, l.needs.length ? [this.head('Needs you', l.needs.length), h('div', { class: 'sd-needs', 'data-key': 'needs' }, ...l.needs.map(r => this.row(r, true)))] : null);
     keepBelow(this.list, () => morph(this.list,
       l.working.length ? [this.head('Working', l.working.length), ...th.working.flatMap(t => this.thread(t, true))] : null,
-      l.finished.length ? [this.head('Finished', l.finished.length, unread ? readAllButton(unread, () => this.readAll(), 'sd-all') : null), ...fin.flatMap(t => this.thread(t, false))] : null,
+      l.finished.length ? [this.head(h('a', { class: 'sd-hl', href: historyHash, title: 'All finished tasks and sessions, by day, with search', 'aria-current': this.current === 'history' ? 'page' : null }, 'Finished'), l.finished.length, unread ? readAllButton(unread, () => this.readAll(), 'sd-all') : null), ...fin.flatMap(t => this.thread(t, false))] : null,
       more > 0 ? h('button', { class: 'chip sd-more', 'data-key': 'more', onclick: () => { this.shown += PAGE; this.draw(); } }, `Show older (${more})`) : null,
       l.needs.length + l.working.length + l.finished.length ? null : h('p', { class: 'sd-none', 'data-key': 'none' }, 'No tasks yet.')));
     this.place.back();
@@ -168,7 +168,7 @@ export class TaskSidebar {
   }
   // older ones that "Show older" still hides too
   private readAll() { this.markRows([...this.rows.values()].filter(r => r.unread)); this.draw(); }
-  private head(title: string, n: number, act: HTMLElement | null = null) { return h('h2', { class: 'sd-h', 'data-key': 'h:' + title }, title, h('span', {}, n), act); }
+  private head(title: string | HTMLElement, n: number, act: HTMLElement | null = null) { return h('h2', { class: 'sd-h', 'data-key': 'h:' + (typeof title === 'string' ? title : title.textContent) }, title, h('span', {}, n), act); }
   // a thread: its first row, then the line that folds the ones that went on from it (foldOf)
   private thread(t: Nested<SideRow>[], works: boolean) {
     const f = foldOf(t, works, this.picked, r => !!r.href && tabKey(r.href) === this.current);

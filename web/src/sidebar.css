@@ -66,3 +66,14 @@ div.sd-row { cursor: default; }
 .sd-fold.open::after { content: ''; position: absolute; left: -9px; top: 10px; bottom: -4px; border-left: 1px solid var(--line-2); pointer-events: none; }
 .sd-fn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sd-kids { flex: none; display: flex; flex-direction: column; gap: 2px; }
+/* "Finished" opens the History page (historypage.ts): underlined, so it reads as a link */
+.sd-hl { color: inherit; text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 3px; }
+.sd-hl[aria-current="page"] { color: var(--text); }
+.sd-hl:hover { color: var(--text); text-decoration-color: currentColor; text-decoration-thickness: 2px; }
+
+/* the History page */
+.hist-page .hs-intro { margin: 0 0 14px; font: 400 14px/1.45 var(--ui); color: var(--muted); }
+.hist-page .cs-bar { margin-bottom: 18px; }
+.hist-page .hs-day { margin-bottom: 26px; }
+.hist-page .ph-fin-all { margin-bottom: 14px; }
+.hist-page .sd-more { margin: 0 auto 24px; display: block; }

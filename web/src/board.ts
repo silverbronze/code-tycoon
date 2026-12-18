@@ -28,7 +28,7 @@ import { keepDraft, stash, unstash } from './drafts';
 import { endOf, homeless } from './sidelist';
 import { lineRow } from './listrow';
 import './board.css';
-import { cityHash, taskHash } from './routes';
+import { cityHash, historyHash, taskHash } from './routes';
 import { arrived, notSent } from './opentask';
 import { ConvBox } from './conv';
 import { md } from './md';
@@ -1333,7 +1333,9 @@ export class BoardPanel {
       return { rows: [...going, ...nested(rows)], fin: n ? h('div', { class: 'ph-fin' + (this.showDone ? ' open' : ''), 'data-key': 'finished' },
         h('button', { class: 'ph-fin-h', 'data-key': 'fin-h', 'aria-expanded': String(this.showDone), onclick: () => { this.showDone = !this.showDone; this.render(); } },
           'Finished', unread.length + newReps.length ? unreadDot() : null, h('span', { class: 'ph-fin-n' }, n), arrow(this.showDone)),
-        this.showDone && unread.length + newReps.length ? h('div', { class: 'ph-fin-all' }, readAllButton(unread.length + newReps.length, () => this.see(unread, newReps))) : null,
+        // the whole history, by day, with the search (historypage.ts)
+        home || this.showDone && unread.length + newReps.length ? h('div', { class: 'ph-fin-all' }, home ? h('a', { class: 'ph-hist', href: historyHash, title: 'All finished tasks and sessions, by day, with search' }, 'All history and search') : null,
+          this.showDone && unread.length + newReps.length ? readAllButton(unread.length + newReps.length, () => this.see(unread, newReps)) : null) : null,
         this.showDone ? h('div', { class: 'ls', 'data-key': 'fin-in', 'data-fold': 'fin-h' }, ...reps.map(r => this.replyItem(r, true)), ...nested(done)) : null) : null };
     }
     return { fin: null, rows: [

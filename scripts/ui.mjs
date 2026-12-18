@@ -66,6 +66,8 @@ const SCENES = w => {
     'city-fails': { hash: p + '/city', ready: '.map-wait [role=alert]', not: 'phone', city: 'fails' },
     // a shell on the PC (termpage.ts): a real one, in the made-up home
     terminal: { hash: '#/term', ready: '.xterm-rows > div' },
+    // what has finished, by day, with the search (historypage.ts)
+    history: { hash: '#/history', ready: '.hs-day .ls-row' },
     // the search's panel: pressed (its filters, the last searches), then with words typed (search: what is typed)
     'search-panel': { hash: '#/', ready: 'textarea', search: '' },
     'search-found': { hash: '#/', ready: 'textarea', search: 'jumps' },

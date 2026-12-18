@@ -38,3 +38,6 @@ export function termRoute(hash: string): string | null {
   if (!m) return null;
   try { return m[1] ? decodeURIComponent(m[1]) : 'new'; } catch { return null; }
 }
+// every finished task and session, with the search over all of them (historypage.ts)
+export const historyHash = '#/history';
+export const historyRoute = (hash: string) => /^#\/history\/?$/.test(hash);

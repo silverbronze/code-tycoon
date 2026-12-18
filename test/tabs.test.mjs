@@ -76,3 +76,9 @@ test('the open tab runs into its page, no line between them', () => {
   const bar = css.match(/^\.tabs \{[^}]*\}/m)[0];
   assert.doesNotMatch(bar, /border-bottom/);
 });
+
+test('the History page opens as a tab of its own, once', () => {
+  assert.equal(tabKey('#/history'), 'history');
+  const t = openTab([], '#/history');
+  assert.equal(openTab(t, '#/history/'), t);
+});
