@@ -22,6 +22,9 @@
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 var(--ui); overflow: hidden;
   overscroll-behavior: none; /* a swipe that starts on a header or a short page must not be the browser's own pull to reload */ }
 button, select, input { font: inherit; color: inherit; }
+/* our text inputs are type=search (util.ts noFill: no autofill bar on phones); they look like text boxes */
+input[type=search] { -webkit-appearance: none; appearance: none; box-sizing: border-box; }
+input[type=search]::-webkit-search-cancel-button, input[type=search]::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
 .mono { font-family: var(--mono); }
 #app { position: fixed; inset: 0; }
 

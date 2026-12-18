@@ -91,9 +91,23 @@ function patchKids(el: Element, fresh: Node[]) {
 // browser lays its passwords / cards / addresses bar over the keyboard (Chrome, Safari) and
 // password managers put their icon in the box (the user, 2026-12-18).
 export const NO_FILL = { autocomplete: 'off', 'data-1p-ignore': 'true', 'data-lpignore': 'true', 'data-bwignore': 'true', 'data-form-type': 'other' };
+// Chrome on Android ignores autocomplete=off: it lays its key / card / location bar over the keyboard
+// for every plain text <input> while the user has anything saved, and holds it back only on
+// type=search (the user, 2026-12-18, it was still there). So our text inputs are search fields;
+// styles.css takes off the look a search field brings, and Escape no longer empties them.
+export function noFill(tag: string, attrs: Record<string, any>): Record<string, any> {
+  if (tag !== 'textarea' && tag !== 'input') return attrs;
+  if ('autocomplete' in attrs && attrs.autocomplete !== 'off') return attrs; // a field that wants filling (email, a real login)
+  attrs = { ...NO_FILL, ...attrs };
+  if (tag === 'input' && (attrs.type == null || attrs.type === 'text')) {
+    const own = attrs.onkeydown;
+    attrs = { ...attrs, type: 'search', onkeydown: (e: KeyboardEvent) => { if (e.key === 'Escape') e.preventDefault(); return own?.(e); } };
+  }
+  return attrs;
+}
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, any> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
-  if ((tag === 'textarea' || tag === 'input') && !('autocomplete' in attrs)) attrs = { ...NO_FILL, ...attrs };
+  attrs = noFill(tag, attrs);
   for (const [k, v] of Object.entries(attrs)) {
     if (v == null || v === false) continue;
     if (k.startsWith('on') && typeof v === 'function') { el.addEventListener(k.slice(2).toLowerCase(), v); ON.set(el, (ON.get(el) || '') + k + ','); }
