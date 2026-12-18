@@ -80,10 +80,10 @@ test('history, tracking and settings move, and the old transcripts still count',
   assert.equal(db.prepare('SELECT 1 FROM projects WHERE id=?').get(p.pid), undefined, 'the old project does not come back');
 });
 
-test('worktrees work again, also one git had already forgotten', () => {
+test('worktrees work again, also one git had already forgotten', async () => {
   const p = project();
   write(p.dir, { 'node_modules/m.js': 'm\n' });
-  const a = makeWorktree('a' + n, p.dir), b = makeWorktree('b' + n, p.dir);
+  const a = await makeWorktree('a' + n, p.dir), b = await makeWorktree('b' + n, p.dir);
   write(a.dir, { 'a.js': 'work a\n' }); write(b.dir, { 'a.js': 'work b\n' });
   for (const [id, wt] of [['wa', a], ['wb', b]]) db.prepare('INSERT INTO board(id, created, v) VALUES(?,1,?)').run(id, JSON.stringify({ id, pid: p.pid, wt }));
   fs.renameSync(p.dir, p.to);

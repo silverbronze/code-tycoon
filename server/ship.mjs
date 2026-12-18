@@ -13,7 +13,8 @@
 // The board (board.mjs) runs it after a task is merged; this file only knows how.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
+import { tryGit, repoFiles } from './worktree.mjs';
 import { fileURLToPath } from 'node:url';
 import { kvGet, kvSet } from './db.mjs';
 import { runAgent } from './llm.mjs';
@@ -27,10 +28,11 @@ const ENV = { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never'
   GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND || 'ssh -o BatchMode=yes' };
 
 const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
-const gitTop = root => { try { return execFileSync('git', ['-C', root, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; } };
-export const isSelf = root => !!root && fs.existsSync(path.join(SELF_ROOT, '.git')) && same(gitTop(root) || root, SELF_ROOT);
-export function headSha(root) {
-  try { return execFileSync('git', ['-C', root, 'rev-parse', '--short', 'HEAD'], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null; } catch { return null; }
+// git runs beside the server here too (worktree.mjs): a ship on a busy disk froze every page
+export const isSelf = root => !!root && fs.existsSync(path.join(SELF_ROOT, '.git')) && same(repoFiles(root)?.top || root, SELF_ROOT);
+export async function headSha(root) {
+  const r = await tryGit(root, ['rev-parse', '--short', 'HEAD']);
+  return r.ok && r.out || null;
 }
 
 // ------------------------------------------------------------------ recipes
@@ -92,7 +94,7 @@ const CONFIGS = ['wrangler.toml', 'wrangler.json', 'wrangler.jsonc', 'vercel.jso
   'firebase.json', 'Dockerfile', 'docker-compose.yml', 'compose.yaml', 'Makefile', 'deploy.sh', 'deploy.ps1', '.hostinger.json', 'ecosystem.config.js', 'pyproject.toml', 'Cargo.toml', 'go.mod', 'composer.json', 'style.css', 'functions.php'];
 const HINT = /deploy|publish|release|ship|build|restart|live|prod|hostinger|vercel|netlify|wrangler|cloudflare|ssh|scp|rsync|pm2|systemctl|docker|url|https?:\/\/|test|tsc|lint|push/i;
 function readSome(f, n) { try { return fs.readFileSync(f, 'utf8').slice(0, n); } catch { return null; } }
-export function hints(root) {
+export async function hints(root) {
   const out = [];
   const pj = readSome(path.join(root, 'package.json'), 20000);
   if (pj) { try { const j = JSON.parse(pj); out.push('package.json scripts: ' + JSON.stringify(j.scripts || {}).slice(0, 2500)); if (j.homepage) out.push('package.json homepage: ' + j.homepage); } catch {} }
@@ -105,13 +107,13 @@ export function hints(root) {
     const lines = s.split('\n').filter(l => HINT.test(l)).slice(0, 60).map(l => l.slice(0, 300));
     if (lines.length) out.push(`--- ${f} (lines about building and deploying)\n${lines.join('\n')}`);
   }
-  try {
-    const remote = execFileSync('git', ['-C', root, 'remote', '-v'], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+  {
+    const remote = (await tryGit(root, ['remote', '-v'])).out
       .split('\n').filter(l => /\(push\)/.test(l)).map(l => l.replace(/\/\/[^@/\s]+@/, '//')).join('\n');
     if (remote) out.push('git remotes:\n' + remote);
-    const up = execFileSync('git', ['-C', root, 'rev-parse', '--abbrev-ref', '@{u}'], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    if (up) out.push('the checked-out branch tracks ' + up);
-  } catch {}
+    const up = await tryGit(root, ['rev-parse', '--abbrev-ref', '@{u}']);
+    if (up.ok && up.out) out.push('the checked-out branch tracks ' + up.out);
+  }
   try { out.push('top-level files: ' + fs.readdirSync(root).filter(f => !f.startsWith('.') || /^\.(github|env\.example)$/.test(f)).slice(0, 60).join(', ')); } catch {}
   return out.join('\n\n').slice(0, 24000);
 }
@@ -131,7 +133,7 @@ export async function detect(pid, root, { force = false } = {}) {
 
 Project folder: ${root}
 
-${hints(root)}
+${await hints(root)}
 
 Reply with:
 {"check": ["commands that must pass before shipping: a type-check, tests, a build; only ones these files show exist"],
@@ -174,8 +176,9 @@ export function runCmd(cmd, cwd, { timeoutMs = STEP_MS, onSpawn } = {}) {
 }
 export function killTree(p) {
   p.stopped = true;
-  if (isWin && p.pid) { try { execFileSync('taskkill', ['/pid', String(p.pid), '/t', '/f'], { windowsHide: true, stdio: 'ignore' }); return; } catch {} }
-  try { p.kill(); } catch {}
+  const plain = () => { try { p.kill(); } catch {} };
+  if (isWin && p.pid) execFile('taskkill', ['/pid', String(p.pid), '/t', '/f'], { windowsHide: true }, e => { if (e) plain(); });
+  else plain();
 }
 
 // The lines of a failed step's output that say what went wrong, for the to-do card. The last
@@ -208,10 +211,9 @@ export async function verifyLive(v, { sha, since, restarted } = {}) {
 }
 
 // does commit `later` include commit `sha` (sha is an ancestor of it)?
-export function contains(later, sha, root = SELF_ROOT) {
+export async function contains(later, sha, root = SELF_ROOT) {
   if (!later || !/^[0-9a-f]{4,40}$/i.test(later) || !/^[0-9a-f]{4,40}$/i.test(sha)) return false;
-  try { execFileSync('git', ['-C', root, 'merge-base', '--is-ancestor', sha, later], { stdio: 'ignore', windowsHide: true }); return true; }
-  catch { return false; }
+  return (await tryGit(root, ['merge-base', '--is-ancestor', sha, later])).ok;
 }
 
 // Code Tycoon itself: the running server is the new commit (when it was restarted) and the
@@ -222,7 +224,7 @@ async function verifySelf({ sha, since, restarted }) {
     const j = await r.json();
     // other tasks may merge after this one before the restart: a later commit that contains
     // this one is live too (the check used to demand the exact sha and failed those ships)
-    if (restarted && sha && j.sha !== sha && !contains(j.sha, sha)) return { ok: false, status: r.status, why: `the server runs ${j.sha || 'an unknown commit'}, not ${sha}` };
+    if (restarted && sha && j.sha !== sha && !(await contains(j.sha, sha))) return { ok: false, status: r.status, why: `the server runs ${j.sha || 'an unknown commit'}, not ${sha}` };
     const built = fs.statSync(path.join(SELF_ROOT, 'dist', 'index.html')).mtimeMs;
     if (since && built < since - 1000 && !restarted) return { ok: true, status: r.status, why: 'no UI or server change to ship; the app answers' };
     const page = await fetch(`http://127.0.0.1:${PORT}/`, { signal: AbortSignal.timeout(10e3) });
