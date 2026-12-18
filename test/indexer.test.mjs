@@ -240,3 +240,30 @@ test('catchUp reads only grown files, and lets the server answer between files',
   assert.equal((await catchUp(p.pid, d)).files, 0, 'nothing grew since');
   assert.equal(turns, 1, 'the event loop turned during the catch-up');
 });
+
+// regression: catchUp paused only between files, so one transcript that grew a lot while the server was down froze every page
+test('indexFile stops at a deadline and goes on where it stopped; catchUp pauses inside a big file', async () => {
+  const p = project();
+  let body = '';
+  for (let i = 0; i < 40; i++) body += prompt(p.root, p.sid, i, 'prompt ' + i + ' ' + 'x'.repeat(200), 'b' + i);
+  fs.writeFileSync(p.file, body);
+  const first = indexFile(p.pid, p.file, p.slug, { chunk: 1024, until: 0 });
+  assert.equal(first.more, true, 'stopped after its first chunk');
+  const part = one('SELECT COUNT(*) n FROM tasks WHERE session_id=?', p.sid).n;
+  assert.ok(part > 0 && part < 40, 'part of the file is in, the rest is not: ' + part);
+  let rest; do rest = indexFile(p.pid, p.file, p.slug, { chunk: 1024, until: 0 }); while (rest.more);
+  assert.equal(one('SELECT COUNT(*) n FROM tasks WHERE session_id=?', p.sid).n, 40, 'every prompt once, none twice');
+  assert.equal(one('SELECT prompts FROM sessions WHERE id=?', p.sid).prompts, 40);
+  assert.ok(!indexFile(p.pid, p.file, p.slug).more);
+
+  const d = discover();
+  for (let i = 40; i < 80; i++) fs.appendFileSync(p.file, prompt(p.root, p.sid, i, 'prompt ' + i + ' ' + 'y'.repeat(200), 'b' + i));
+  let turns = 0;
+  const tick = () => { turns++; imm = setImmediate(tick); };
+  let imm = setImmediate(tick);
+  const r = await catchUp(p.pid, d, null, { slice: -1, chunk: 1024 });
+  clearImmediate(imm);
+  assert.equal(r.files, 1);
+  assert.ok(turns > 3, 'the event loop turned inside the one file: ' + turns);
+  assert.equal(one('SELECT COUNT(*) n FROM tasks WHERE session_id=?', p.sid).n, 80);
+});

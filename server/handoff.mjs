@@ -21,7 +21,7 @@
 // session's last_ts) on the map model, from a digest of the conversation; with no model answer it
 // falls back to one built from the facts alone.
 import fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { db, kvGet, kvSet } from './db.mjs';
 import { runAgent, provider, isModelFor, isPickable, providerOf, onClaude } from './llm.mjs';
@@ -104,11 +104,14 @@ export function digest(messages, max = DIGEST) {
   return first + '\n\n… earlier part left out …\n' + out.slice(out.length - (max - first.length - 40));
 }
 
-function facts(s, cwd) {
+// git status runs beside the server (a busy disk held every page for up to 5 s here)
+const dirtyOf = cwd => new Promise(done => execFile('git', ['--no-optional-locks', '-C', cwd, 'status', '--porcelain'], { encoding: 'utf8', windowsHide: true, timeout: 5000 },
+  (e, out) => done(e ? null : String(out).split('\n').filter(Boolean).slice(0, 30))).stdin?.end());
+async function facts(s, cwd) {
   const rel = p => { const a = p.replace(/\\/g, '/'), c = (cwd || '').replace(/\\/g, '/').replace(/\/$/, ''); return c && a.toLowerCase().startsWith(c.toLowerCase() + '/') ? a.slice(c.length + 1) : a; };
   let dirty = null;
   if (cwd && fs.existsSync(cwd)) {
-    try { dirty = execFileSync('git', ['-C', cwd, 'status', '--porcelain'], { encoding: 'utf8', windowsHide: true, timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }).split('\n').filter(Boolean).slice(0, 30); } catch {}
+    dirty = await dirtyOf(cwd);
   }
   return {
     title: s.title || clip(s.last_prompt, 80) || s.id.slice(0, 8), project: s.project, cwd, branch: s.branch,
@@ -139,7 +142,7 @@ const building = new Map(); // sid -> Promise<brief>
 export async function briefFor(sid) {
   const s = q.session.get(sid);
   if (!s) throw new Error('unknown session');
-  const f = facts(s, s.cwd);
+  const f = await facts(s, s.cwd);
   const hit = kvGet('handoff-brief:' + sid);
   if (hit && hit.last === s.last_ts && hit.brief) return { brief: hit.brief, facts: f };
   if (building.has(sid)) return { brief: await building.get(sid), facts: f };
