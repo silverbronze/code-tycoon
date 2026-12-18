@@ -62,6 +62,8 @@ const SCENES = w => {
     // the city itself is not looked at, but what stands there before it is, and when it fails
     'city-wait': { hash: p + '/city', ready: '.map-wait', not: 'phone', city: 'wait' },
     'city-fails': { hash: p + '/city', ready: '.map-wait [role=alert]', not: 'phone', city: 'fails' },
+    // a shell on the PC (termpage.ts): a real one, in the made-up home
+    terminal: { hash: '#/term', ready: '.xterm-rows > div' },
     'analytics-usage': { hash: '#/analytics/usage', ready: 'textarea', not: 'phone' },
     'analytics-sessions': { hash: '#/analytics/sessions', ready: 'textarea', not: 'phone' },
     'analytics-llm': { hash: '#/analytics/llm', ready: '.co-more', not: 'phone' },

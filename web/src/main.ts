@@ -12,7 +12,7 @@ import { analyticsHash } from './analytics';
 import { TaskSidebar } from './sidebar';
 import { Tabs } from './tabs';
 import { TaskPage } from './taskpage';
-import { docRoute, projectRoute, taskRoute } from './routes';
+import { docRoute, projectRoute, taskRoute, termRoute, termHash } from './routes';
 import { installMotion, turnPage } from './motion';
 import { installScrollHold } from './util';
 import { lastPage, notePage } from './place';
@@ -40,6 +40,8 @@ const desktopCity = () => import('./cityview').then(m => m.CityView);
 // one session as a conversation: plain DOM, so phones get it too
 const chatView = () => import('./chat').then(m => m.ChatView);
 const docPage = () => import('./docpage').then(m => m.DocPage);
+// a terminal on the PC: xterm.js only loads when one is opened
+const termPage = () => import('./termpage').then(m => m.TermPage);
 
 // the code of a page; gone with an older version of the app: the app is loaded anew (line.ts)
 // (no line at all: the page is opened once there is one)
@@ -77,6 +79,22 @@ async function route() {
     if (my === seq) show(() => new Kind(app, doc.sid, doc.path), id, 'doc');
     return;
   }
+  // #/term[/<id>]: a shell on the PC (termpage.ts)
+  const term = termRoute(location.hash);
+  if (term === 'new') {
+    // #/term: a new shell in the home folder, then its own address (no page in between)
+    const my = ++seq;
+    busyWhile(api.openTerm()).then(t => { if (my === seq) location.replace(termHash(t.id)); }, e => { console.warn('[term]', e.message); if (my === seq) location.replace('#/'); });
+    return;
+  }
+  if (term) {
+    const id = 'term:' + term;
+    if (viewPid === id && viewKind === 'term' && view) return;
+    const my = ++seq;
+    const Kind = await code(termPage());
+    if (my === seq) show(() => new Kind(app, term), id, 'term');
+    return;
+  }
   const r = projectRoute(location.hash);
   const pid = r?.pid ?? null, sid = r?.sid ?? null;
   const phone = isPhone();
@@ -93,10 +111,10 @@ async function route() {
   show(() => pid ? new Kind(app, pid, sid) : new Kind(app), id, key);
 }
 // how deep a page sits: going to a shallower one slides back
-const depth = (key: unknown) => key === PhoneHome ? 0 : key === 'doc' ? 3 : key === 'chat' || key === 'city' ? 2 : 1;
+const depth = (key: unknown) => key === PhoneHome ? 0 : key === 'doc' ? 3 : key === 'chat' || key === 'term' || key === 'city' ? 2 : 1;
 function show(make: () => View, pid: string | null, key: unknown) {
   const first = !view, at = location.hash;
-  const beside = !isPhone() && (key === PhoneHome || key === PhoneProject || key === TaskPage || key === 'chat' || key === 'doc');
+  const beside = !isPhone() && (key === PhoneHome || key === PhoneProject || key === TaskPage || key === 'chat' || key === 'doc' || key === 'term');
   let back = depth(key) < depth(viewKind);
   if (beside) {
     tabs ||= new Tabs(app);

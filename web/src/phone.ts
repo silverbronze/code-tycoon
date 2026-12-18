@@ -8,6 +8,7 @@
 // Both are built for a slow line (often through the relay): they subscribe `quiet` (no map
 // events), refresh on live messages with a slow fallback timer that rests while the page is
 // hidden, and fetch the slim variants of the API (one project, a lite board).
+import { openTermAt } from './termopen';
 import './phone.css';
 import { PHONE_MQ, isPhone } from './phonemq';
 import { api, live, type LiveSession, type OpenSession, type BoardTask, type PlanLimit } from './api';
@@ -112,6 +113,7 @@ export class PhoneHome {
     this.root = h('div', { class: 'phone home' + (desk ? ' desk' : ''), role: 'main' },
       h('header', { class: 'ph-top ph-head' }, h('div', { class: 'ph-bar' }, logo, h('span', { class: 'ph-grow' }),
         desk ? h('a', { class: 'chip ph-analytics', href: '#/analytics', title: 'Usage, sessions, how the models work, projects and their cities' }, 'Analytics') : null,
+        h('a', { class: 'chip ph-analytics', href: '#/term', title: 'A terminal on the PC: for logins, 2FA codes, prompts, publishing' }, 'Terminal'),
         h('span', { class: 'vc-slot' }), settingsButton(false))),
       this.setup?.el, this.limitEl, this.board.el);
     // between the board's own boxes (task box, Needs you, task list, finished): phone.css orders them
@@ -212,6 +214,7 @@ export class PhoneProject {
     this.body = h('div', { class: 'ph-body' });
     this.root.append(h('header', { class: 'ph-top' }, back, h('h1', { class: 'ph-name' }, tail(pid, 1)), h('span', { class: 'ph-grow' }),
       h('button', { class: 'chip ph-analytics', title: 'Every prompt this project ever had, from every session, account, agent and machine: search, open the conversation, export', onclick: () => openHistory(pid, tail(pid, 1)) }, 'History'),
+      h('button', { class: 'chip ph-analytics', title: 'A terminal on the PC in this project\'s folder: for logins, 2FA codes, prompts, publishing', onclick: () => openTermAt({ pid }) }, 'Terminal'),
       desk ? h('a', { class: 'chip ph-analytics', href: '#/analytics/projects', title: 'Usage, sessions, how the models work, every project with its city and maps' }, 'Analytics') : null,
       h('span', { class: 'vc-slot' })),
       this.taskBox(), this.body);

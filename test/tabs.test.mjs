@@ -53,3 +53,7 @@ test('words typed in a tab come back once, also when the page is dropped', () =>
 test('the sidebar opens in the page', () => {
   assert.doesNotMatch(readFileSync(new URL('../web/src/sidebar.ts', import.meta.url), 'utf8'), /_blank/);
 });
+
+test('an open terminal has a tab; the address that makes a new one does not', () => {
+  assert.deepEqual(['#/term/ab12', '#/term'].map(tabKey), ['term:ab12', null]);
+});

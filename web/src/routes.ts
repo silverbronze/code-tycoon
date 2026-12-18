@@ -31,3 +31,10 @@ export function docRoute(hash: string): { sid: string; path: string } | null {
   try { return { sid: decodeURIComponent(m[1]), path: decodeURIComponent(m[2]) }; } catch { return null; }
 }
 export const cityHash = (pid: string, sid?: string | null) => projectHash(pid) + (sid ? '/s/' + encodeURIComponent(sid) : '/city');
+// a terminal on the PC (termpage.ts): #/term opens a new one in the home folder, #/term/<id> an open one
+export const termHash = (id: string) => '#/term/' + encodeURIComponent(id);
+export function termRoute(hash: string): string | null {
+  const m = /^#\/term(?:\/([^/]+))?\/?$/.exec(hash);
+  if (!m) return null;
+  try { return m[1] ? decodeURIComponent(m[1]) : 'new'; } catch { return null; }
+}

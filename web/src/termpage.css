@@ -1,0 +1,22 @@
+/* a terminal on the PC (termpage.ts): the frame is a page of its own, the terminal fills it */
+.termpage { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
+.termpage > .ph-top { flex: none; margin: 0; padding-left: 8px; padding-right: 12px; }
+.termpage .ph-back { display: grid; place-items: center; text-decoration: none; }
+.termpage .ph-name { flex: 1; min-width: 0; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-wrap { flex: 1 1 auto; min-height: 0; overflow: hidden; padding: 12px 8px 8px 16px; background: #fff; }
+.tm-screen { width: 100%; height: 100%; overflow: hidden; }
+.tm-screen .xterm { height: 100%; }
+.tm-screen .xterm-viewport { background: #fff !important; }
+.tm-foot { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 16px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--panel-solid); }
+.tm-facts { flex: 1 1 auto; min-width: 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-foot .chip { flex: none; height: 28px; font-size: 12px; }
+/* a phone's keyboard has no Esc, Tab, Ctrl or arrows */
+.tm-keys { flex: none; display: flex; gap: 6px; padding: 6px 8px; overflow-x: auto; border-top: 1px solid var(--line); background: var(--panel-solid); }
+.tm-key { flex: 1 0 auto; min-width: 44px; height: 44px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg); color: var(--text); font: 500 14px/1 var(--mono); cursor: pointer; }
+.tm-key[aria-pressed='true'] { background: var(--text); color: var(--bg); }
+@media (pointer: coarse) {
+  .tm-wrap { padding: 8px 4px 4px 8px; }
+  .tm-foot .chip { height: 44px; font-size: 14px; }
+  /* iOS zooms the page into a box whose text is under 16px when it takes focus */
+  .tm-screen .xterm-helper-textarea { font-size: 16px !important; }
+}

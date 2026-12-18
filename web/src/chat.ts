@@ -4,6 +4,7 @@
 // box at the foot (foot.ts) with permissions, where the prompt goes (nextmode.ts), the model, the
 // suggestion, git and Stop. Change those parts, not this page. What is said per state: ownpage.ts.
 // No three.js here: the phone uses this page too.
+import { termButton } from './termopen';
 import './phone.css';
 import './board.css';
 import './taskpage.css';
@@ -87,7 +88,7 @@ export class ChatView {
     this.git = new GitChip(trees => api.git({ sid }, trees));
     const mic = h('span', { class: 'vc-slot' }); // voice.ts looks for it
     fillFoot(this.barEl, { aim: this.aimEl, merge: this.mergeEl, text: this.text, sug: this.sugEl, opts: this.opts, acts: this.acts, send: this.sendBtn, hint: this.hintEl, err: this.errEl,
-      icons: h('div', { class: 'box-icons' }, this.phone ? null : mic, attachButton(() => this.text), this.git.el) });
+      icons: h('div', { class: 'box-icons' }, this.phone ? null : mic, attachButton(() => this.text), this.git.el, termButton(() => ({ sid }))) });
     this.root = h('div', { class: 'phone desk taskpage chatpage', role: 'main' },
       this.phone ? h('header', { class: 'ph-top' }, h('a', { class: 'ph-back', href: '#/p/' + encodeURIComponent(pid), title: 'Back', 'aria-label': 'Back', onclick: goBack }, '←'), this.ttl, mic) : null,
       h('section', { class: 'board phone-board one-task' }, this.convEl, this.todoEl, this.barEl));

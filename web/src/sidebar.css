@@ -4,7 +4,7 @@
 @media (max-width: 1100px) { #app.with-side { --side: 240px; } }
 .side { display: none; position: absolute; inset: 0 auto 0 0; width: var(--side); flex-direction: column; background: var(--bg); border-right: 1px solid var(--line); view-transition-name: side; }
 #app.with-side > .side { display: flex; }
-#app.with-side > :is(.phone, .chat) { left: var(--side); }
+#app.with-side > :is(.phone, .chat, .termpage) { left: var(--side); }
 .sd-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 65px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); font-size: 15px; }
 .sd-head .chip { height: 36px; padding: 0 12px; text-decoration: none; }
 .sd-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px; display: flex; flex-direction: column; gap: 2px; }

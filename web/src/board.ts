@@ -2,6 +2,7 @@
 // project and runs it in a real Claude Code session there. What the session cannot do
 // alone (questions, secrets, manual steps, commands it was not allowed to run) shows up
 // under "Needs you"; answering the last one sends the answers back and the session carries on.
+import { termButton, runInTerm } from './termopen';
 import { api, live, type PermRequest, type Reply, type Board, type BoardTask, type BoardAsk, type BoardStep, type BoardLive, type ShipInfo, type ShipRecipe, type ShipStep } from './api';
 import { Optimist } from './optimistic';
 import { arrow, h, skeleton, morph, heldBy, ago, dur, autoGrow, every, keepPlace, refit, scrollerOf } from './util';
@@ -241,7 +242,7 @@ export class BoardPanel {
     if (opts.task) {
       this.want = unstash('aim:' + opts.task) || null;
       this.git = new GitChip(trees => api.git({ task: opts.task! }, trees));
-      this.icons.append(this.mic, attachButton(() => this.text), this.git.el);
+      this.icons.append(this.mic, attachButton(() => this.text), this.git.el, termButton(() => ({ task: opts.task! })));
     }
     this.offDraft = keepDraft(() => this.keepWords());
     this.load();
@@ -1085,8 +1086,11 @@ export class BoardPanel {
     // the task's own page: a lone plain question needs no label over it
     const tag1 = page && !alarm && !many && a.step == null && this.asksHere.length < 2 ? null : this.head(t, tag(KIND[a.kind]), alarm ? 'alarm' : '', a.step, proj);
     const options = a.options.map(o => h('button', { class: 'chip', disabled: busy, onclick: () => send(o) }, o));
-    if (page) return h('div', { class: cls, 'data-key': key }, tag1, reply, h('div', { class: 'bd-q' }, a.question), a.why ? h('div', { class: 'bd-why' }, a.why) : null,
-      options.length || apart || aim ? h('div', { class: 'bd-opts' }, ...options, apart, aim) : null, this.err(key));
+    // an action at a console: its command, and a terminal that has it typed in
+    const cmd = a.kind === 'action' && a.cmd ? h('pre', { class: 'bd-cmd' }, a.cmd) : null;
+    const run = a.kind === 'action' && a.cmd ? runInTerm(t.id, a.cmd) : null;
+    if (page) return h('div', { class: cls, 'data-key': key }, tag1, reply, h('div', { class: 'bd-q' }, a.question), a.why ? h('div', { class: 'bd-why' }, a.why) : null, cmd,
+      options.length || apart || aim || run ? h('div', { class: 'bd-opts' }, run, ...options, apart, aim) : null, this.err(key));
     const box = h('textarea', { class: 'bd-ans', rows: 1, 'data-k': key, 'aria-label': a.question ? 'Answer: ' + a.question : 'Your answer', placeholder: a.kind === 'secret' ? 'Never paste the secret here. Put it where asked, then press Done.' : 'Your answer',
       oninput: () => this.drafts.set(key, box.value),
       ...enterSends(() => sendBox()) });
@@ -1100,7 +1104,8 @@ export class BoardPanel {
       reply,
       h('div', { class: 'bd-q' }, a.question),
       a.why ? h('div', { class: 'bd-why' }, a.why) : null,
-      options.length ? h('div', { class: 'bd-opts' }, ...options) : null,
+      cmd,
+      options.length || run ? h('div', { class: 'bd-opts' }, run, ...options) : null,
       this.composer(box, { sug, acts: [
         manual ? h('button', { class: 'chip go', disabled: busy, title: 'You did it yourself', onclick: () => { if (notReady(box)) { this.said(box, key); return; } const v = promptOf(box); send(v ? 'Done. ' + v : 'Done').then(() => this.sent(box, key)); } }, 'Done') : null,
         h('button', { class: 'chip' + (manual ? '' : ' bd-send'), disabled: busy, onclick: sendBox }, many ? `Send to all ${all.length}` : 'Send')] }),

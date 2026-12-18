@@ -144,3 +144,48 @@ test('/api/search finds a task by its words, with the places to highlight', asyn
   assert.deepEqual(r.rows[0].previews.map(p => [p.s, p.role, p.text, p.hits]), [[SID, 'user', 'paint the zeppelin', [[10, 14]]]]);
   assert.equal(typeof r.index.ready, 'boolean');
 });
+
+// a shell on this PC from any page, the tunnel's too (terminal.mjs): what is typed runs, its output comes back
+test('a terminal runs what is typed and sends the output back', async () => {
+  const r = await fetch(base + '/api/terms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cwd: HOME }) });
+  assert.equal(r.status, 200);
+  const { term } = await r.json();
+  assert.ok(term.id);
+  const ws = new WebSocket(base.replace('http', 'ws') + '/term?id=' + term.id);
+  let out = '';
+  const got = await new Promise((yes, no) => {
+    ws.onopen = () => setTimeout(() => ws.send(JSON.stringify({ t: 'in', d: 'echo tycoon$((40+2))\r' })), 1500);
+    ws.onmessage = e => { const f = JSON.parse(e.data); if (f.t === 'out') out += f.d; if (/tycoon42/.test(out.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''))) yes(true); };
+    ws.onerror = no; setTimeout(() => no(new Error('no output: ' + JSON.stringify(out.slice(-500)))), 30e3).unref();
+  });
+  assert.ok(got); ws.close();
+  assert.ok((await (await fetch(base + '/api/terms')).json()).terms.some(t => t.id === term.id));
+  assert.equal((await fetch(base + '/api/terms/' + term.id, { method: 'DELETE' })).status, 200);
+});
+
+test('another site can neither open a terminal nor type into one', async () => {
+  const r = await fetch(base + '/api/terms', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{}' });
+  assert.equal(r.status, 415);
+  const { default: WS } = await import('ws');
+  const ws = new WS(base.replace('http', 'ws') + '/term?id=x', { headers: { origin: 'https://evil.example' } });
+  const code = await new Promise(yes => { ws.on('unexpected-response', (_q, res) => yes(res.statusCode)); ws.on('open', () => yes('open')); ws.on('error', () => yes('error')); });
+  assert.notEqual(code, 'open');
+});
+
+// a task's "Run in terminal": the command stands typed on the first line, and runs only on Enter
+test('a terminal opened with a command has it typed in, not run', async () => {
+  const { term } = await (await fetch(base + '/api/terms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cwd: HOME, type: 'echo typed$((1+1))' }) })).json();
+  const ws = new WebSocket(base.replace('http', 'ws') + '/term?id=' + term.id);
+  let out = '', entered = false;
+  const plain = () => out.replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07/g, '');
+  const got = await new Promise((yes, no) => {
+    ws.onmessage = e => {
+      const f = JSON.parse(e.data); if (f.t === 'out') out += f.d;
+      if (!entered && /typed\$/.test(plain())) { assert.ok(!/typed2/.test(plain())); entered = true; setTimeout(() => ws.send(JSON.stringify({ t: 'in', d: '\r' })), 300); }
+      if (/typed2/.test(plain())) yes(true);
+    };
+    ws.onerror = no; setTimeout(() => no(new Error('no output: ' + JSON.stringify(plain().slice(-500)))), 30e3).unref();
+  });
+  assert.ok(got); ws.close();
+  await fetch(base + '/api/terms/' + term.id, { method: 'DELETE' });
+});
