@@ -84,7 +84,7 @@
   }
 
   // ---------------------------------------------------------------- a page at rest
-  const CONTROL = 'button, a[href], input:not([type=hidden]):not([type=file]), select, textarea, [role=button], [role=radio], [role=tab]';
+  const CONTROL = 'button, a[href], input:not([type=hidden]):not([type=file]), select, textarea, [data-prompt], [role=button], [role=radio], [role=tab]';
   function still() {
     const shown = [], bad = [], add = (rule, el, say) => bad.push({ rule, at: typeof el === 'string' ? el : nameOf(el), say });
     const over = document.documentElement.scrollWidth - innerWidth;

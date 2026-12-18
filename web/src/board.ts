@@ -18,6 +18,7 @@ import { effortLabel, usualModel, type ModelData } from './modelchoice';
 import { chatHash, sessionOf, foldReply, phoneReply, showsAsWorking } from './phonelist';
 import { NextPick } from './nextmode';
 import { fillFoot } from './foot';
+import { promptBox, type PromptBox } from './promptbox';
 import { kinKey, nestUnder } from './nest';
 import { titleOf, barOf, nextOf, termOf, isOf, ofTask, STATE, canMerge, chipOf, dotOf, queuedLine, canDelete, canClose, shipBusy, shipNowTip, stuck, unmerged, waits, stopAsk, hasDetails, planShown, LAND, landOf, landOfAll, landOfReply } from './taskstate';
 import { askStop, recheckStop, stopButton } from './stopask';
@@ -86,7 +87,7 @@ export class BoardPanel {
   private infoOpen = new Set<string>(); // open tasks with their Details unfolded
   private apart = new Set<string>(); // fan-out questions the user answers per project
   private showDone = false;
-  private text: HTMLTextAreaElement;
+  private text: PromptBox;
   private fitText: () => void;
   private pick: ProjectPick;
   // the model and effort the new tasks run on (modelpick.ts, kept per browser)
@@ -209,7 +210,7 @@ export class BoardPanel {
   constructor(private opts: { phone?: boolean; analytics?: boolean; task?: string; side?: boolean; onAdded?: (id: string) => void; onReady?: (content?: HTMLElement) => void; onChange?: () => void } = {}) {
     this.touch = !!opts.phone || matchMedia('(pointer: coarse)').matches;
     // Ctrl+Enter sends (enter.ts)
-    this.text = h('textarea', { class: 'bd-text', rows: 2, 'data-k': opts.task ? opts.task + ':note' : 'new', 'aria-label': opts.task ? 'Message to the task' : opts.analytics ? 'Ask about the analytics' : 'New task', placeholder: opts.analytics ? 'Ask about your usage, sessions, models, tokens or tools, or give a task about them' : opts.phone ? 'A task for any project, or a list of them' : 'Describe a task, or paste a list. Each runs in its project.',
+    this.text = promptBox({ class: 'bd-text', rows: 2, 'data-k': opts.task ? opts.task + ':note' : 'new', 'aria-label': opts.task ? 'Message to the task' : opts.analytics ? 'Ask about the analytics' : 'New task', placeholder: opts.analytics ? 'Ask about your usage, sessions, models, tokens or tools, or give a task about them' : opts.phone ? 'A task for any project, or a list of them' : 'Describe a task, or paste a list. Each runs in its project.',
       ...enterSends(() => { if (opts.task) this.tell(); else this.add(); }) });
     this.fitText = autoGrow(this.text);
     this.offView = view.on(() => this.render()); // amounts follow the unit (share of the week or dollars)
@@ -376,13 +377,13 @@ export class BoardPanel {
 
   // The overview rebuilds the page around this panel; keep the caret where it was.
   saveFocus() {
-    const a = document.activeElement as HTMLTextAreaElement | null;
+    const a = document.activeElement as PromptBox | null;
     if (!a || !this.el.contains(a) || !a.dataset?.k) return null;
     return { k: a.dataset.k, s: a.selectionStart, e: a.selectionEnd };
   }
   restoreFocus(f: { k: string; s: number | null; e: number | null } | null) {
     if (!f) return;
-    const el = this.el.querySelector<HTMLTextAreaElement>(`[data-k="${CSS.escape(f.k)}"]`);
+    const el = this.el.querySelector<PromptBox>(`[data-k="${CSS.escape(f.k)}"]`);
     if (!el || el === document.activeElement) return; // still focused: leave the caret (and an input method) alone
     // preventScroll: the box keeps focus while the user scrolls the page with the wheel, and a
     // plain focus() on every 5 s refresh scrolled the overview back up to it
@@ -616,7 +617,7 @@ export class BoardPanel {
 
   // what a box sends: its words plus its attached files; null = nothing to send yet, or a file
   // is still uploading or failed to (the card says so)
-  private said(box: HTMLTextAreaElement, errKey: string) {
+  private said(box: PromptBox, errKey: string) {
     if (this.busy.has(errKey)) return null; // the last one is still on its way: keep what is typed
     const hold = notReady(box);
     if (hold) { this.errors.set(errKey, hold); this.render(); return null; }
@@ -625,7 +626,7 @@ export class BoardPanel {
     return v;
   }
   // sent: the box's files go too, unless the send came back with an error
-  private sent(box: HTMLTextAreaElement, errKey: string) { if (!this.errors.has(errKey)) clearFiles(box); }
+  private sent(box: PromptBox, errKey: string) { if (!this.errors.has(errKey)) clearFiles(box); }
 
   private render() {
     if (this.disposed) return;
@@ -678,7 +679,7 @@ export class BoardPanel {
     if (this.opts.task && this.data && !this.convs.get(this.opts.task)?.loading) this.opts.onReady?.();
     this.opts.onChange?.();
   }
-  private typingIn(a: Element | null) { return !!a && this.el.contains(a) && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT'); }
+  private typingIn(a: Element | null) { return !!a && this.el.contains(a) && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT' || a.hasAttribute('data-prompt')); }
   // the new-task box is never redrawn, so it holds nothing back: it keeps focus after a send, and
   // the sent task (and everything after it) stayed invisible until the user clicked elsewhere
   private typing() { const a = document.activeElement; return this.touch && a !== this.text && this.typingIn(a); }
@@ -796,7 +797,7 @@ export class BoardPanel {
       : m.why;
     const mergeTip = m.kind === 'worktree' ? `Commit everything in the worktree, then merge ${m.branch} into ${m.base} in the main folder`
       : m.kind === 'main' ? `Commit only the files this session wrote, on ${m.branch}:\n${m.files.join('\n')}` : '';
-    const note = h('textarea', { class: 'bd-ans', rows: 1, 'data-k': key, 'aria-label': 'Follow-up', placeholder: FOLLOW_HINT,
+    const note = promptBox({ class: 'bd-ans', 'data-k': key, 'aria-label': 'Follow-up', placeholder: FOLLOW_HINT,
       ...enterSends(() => send()),
       oninput: () => this.drafts.set(key, note.value) });
     note.value = this.drafts.get(key) || ''; autoGrow(note);
@@ -898,7 +899,7 @@ export class BoardPanel {
   // Hooks a follow-up box up to its suggestion: grey words in the empty box, taken with Tab or
   // the button under them. Returns that button.
   // auto: fetched by itself (autoSug); else once the box gets focus
-  private suggestable(note: HTMLTextAreaElement, key: string, kind: 'reply' | 'task' | 'ask', id: string, stamp: string, base: string, auto = false) {
+  private suggestable(note: PromptBox, key: string, kind: 'reply' | 'task' | 'ask', id: string, stamp: string, base: string, auto = false) {
     // not on touch: a fetch on focus redrew the card while the keyboard opened
     if (!matchMedia('(pointer: coarse)').matches) note.addEventListener('focus', () => this.wantSug(key, kind, id, stamp, false));
     note.addEventListener('keydown', (e: KeyboardEvent) => {
@@ -908,7 +909,7 @@ export class BoardPanel {
     });
     return this.showSug(note, key, kind, id, stamp, base, auto);
   }
-  private showSug(note: HTMLTextAreaElement, key: string, kind: 'reply' | 'task' | 'ask', id: string, stamp: string, base: string, auto: boolean) {
+  private showSug(note: PromptBox, key: string, kind: 'reply' | 'task' | 'ask', id: string, stamp: string, base: string, auto: boolean) {
     if (auto) this.autoCands.push({ key, stamp, quiet: true, kind, id });
     const s = this.sugs.get(key), b = sugBox(s && s.stamp === stamp ? s : null, base);
     note.placeholder = b.placeholder;
@@ -923,7 +924,7 @@ export class BoardPanel {
   // runs with and the send button, always in the same corner. The button turns black once there is
   // something to send (ready: it goes on without a word too). All of that is CSS on the box's own
   // state (board.css), so typing needs no redraw.
-  private composer(note: HTMLTextAreaElement, o: { acts: (HTMLElement | null)[]; sug?: HTMLElement | null; runs?: (HTMLElement | null | undefined)[]; title?: string; why?: string; ready?: boolean }) {
+  private composer(note: PromptBox, o: { acts: (HTMLElement | null)[]; sug?: HTMLElement | null; runs?: (HTMLElement | null | undefined)[]; title?: string; why?: string; ready?: boolean }) {
     return h('div', { class: 'bd-next' + (o.ready ? ' ready' : '') },
       o.title ? h('div', { class: 'bd-next-h' }, h('b', {}, o.title), h('span', { class: 'bd-why' }, o.why)) : null,
       note,
@@ -958,7 +959,7 @@ export class BoardPanel {
   // only into an empty box: a suggestion never overwrites what you typed
   private fillSug(sugKey: string, text: string) {
     const key = sugKey.split('#')[0];
-    const ta = this.el.querySelector<HTMLTextAreaElement>(`textarea[data-k="${CSS.escape(key)}"]`);
+    const ta = this.el.querySelector<PromptBox>(`[data-prompt][data-k="${CSS.escape(key)}"]`);
     if (!ta || ta.value.trim()) return;
     ta.value = text; this.drafts.set(key, text);
     ta.dispatchEvent(new Event('input'));
@@ -997,7 +998,7 @@ export class BoardPanel {
   private followBox(t: BoardTask) {
     const key = t.id + ':fu', busy = this.busy.has(t.id);
     const send = async () => { const v = this.said(note, t.id); if (v == null) return; this.drafts.delete(key); await this.act(t, 'again', { note: v }, t.id); if (this.errors.has(t.id)) { this.drafts.set(key, v); this.render(); } this.sent(note, t.id); };
-    const note = h('textarea', { class: 'bd-ans', rows: 1, 'data-k': key, 'aria-label': 'Follow-up', placeholder: FOLLOW_HINT,
+    const note = promptBox({ class: 'bd-ans', 'data-k': key, 'aria-label': 'Follow-up', placeholder: FOLLOW_HINT,
       ...enterSends(() => send()),
       oninput: () => this.drafts.set(key, note.value) });
     note.value = this.drafts.get(key) || ''; autoGrow(note);
@@ -1165,7 +1166,7 @@ export class BoardPanel {
     const run = a.kind === 'action' && a.cmd ? runInTerm(t.id, a.cmd) : null;
     if (page) return h('div', { class: cls, 'data-key': key }, tag1, reply, h('div', { class: 'bd-q' }, a.question), a.why ? h('div', { class: 'bd-why' }, a.why) : null, cmd,
       options.length || apart || aim || run ? h('div', { class: 'bd-opts' }, run, ...options, apart, options.length ? null : aim) : null, ownLine, this.err(key), sendAll);
-    const box = h('textarea', { class: 'bd-ans', rows: 1, 'data-k': key, 'aria-label': a.question ? 'Answer: ' + a.question : 'Your answer', placeholder: a.kind === 'secret' ? 'Never paste the secret here. Put it where asked, then press Done.' : 'Your answer',
+    const box = promptBox({ class: 'bd-ans', 'data-k': key, 'aria-label': a.question ? 'Answer: ' + a.question : 'Your answer', placeholder: a.kind === 'secret' ? 'Never paste the secret here. Put it where asked, then press Done.' : 'Your answer',
       oninput: () => this.drafts.set(key, box.value),
       ...enterSends(() => sendBox()) });
     box.value = this.drafts.get(key) || ''; autoGrow(box);
@@ -1527,7 +1528,7 @@ export class BoardPanel {
   // the board knows about it (project, branch, shipping, runs) folded under Details once it has stopped working
   private detail(t: BoardTask, busy: boolean) {
     const key = t.id + ':note', next = nextOf(t);
-    const note = h('textarea', { class: 'bd-ans', rows: 1, 'data-k': key, 'aria-label': t.state === 'done' ? 'Follow-up' : 'Note before it continues', placeholder: next.hint,
+    const note = promptBox({ class: 'bd-ans', 'data-k': key, 'aria-label': t.state === 'done' ? 'Follow-up' : 'Note before it continues', placeholder: next.hint,
       ...enterSends(() => { if (canFollow && this.said(note, t.id) != null) again(); }),
       oninput: () => this.drafts.set(key, note.value) });
     note.value = this.drafts.get(key) || ''; autoGrow(note);
@@ -1596,7 +1597,7 @@ export class BoardPanel {
   // (log: only when the session's transcript can't be read; else the conversation shows it all)
   private work(t: BoardTask, busy: boolean, log: boolean) {
     const live = t.live!, key = t.id + ':say';
-    const box = h('textarea', { class: 'bd-ans', rows: 1, 'data-k': key, 'aria-label': 'Message the running task', placeholder: 'Message it while it works: a correction, a detail it missed',
+    const box = promptBox({ class: 'bd-ans', 'data-k': key, 'aria-label': 'Message the running task', placeholder: 'Message it while it works: a correction, a detail it missed',
       oninput: () => this.drafts.set(key, box.value),
       ...enterSends(() => send()) });
     box.value = this.drafts.get(key) || ''; autoGrow(box);

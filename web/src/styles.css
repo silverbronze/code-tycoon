@@ -313,9 +313,9 @@ select.ctl { background: var(--panel-solid); flex: none; }
 /* one line until it is used: the page is for its numbers, and the open box pushed them off the
    first screen. Opens on focus or a dropped file and stays open (askbox.ts): folding back under a
    click would move what is being clicked */
-.an-ask.fold:not(:has(textarea:not(:placeholder-shown))) :is(.bd-compose .bd-row, .an-ask-hints) { display: none !important; }
-.an-ask.fold:not(:has(textarea:not(:placeholder-shown))) textarea { height: 34px !important; min-height: 0; resize: none; white-space: nowrap; overflow: hidden; }
-.an-ask.fold:not(:has(textarea:not(:placeholder-shown))) .send-tip { display: none; }
+.an-ask.fold:not(:has([data-prompt]:not([data-empty]))) :is(.bd-compose .bd-row, .an-ask-hints) { display: none !important; }
+.an-ask.fold:not(:has([data-prompt]:not([data-empty]))) [data-prompt] { height: 34px !important; min-height: 0; resize: none; white-space: nowrap; overflow: hidden; }
+.an-ask.fold:not(:has([data-prompt]:not([data-empty]))) .send-tip { display: none; }
 .an-ask:not(.fold) :is(.bd-compose .bd-row > *, .an-ask-hints) { animation: an-open 0.18s ease-out; }
 @keyframes an-open { from { opacity: 0; transform: translateY(-6px); } }
 @media (prefers-reduced-motion: reduce) { .an-ask * { animation: none !important; } }
@@ -817,6 +817,13 @@ div.pp-grp > .pp-row { padding-left: 24px; }
 /* a prompt box clears its hint as soon as you click into it */
 textarea:focus::placeholder, input:focus::placeholder { color: transparent; }
 
+/* prompt boxes are contenteditable divs (promptbox.ts): no form field, so no passwords / cards bar on a
+   phone. They wrap like a textarea, and their hint is drawn while empty (data-empty), floated so the
+   caret stands at its start */
+[data-prompt] { display: block; white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; cursor: text; -webkit-user-select: text; user-select: text; text-align: left; }
+[data-prompt][data-empty]::before { content: attr(data-placeholder); float: left; width: 100%; height: 0; color: #757575; pointer-events: none; white-space: pre-wrap; }
+[data-prompt][data-empty]:focus::before { color: transparent; }
+
 /* ---------------- prompt history (history.ts): a sheet on <body> ---------------- */
 .hist-back { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.18); display: flex; align-items: flex-start; justify-content: center; padding: 5vh 16px; }
 .hist { width: min(980px, 100%); max-height: 90vh; display: flex; flex-direction: column; background: var(--panel-solid); border: 1px solid var(--line-2); border-radius: 14px; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.18); overflow: hidden; }
@@ -1012,7 +1019,7 @@ html[data-turn=back] { --turn: -1; }
 }
 
 /* attachments (attach.ts): a box that files are dragged over, and the Attach button */
-textarea.drop-on { outline: 2px dashed var(--text); outline-offset: -2px; }
+textarea.drop-on, [data-prompt].drop-on { outline: 2px dashed var(--text); outline-offset: -2px; }
 .attach { display: contents; }
 /* a bare icon by a prompt box (Attach, the git status; the mic looks the same, voice.css): no edge and no
    ground until the mouse is on it. They stand in one run (.box-icons), and the buttons come after them */

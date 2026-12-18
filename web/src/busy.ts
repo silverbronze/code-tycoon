@@ -175,7 +175,7 @@ const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function press(e: PointerEvent) {
   if (e.button !== 0 || !(e.target instanceof Element)) return;
   const el = e.target.closest(PRESS);
-  if (!el || (el as HTMLButtonElement).disabled || el.matches('input[type=text], input[type=search], input:not([type]), textarea, select')) return;
+  if (!el || (el as HTMLButtonElement).disabled || el.matches('input[type=text], input[type=search], input:not([type]), textarea, select, [data-prompt]')) return;
   const r = el.getBoundingClientRect();
   if (r.width < 4 || r.height < 4 || r.width * r.height > 600 * 400) return; // not a whole panel
   const cs = getComputedStyle(el);
@@ -235,7 +235,7 @@ export function installBusy() {
   // Enter in a one-line field sends it: the field is the control. A prompt box shows its own send (SENDS)
   addEventListener('keydown', e => {
     if (e.key !== 'Enter' || !(e.target instanceof HTMLElement)) return;
-    if (e.target.matches('textarea') && isSend(e)) t.release();
+    if (e.target.matches('textarea, [data-prompt]') && isSend(e)) t.release();
     else if (e.target.matches('input')) t.clicked(spotOf(e.target));
   }, true);
   const orig = window.fetch.bind(window);

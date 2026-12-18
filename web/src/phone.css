@@ -116,7 +116,7 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .ph-fin-h:active { background: rgba(0, 0, 0, 0.05); }
 .ph-fin-all { display: flex; justify-content: flex-end; }
 /* the desktop's home opens with the cursor in its box: the hint stays until something is typed */
-.phone.home .bd-compose .bd-text:focus::placeholder { color: var(--muted); }
+.phone.home .bd-compose .bd-text:focus::placeholder, .phone.home .bd-compose .bd-text:focus::before { color: var(--muted); }
 /* finished, not opened yet (unread.ts) */
 .phone-board :is(.bd-task-row, .bd-item.folded).unread { background: #f1f1f1; }
 .bd-proj > .un-dot { margin-left: 7px; vertical-align: 1px; }
@@ -149,7 +149,7 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .home-box .tp-under:not(:has(.tp-hint > span:not(:empty), .tp-hint > :not(span))) .tp-hint { display: none; }
 .home-box .tp-under > .send-tip { margin-left: auto; }
 .home-box > .bd-err:empty { display: none; }
-.phone.home .home-box .bd-text:focus::placeholder { color: var(--muted); }
+.phone.home .home-box .bd-text:focus::placeholder, .phone.home .home-box .bd-text:focus::before { color: var(--muted); }
 .home-box .tp-box > .att-tray { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 4px 0 8px; }
 /* attached files (attach.ts) sit inside the text box, at its top, like Gemini: the tray lies over the box and the text starts under it */
 .phone-board .bd-compose > .att-tray { grid-row: 1; grid-column: 1 / -1; align-self: start; z-index: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 10px 12px 8px; }
@@ -167,7 +167,7 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .phone-board:not(.an-board) .bd-compose .bd-text, .ph-add .ph-text { resize: none; }
 .send-go.chip.go { min-width: 52px; height: 36px; padding: 0 14px; justify-content: center; border-radius: 18px; flex: none; font-weight: 600; font-size: 14px; }
 /* nothing to send yet: the arrow waits in grey (it still answers a press: the box gets the cursor) */
-:is(.bd-compose, .ph-add):has(textarea:placeholder-shown):not(:has(.att-chip)) .send-go.chip.go { background-color: #cfcfcf; border-color: #cfcfcf; }
+:is(.bd-compose, .ph-add):has([data-prompt][data-empty]):not(:has(.att-chip)) .send-go.chip.go { background-color: #cfcfcf; border-color: #cfcfcf; }
 @media (pointer: coarse) { .send-go.chip.go { min-width: 60px; height: 44px; border-radius: 22px; } }
 /* everything under the words in one line, the icons and the arrow at its end; it wraps where it can't fit */
 .phone-board:not(.an-board) .bd-compose { display: block; padding: 12px 12px 10px 14px; }

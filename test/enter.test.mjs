@@ -35,7 +35,7 @@ test('every prompt box uses the shared Enter rule', () => {
   const seen = [];
   for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.ts'))) {
     const src = fs.readFileSync(path.join(dir, f), 'utf8');
-    for (const part of src.split("h('textarea'").slice(1)) {
+    for (const part of src.split(/h\('textarea'|promptBox\(\{/).slice(1)) {
       const box = part.slice(0, 900).split(/;\r?\n/)[0];
       if (lines.test(box)) continue;
       seen.push(f);

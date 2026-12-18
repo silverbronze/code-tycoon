@@ -31,7 +31,7 @@ export function sendArrow(btn: HTMLElement, label: string) {
   return btn;
 }
 
-// attributes for h('textarea', …). A held-down key sends once.
+// attributes for promptBox({…}) (promptbox.ts). A held-down key sends once.
 export const enterSends = (send: () => unknown) => ({
   onkeydown: (e: KeyboardEvent) => { if (isSend(e)) { e.preventDefault(); if (!e.repeat) send(); } },
 });

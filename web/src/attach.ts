@@ -12,6 +12,8 @@
 
 import { moving, showEl, slideIn } from './motion';
 export interface Saved { path: string; name: string; size: number; image: boolean }
+// a box the user writes in: a prompt box (promptbox.ts, a div with value) or a textarea
+type Writable = HTMLElement & { value: string };
 
 // the line a saved file becomes in the prompt
 export function refText(f: Pick<Saved, 'path' | 'image'>) {
@@ -37,11 +39,11 @@ export const ringShare = (pct: number) => 0.2 + 0.8 * Math.min(1, Math.max(0, pc
 interface Item { id: number; name: string; image: boolean; url: string | null; state: 'up' | 'ok' | 'err'; pct: number; saved?: Saved; err?: string; xhr?: XMLHttpRequest }
 const store = new Map<string, Item[]>();
 const trays = new Map<string, HTMLElement>();
-const boxes = new Map<string, { ta: HTMLTextAreaElement; root: ParentNode | null }>();
+const boxes = new Map<string, { ta: Writable; root: ParentNode | null }>();
 let n = 0;
 
-const keyOf = (ta: HTMLTextAreaElement) => ta.dataset.k || (ta.dataset.k = 'att-' + ++n);
-const itemsOf = (ta: HTMLTextAreaElement) => store.get(ta.dataset.k || '') || [];
+const keyOf = (ta: Writable) => ta.dataset.k || (ta.dataset.k = 'att-' + ++n);
+const itemsOf = (ta: Writable) => store.get(ta.dataset.k || '') || [];
 
 // why a box can't be sent yet ('' = it can): a file still uploading, or one that failed, would
 // be left out of the prompt without a word
@@ -54,11 +56,11 @@ export function holdWhy(files: Pick<Item, 'name' | 'state'>[]) {
   return files.some(i => i.state === 'up') ? 'Wait a moment: a file is still uploading.' : '';
 }
 // every send path asks this first and shows the answer
-export const notReady = (ta: HTMLTextAreaElement) => holdWhy(itemsOf(ta));
+export const notReady = (ta: Writable) => holdWhy(itemsOf(ta));
 // what the box sends: its text plus the saved files ('' = nothing to send)
-export const promptOf = (ta: HTMLTextAreaElement, text = ta.value) => withRefs(text, itemsOf(ta).filter(i => i.state === 'ok').map(i => i.saved!));
+export const promptOf = (ta: Writable, text = ta.value) => withRefs(text, itemsOf(ta).filter(i => i.state === 'ok').map(i => i.saved!));
 // the prompt went out: the box starts empty again
-export function clearFiles(ta: HTMLTextAreaElement) {
+export function clearFiles(ta: Writable) {
   const k = ta.dataset.k; if (!k || !store.has(k)) return;
   for (const i of store.get(k)!) drop(i);
   store.delete(k); draw(k);
@@ -96,7 +98,7 @@ function liveBox(k: string) {
   const b = boxes.get(k); if (!b) return null;
   if (b.ta.isConnected) return b.ta;
   // its page was built anew (another tab was shown meanwhile): look outside the old one
-  const found = ((b.root as Node | null)?.isConnected ? b.root! : document).querySelector<HTMLTextAreaElement>(`textarea[data-k="${CSS.escape(k)}"]`);
+  const found = ((b.root as Node | null)?.isConnected ? b.root! : document).querySelector<Writable>(`:is(textarea, [data-prompt])[data-k="${CSS.escape(k)}"]`);
   if (found) b.ta = found;
   return found;
 }
@@ -180,7 +182,7 @@ function remove(k: string, id: number) {
 }
 
 // upload files into a box: a thumbnail at once, its ring filling until the file is saved
-export function attachFiles(ta: HTMLTextAreaElement, files: File[], root: ParentNode | null = null) {
+export function attachFiles(ta: Writable, files: File[], root: ParentNode | null = null) {
   const k = keyOf(ta);
   boxes.set(k, { ta, root });
   let list = store.get(k);
@@ -196,9 +198,9 @@ export function attachFiles(ta: HTMLTextAreaElement, files: File[], root: Parent
   draw(k);
 }
 
-// paste and drop on every textarea inside root (boxes redrawn by morph included)
+// paste and drop on every textarea and prompt box inside root (boxes redrawn by morph included)
 export function attachable(root: HTMLElement) {
-  const box = (e: Event) => (e.target as Element | null)?.closest?.('textarea') as HTMLTextAreaElement | null;
+  const box = (e: Event) => (e.target as Element | null)?.closest?.('textarea, [data-prompt]') as Writable | null;
   root.addEventListener('paste', (e: ClipboardEvent) => {
     const ta = box(e); if (!ta || !e.clipboardData) return;
     const files = filesToTake(e.clipboardData.getData('text/plain'), e.clipboardData.files);
@@ -226,7 +228,7 @@ export function attachable(root: HTMLElement) {
 
 const CLIP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.9-2.9l8.5-8.5"/></svg>';
 // the Attach button (a paperclip) next to a box: a file picker (on phones: photos, camera, files)
-export function attachButton(ta: () => HTMLTextAreaElement) {
+export function attachButton(ta: () => Writable) {
   const input = document.createElement('input');
   input.type = 'file'; input.multiple = true; input.hidden = true;
   input.addEventListener('change', () => {

@@ -91,7 +91,7 @@
   .tp-bar:not(.tp-open) .tp-row { display: contents; }
   .tp-bar:not(.tp-open) .tp-opts, .tp-bar:not(.tp-open) .tp-under { display: none; }
   .tp-bar:not(.tp-open) .tp-row > .box-icons { display: none; }
-  .tp-bar:not(.tp-open) .bd-text::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tp-bar:not(.tp-open) .bd-text::placeholder, .tp-bar:not(.tp-open) .bd-text[data-empty]::before { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tp-bar:not(.tp-open) .tp-row > .chip.go { flex: none; margin-left: 0; padding: 0 16px; }
   .tp-bar:not(.tp-open) .tp-box > .tp-sug { order: 1; }
 }
