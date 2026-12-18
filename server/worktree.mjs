@@ -216,7 +216,7 @@ export function mergeIntoBase(w, message) {
       try { now = fs.readFileSync(c.abs); } catch {}
       const merged = now && now.equals(c.theirs) ? c.merged
         : c.untracked ? (now && now.toString('latin1').replace(/\r\n/g, '\n') === c.ours.toString('latin1').replace(/\r\n/g, '\n') ? c.ours : null)
-        : now && merge3(c.ours, c.base, now);
+        : now && merge3(c.ours, c.base, now, NOTES_RE.test(c.f));
       if (merged) fs.writeFileSync(c.abs, merged);
       else fs.writeFileSync(c.abs + '.uncommitted', c.ours); // never lose them
     }
@@ -265,7 +265,8 @@ function carryPlan(w, entries) {
     // an LF working file under autocrlf (never re-checked-out): merge in its own line endings
     const lf = b => !b.includes('\r\n') ? b : Buffer.from(b.toString('latin1').replace(/\r\n/g, '\n'), 'latin1');
     const own = !ours.includes('\r\n') && base.includes('\r\n');
-    const merged = own ? merge3(ours, lf(base), lf(theirs)) : merge3(ours, base, theirs);
+    const notes = NOTES_RE.test(f);
+    const merged = own ? merge3(ours, lf(base), lf(theirs), notes) : merge3(ours, base, theirs, notes);
     if (!merged) return null;
     out.push({ f, abs, ours, base, theirs, merged });
   }
@@ -276,8 +277,11 @@ function blob(top, rev) {
 }
 // clean 3-way text merge (git merge-file), or null on a conflict. A conflict where both
 // sides only added lines at the same spot (two sessions each appending a section to a
-// history log) keeps both: the user's lines first, then the branch's.
-function merge3(ours, base, theirs) {
+// history log) keeps both: the user's lines first, then the branch's. In a notes file
+// (notes: true) lines one side added right next to lines the other changed are no
+// conflict either (a session wrote a new section above a heading another one reworded):
+// git calls that a conflict, and the task sat on "Not merged" with nothing for the user to do.
+function merge3(ours, base, theirs, notes = false) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-carry-'));
   try {
     const p = ['ours', 'base', 'theirs'].map(n => path.join(dir, n));
@@ -285,29 +289,47 @@ function merge3(ours, base, theirs) {
     const r = spawnSync('git', ['merge-file', '-p', '--diff3', '-L', 'ours', '-L', 'base', '-L', 'theirs', ...p], { windowsHide: true, maxBuffer: 256 * 1024 * 1024 });
     if (r.status === 0) return r.stdout;
     if (!(r.status > 0 && r.status < 127) || !r.stdout) return null; // an error, or too many conflicts to count
-    return bothAdded(r.stdout, r.status);
+    return bothAdded(r.stdout, r.status, notes ? besideChange : null);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
-// resolve diff3 output whose every conflict has an empty base part, or null
-function bothAdded(out, conflicts) {
+const sameLines = (a, b) => a.length === b.length && a.every((l, i) => l.replace(/\r?\n$/, '') === b[i].replace(/\r?\n$/, ''));
+// one side only added lines before or after the base part, the other changed it: both, in place.
+// -> the merged lines, or null
+function besideChange(o, b, t) {
+  if (!b.length) return null;
+  for (const [add, other] of [[o, t], [t, o]]) {
+    if (add.length <= b.length) continue;
+    const n = add.length - b.length;
+    if (sameLines(add.slice(n), b)) return [...add.slice(0, n), ...other];
+    if (sameLines(add.slice(0, b.length), b)) return [...other, ...add.slice(b.length)];
+  }
+  return null;
+}
+// resolve diff3 output whose every conflict has an empty base part (or that `also` can
+// resolve from its ours, base and theirs lines), or null
+function bothAdded(out, conflicts, also = null) {
   const lines = out.toString('latin1').split(/(?<=\n)/);
   const res = [];
-  let part = null, a = [], seen = 0;
+  let part = null, o = [], b = [], t = [], seen = 0;
   for (const l of lines) {
     const m = /^(<{7}|\|{7}|={7}|>{7})( (ours|base|theirs))?\r?\n?$/.exec(l);
     const mark = m && (m[1][0] === '=' ? !m[2] : !!m[2]) ? m[1][0] : null;
     if (part === null) {
-      if (mark === '<' && m[3] === 'ours') { part = 'ours'; a = []; }
+      if (mark === '<' && m[3] === 'ours') { part = 'ours'; o = []; b = []; t = []; }
       else if (mark) return null;
       else res.push(l);
     } else if (part === 'ours') {
-      if (mark === '|' && m[3] === 'base') part = 'base'; else if (mark) return null; else a.push(l);
+      if (mark === '|' && m[3] === 'base') part = 'base'; else if (mark) return null; else o.push(l);
     } else if (part === 'base') {
-      if (mark === '=') part = 'theirs'; else return null; // the base part must be empty
+      if (mark === '=') part = 'theirs'; else if (mark) return null; else b.push(l);
     } else {
-      if (mark === '>' && m[3] === 'theirs') { res.push(...a); part = null; seen++; }
+      if (mark === '>' && m[3] === 'theirs') {
+        const got = !b.length ? [...o, ...t] : also?.(o, b, t);
+        if (!got) return null; // a real conflict
+        res.push(...got); part = null; seen++;
+      }
       else if (mark) return null;
-      else a.push(l);
+      else t.push(l);
     }
   }
   if (part !== null || seen !== conflicts) return null; // a marker-like line in the text itself
@@ -324,7 +346,7 @@ function keepBothNotes(w, files) {
     try {
       const [base, ours, theirs] = [1, 2, 3].map(n => blob(w.dir, `:${n}:${f}`)); // throws when a side has no such file
       if ([base, ours, theirs].some(b => b.includes(0))) return true;
-      const merged = merge3(theirs, base, ours);
+      const merged = merge3(theirs, base, ours, true);
       if (!merged) return true;
       fs.writeFileSync(path.join(w.dir, f), merged);
       return !tryGit(w.dir, ['add', '--', f]).ok;

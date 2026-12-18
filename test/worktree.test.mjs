@@ -118,14 +118,36 @@ test('notes two tasks added at the same spot merge by themselves, code and real 
   abortMerge(d);
 });
 
-test('an insert next to a changed line still stops the merge', () => {
-  const r = repo({ 'NOTES.md': NOTES });
-  const w = task(r, 't9', { 'NOTES.md': NOTES.replace('eight\n', 'EIGHT (task)\n') });
+test('in code, an insert next to a changed line still stops the merge', () => {
+  const r = repo({ 'a.js': NOTES });
+  const w = task(r, 't9', { 'a.js': NOTES.replace('eight\n', 'EIGHT (task)\n') });
   const mine = NOTES + 'nine (user)\n';
-  fs.writeFileSync(path.join(r, 'NOTES.md'), mine);
+  fs.writeFileSync(path.join(r, 'a.js'), mine);
   const m = mergeIntoBase(w, 'merge t9');
   assert.equal(m.ok, false);
-  assert.equal(read(r, 'NOTES.md'), mine);
+  assert.equal(read(r, 'a.js'), mine);
+});
+
+// regression: a task reworded a heading of a history log and added a line at its end, while the
+// user's uncommitted notes put a section right above that heading and another at the end: git
+// called it a conflict, and the task sat on "Not merged" (Needs you) though it changed only a note
+test('in notes, lines added next to a changed line ride across the merge', () => {
+  const r = repo({ 'NOTES.md': NOTES });
+  const w = task(r, 't10', { 'NOTES.md': NOTES.replace('five\n', 'FIVE (task)\n') + '- task\n' });
+  const mine = NOTES.replace('five\n', '## user section\nuser line\n\nfive\n') + '## user end\n';
+  fs.writeFileSync(path.join(r, 'NOTES.md'), mine);
+  const m = mergeIntoBase(w, 'merge t10');
+  assert.ok(m.ok, m.why);
+  assert.deepEqual(m.carried, ['NOTES.md']);
+  assert.equal(read(r, 'NOTES.md'), NOTES.replace('five\n', '## user section\nuser line\n\nFIVE (task)\n') + '## user end\n- task\n');
+  assert.equal(git(r, 'show', 'HEAD:NOTES.md').replace(/\r/g, ''), (NOTES.replace('five\n', 'FIVE (task)\n') + '- task\n').trimEnd(), 'only the task\'s lines are committed');
+  // after the change, the same: lines added under a line the other side changed
+  const x = task(r, 't11', { 'NOTES.md': git(r, 'show', 'HEAD:NOTES.md').replace(/\r/g, '').replace('two', 'TWO (task)') + '\n' });
+  const mine2 = read(r, 'NOTES.md').replace('two\n', 'two\n- under two (user)\n');
+  fs.writeFileSync(path.join(r, 'NOTES.md'), mine2);
+  const m2 = mergeIntoBase(x, 'merge t11');
+  assert.ok(m2.ok, m2.why);
+  assert.match(read(r, 'NOTES.md'), /TWO \(task\)\n- under two \(user\)\nthree/);
 });
 
 // regression: a "commit everything" task copied the main folder's untracked work and then waited on itself
