@@ -21,8 +21,13 @@ export class Follow {
 // Where a conversation opens. A working one opens at its latest line, whatever was read before
 // (the user, 2026-12-18: you open it to see what it does now); only a place kept a moment ago,
 // a reload or a quick switch of tabs, still comes back. One that is not working opens where it
-// was read.
+// was read. Back from a file opened in it (its tab closed, Back on a phone) it opens where the
+// file was opened, however long that was read (the user, 2026-12-18).
 export const KEEP_LIVE = 60e3;
-export function opensAtEnd(was: { end?: boolean; at: number } | null, live: boolean, now = Date.now()) {
-  return !was || !!was.end || live && now - was.at > KEEP_LIVE;
+export function opensAtEnd(was: { end?: boolean; at: number } | null, live: boolean, now = Date.now(), back = false) {
+  return !was || !!was.end || !back && live && now - was.at > KEEP_LIVE;
 }
+// the page that is coming back from a file (main.ts marks it as it turns, the conversation asks)
+let returning: { hash: string; until: number } | null = null;
+export function cameBack(hash: string, now = Date.now()) { returning = { hash, until: now + 15e3 }; }
+export function isBack(hash: string, now = Date.now()) { return !!returning && returning.hash === hash && now < returning.until; }

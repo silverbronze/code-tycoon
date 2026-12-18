@@ -8,6 +8,7 @@ import { installBeat } from './beat';
 import { Voice } from './voice';
 import { PhoneHome, PhoneProject, PHONE_MQ, isPhone } from './phone';
 import { markEntry } from './nav';
+import { cameBack } from './follow';
 import { analyticsHash } from './analytics';
 import { TaskSidebar } from './sidebar';
 import { Tabs } from './tabs';
@@ -119,10 +120,13 @@ function show(make: () => View, pid: string | null, key: unknown) {
   if (beside) {
     tabs ||= new Tabs(app);
     const from = tabs.index(shownAt);
-    tabs.open(at);
+    tabs.open(at, shownAt);
     const to = tabs.index(at);
     if (from >= 0 && to >= 0) back = to < from;
   }
+  // straight from a file to a conversation (its tab closed, Back): that is where it was opened, and
+  // the conversation comes back where it was read, however long the file was (follow.ts)
+  if (viewKind === 'doc' && key !== 'doc') cameBack(at);
   shownAt = at;
   viewPid = pid; viewKind = key;
   const swap = () => {
