@@ -7,9 +7,9 @@
 import './board.css';
 import './sidebar.css';
 import { api, live, type BoardTask, type OpenSession, type PermRequest, type Reply } from './api';
-import { h, morph, heldBy, keepBelow, ago, every, skeleton } from './util';
+import { arrow, h, morph, heldBy, keepBelow, ago, every, skeleton } from './util';
 import { withPending, onSent } from './sending';
-import { sideList, threads, type SideRow } from './sidelist';
+import { foldOf, sideList, threads, type SideRow } from './sidelist';
 import type { Nested } from './nest';
 import { tabKey } from './tablist';
 import { chatHash } from './phonelist';
@@ -45,6 +45,7 @@ export class TaskSidebar {
   private perms: PermRequest[] = [];
   private pending = new Map<string, BoardTask>(); // sent, not confirmed by the server yet
   private shown = PAGE;
+  private picked = new Map<string, boolean>(); // threads the user opened or folded (root key -> open)
   private current: string | null = null; // tabKey of the page on screen
   private hash = '';
   private info: TabInfo = new Map();
@@ -59,8 +60,10 @@ export class TaskSidebar {
     host.prepend(this.el);
     notify.side = true;
     this.list.append(skeleton(6));
-    this.place = new Place('side', this.list, { shared: true, state: () => ({ shown: this.shown }) });
+    this.place = new Place('side', this.list, { shared: true, state: () => ({ shown: this.shown, picked: [...this.picked] }) });
     this.shown = Math.max(PAGE, Number(this.place.was?.s?.shown) || 0);
+    const was = this.place.was?.s?.picked;
+    if (Array.isArray(was)) for (const [k, v] of was) if (typeof k === 'string') this.picked.set(k, !!v);
     live.on(m => {
       if (m.type === 'connected') { this.read.clear(); this.load(); }
       if (m.type === 'seen') { // on another screen, or here
@@ -131,13 +134,14 @@ export class TaskSidebar {
     if (looking()) this.markRows(l.finished.filter(r => r.unread && r.href && tabKey(r.href) === this.current));
     const unread = l.finished.filter(r => r.unread).length;
     // whole threads only: one never ends at "Show older"
-    const th = threads(l), fin: Nested<SideRow>[] = [];
-    for (const t of th.finished) { if (fin.length >= this.shown) break; fin.push(...t); }
-    const more = th.finished.reduce((n, t) => n + t.length, 0) - fin.length;
+    const th = threads(l), fin: Nested<SideRow>[][] = [];
+    let count = 0;
+    for (const t of th.finished) { if (count >= this.shown) break; fin.push(t); count += t.length; }
+    const more = th.finished.reduce((n, t) => n + t.length, 0) - count;
     morph(this.needEl, l.needs.length ? [this.head('Needs you', l.needs.length), h('div', { class: 'sd-needs', 'data-key': 'needs' }, ...l.needs.map(r => this.row(r, true)))] : null);
     keepBelow(this.list, () => morph(this.list,
-      l.working.length ? [this.head('Working', l.working.length), ...th.working.flat().map(n => this.row(n.row, false, n))] : null,
-      l.finished.length ? [this.head('Finished', l.finished.length, unread ? readAllButton(unread, () => this.readAll(), 'sd-all') : null), ...fin.map(n => this.row(n.row, false, n))] : null,
+      l.working.length ? [this.head('Working', l.working.length), ...th.working.flatMap(t => this.thread(t, true))] : null,
+      l.finished.length ? [this.head('Finished', l.finished.length, unread ? readAllButton(unread, () => this.readAll(), 'sd-all') : null), ...fin.flatMap(t => this.thread(t, false))] : null,
       more > 0 ? h('button', { class: 'chip sd-more', 'data-key': 'more', onclick: () => { this.shown += PAGE; this.draw(); } }, `Show older (${more})`) : null,
       l.needs.length + l.working.length + l.finished.length ? null : h('p', { class: 'sd-none', 'data-key': 'none' }, 'No tasks yet.')));
     this.place.back();
@@ -165,6 +169,18 @@ export class TaskSidebar {
   // older ones that "Show older" still hides too
   private readAll() { this.markRows([...this.rows.values()].filter(r => r.unread)); this.draw(); }
   private head(title: string, n: number, act: HTMLElement | null = null) { return h('h2', { class: 'sd-h', 'data-key': 'h:' + title }, title, h('span', {}, n), act); }
+  // a thread: its first row, then the line that folds the ones that went on from it (foldOf)
+  private thread(t: Nested<SideRow>[], works: boolean) {
+    const f = foldOf(t, works, this.picked, r => !!r.href && tabKey(r.href) === this.current);
+    if (!f) return t.map(n => this.row(n.row, false, n));
+    const k = 'fold:' + f.key, n = f.n === 1 ? '1 follow-up session' : f.n + ' follow-up sessions';
+    return [this.row(t[0].row, false, t[0]),
+      h('button', { class: 'sd-fold' + (f.open ? ' open' : ''), type: 'button', 'data-key': k, 'aria-expanded': String(f.open),
+        title: f.open ? 'Fold the sessions that went on from this one' : 'Show the sessions that went on from this one',
+        onclick: () => { this.picked.set(f.key, !f.open); this.draw(); } },
+        h('span', { class: 'sd-fn' }, n), f.open ? null : h('span', { class: 'sd-age' }, ago(f.at)), !f.open && f.unread ? unreadDot() : null, arrow(f.open)),
+      f.open ? h('div', { class: 'sd-kids', 'data-key': k + ':in', 'data-fold': k }, ...t.slice(1).map(x => this.row(x.row, false, x))) : null];
+  }
   // a plain link: Ctrl+click, copy address and the like work
   // n: its place in a thread; one whose parent is not right above it names it
   private row(r: SideRow, need = false, n: Nested<SideRow> | null = null) {

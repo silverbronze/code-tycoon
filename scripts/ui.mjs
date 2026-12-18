@@ -220,7 +220,7 @@ async function look({ scene, s, screen }) {
         const g = window.uiGate, find = () => g.get(d), o = { each: pics ? t => window.uiShot(t) : null };
         find()?.scrollIntoView({ block: 'center' }); await g.rest();
         const el = find(); if (!el) return { bad: [] };
-        const sc = g.scrollerOf(el), top = sc.scrollTop, was = JSON.stringify(g.layout(el.closest('.cv-list, .ch-list') || document.body));
+        const sc = g.scrollerOf(el), top = sc.scrollTop, was = JSON.stringify(g.layout(el.closest('.cv-list, .ch-list, .sd-list') || document.body));
         const a = await g.film(find, { ...o, at: 'open ' + d.kind });
         return { bad: a.bad, top, was };
       }, { d, pics: !!shots });
@@ -252,7 +252,7 @@ async function look({ scene, s, screen }) {
         a.bad.push(...(await g.film(find, { hurry: 100, at: 'press twice ' + d.kind })).bad);
         find()?.click(); await g.rest();
         sc.scrollTop = top; await g.rest();
-        const old = was && JSON.parse(was), now = g.layout(find()?.closest('.cv-list, .ch-list') || document.body), off = old && (old.find((x, i) => String(x) !== String(now[i])) || old.length !== now.length && ['an item', '?', '?', '?']);
+        const old = was && JSON.parse(was), now = g.layout(find()?.closest('.cv-list, .ch-list, .sd-list') || document.body), off = old && (old.find((x, i) => String(x) !== String(now[i])) || old.length !== now.length && ['an item', '?', '?', '?']);
         if (off) a.bad.push({ rule: 'not-the-same', at: 'close ' + d.kind, say: `opened and closed, the page is not as it was: ${off} is now ${now.find(x => x[0] === off[0])}` });
         return a;
       }, { d, was: r.was, top: r.top, pics: !!shots });
