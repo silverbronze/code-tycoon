@@ -45,3 +45,14 @@ test('the line over the results counts, names a corrected word, and says when se
   assert.equal(stillReading({ done: 10, total: 10, ready: true }), null);
   assert.equal(stillReading({ done: 40, total: 100, ready: false }), 'Still reading older sessions: 40%');
 });
+
+test('a row says why a filter picked it, and the thread it belongs to', () => {
+  const r = foundRow(chat({ why: ['edited web/src/board.ts'], from: { task: null, sid: 'ffffffff-1', title: 'Make the sidebar fold' }, next: 2 }));
+  assert.deepEqual(r.why, ['Edited web/src/board.ts']);
+  assert.equal(r.thread, 'Continued from “Make the sidebar fold”, continued in 2 sessions');
+  assert.equal(foundRow(chat({ next: 1 })).thread, 'Continued in 1 session');
+  assert.equal(foundRow(chat()).thread, null);
+  assert.deepEqual(foundRow(chat()).why, []);
+  assert.equal(foundHead(result({ total: 4 }), true), '4 sessions', 'filters only: no words to name');
+  assert.equal(foundHead(result({ total: 0 }), true), 'No session matches these filters');
+});

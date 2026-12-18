@@ -2,6 +2,7 @@ import './fonts';
 import './styles.css';
 import './notify';
 import { api, live } from './api';
+import { openedOf } from './searchquery';
 import { guardFetch, loadedOr } from './line';
 import { installBusy, busyWhile } from './busy';
 import { installBeat } from './beat';
@@ -141,7 +142,10 @@ function show(make: () => View, pid: string | null, key: unknown) {
   };
   if (first) swap(); else turnPage(swap, back);
 }
-window.addEventListener('hashchange', () => { markEntry(); notePage(); route(); }); // back buttons return here (nav.ts)
+// what was opened, for the search's "Lately opened" (searchquery.ts openedOf)
+let lastOpened = '';
+const noteOpened = () => { const h = location.hash, o = h !== lastOpened && openedOf(h); lastOpened = h; if (o) api.rememberOpened(o); };
+window.addEventListener('hashchange', () => { markEntry(); notePage(); route(); noteOpened(); }); // back buttons return here (nav.ts)
 // turning a phone, or resizing a desktop window past the line, swaps the view
 // (the keyboard of a tablet makes the window short too: not while something is being typed)
 let phoneNow = isPhone();
@@ -157,6 +161,7 @@ const was = lastPage();
 if (was) history.replaceState(history.state, '', was);
 notePage();
 route();
+noteOpened();
 new Voice(() => view);
 
 // on the desktop, fetch the city's code while the home sits idle, so opening a project stays quick

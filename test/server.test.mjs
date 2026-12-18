@@ -145,6 +145,33 @@ test('/api/search finds a task by its words, with the places to highlight', asyn
   assert.equal(typeof r.index.ready, 'boolean');
 });
 
+test('/api/search filters on what sessions did (file:, ran:), with no words too, and keeps recent searches', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(path.join(HOME, 'server-' + new URL(base).port + '.db'));
+  const ev = db.prepare('INSERT INTO events(project_id, session_id, ts, kind, tool, path, detail) VALUES(?,?,?,?,?,?,?)');
+  ev.run('/home/x/findme', SID, Date.now(), 'write', 'Edit', '/home/x/findme/web/src/Airship.ts', null);
+  ev.run('/home/x/findme', SID, Date.now(), 'cmd', 'Bash', null, 'npm run deploy -- --prod');
+  db.close();
+  const get = async q => (await fetch(base + '/api/search?' + q)).json();
+  const f = await get('file=airship.ts');
+  assert.deepEqual(f.rows.map(r => r.s), [SID], 'a file filter alone lists the sessions that touched it');
+  assert.deepEqual(f.rows[0].why, ['edited web/src/Airship.ts']);
+  assert.deepEqual(f.projects.map(p => p.pid), ['/home/x/findme']);
+  assert.equal((await get('q=zepp&file=other.ts')).total, 0, 'the words and the file must both match');
+  assert.equal((await get('q=zepp&ran=deploy')).total, 1);
+  assert.equal((await get('q=zepp&who=text')).total, 0, 'the words are in a prompt, not a reply');
+  assert.equal((await get('q=zepp&where=task')).total, 0);
+  assert.equal((await get('q=zepp&since=1d&cli=claude')).total, 1);
+  assert.equal((await get('since=bogus&who=nobody')).rows.length, 0, 'unknown values are no filter, and no words with no filter find nothing');
+  const post = (p, b) => fetch(base + '/api/search/' + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
+  await post('recent', { q: 'zepp', f: { file: 'airship.ts' } });
+  await post('opened', { s: SID });
+  const s = await (await fetch(base + '/api/search/start')).json();
+  assert.deepEqual(s.searches.map(x => [x.q, x.f]), [['zepp', { file: 'airship.ts' }]]);
+  assert.deepEqual(s.opened.map(x => [x.s, x.title]), [[SID, 'Airship']]);
+  assert.ok(s.projects.some(p => p.pid === '/home/x/findme') || s.projects.length === 0);
+});
+
 // a shell on this PC from any page, the tunnel's too (terminal.mjs): what is typed runs, its output comes back
 test('a terminal runs what is typed and sends the output back', async () => {
   const r = await fetch(base + '/api/terms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cwd: HOME }) });
