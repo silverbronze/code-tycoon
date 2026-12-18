@@ -201,7 +201,14 @@ export class BoardPanel {
     this.addErr = h('div', { class: 'bd-err' });
     this.todoEl = h('div', { class: 'bd-todo' });
     this.listEl = h('div', { class: 'bd-list' });
-    const compose = opts.task ? null : h('div', { class: 'bd-compose' }, this.text,
+    // the desktop's home: the same box as at the foot of a task's or a session's page (foot.ts), the
+    // pickers on the left, then the mic, Attach and Terminal, then Add task; the project picked too
+    const home = opts.side ? h('div', { class: 'home-box' }) : null;
+    if (home) fillFoot(home, { aim: h('div', {}), merge: h('div', {}), text: this.text, sug: h('div', {}),
+      opts: h('div', { class: 'tp-opts' }, this.pick, permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, box: this.text }), this.model.el),
+      icons: h('div', { class: 'box-icons' }, h('span', { class: 'vc-slot' }), attachButton(() => this.text), termButton(() => ({ pid: this.pick.value || undefined }))),
+      acts: h('div', {}), send: this.addBtn, hint: h('div', {}), err: this.addErr });
+    const compose = opts.task ? null : home || h('div', { class: 'bd-compose' }, this.text,
       h('div', { class: 'bd-row' }, opts.analytics ? null : this.pick, this.model.el,
         permSwitch(this.perm, m => { this.perm = m; rememberPerm(m); }, { local: true, box: this.text }),
         attachButton(() => this.text), opts.phone ? null : h('span', { class: 'bd-hint', title: `${SEND_KEY} sends, Enter adds a line` }, SEND_KEY), this.addBtn),

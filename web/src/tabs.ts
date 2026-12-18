@@ -6,6 +6,7 @@ import './tabs.css';
 import { h, morph, tail } from './util';
 import { onSent } from './sending';
 import { docRoute, projectRoute, taskHash } from './routes';
+import { settingsButton } from './settings';
 import { closeTab, openTab, readTabs, swapTab, nameTab, tabAt, tabKey, type Tab } from './tablist';
 
 const KEPT = 'vz-tabs';
@@ -20,6 +21,7 @@ export const shutTab = (hash: string) => window.dispatchEvent(new CustomEvent(SH
 
 export class Tabs {
   el = h('nav', { class: 'tabs', 'aria-label': 'Open tabs' });
+  private list = h('div', { class: 'tb-list' }); // Home and the open tabs: scrolls when they don't fit
   private tabs: Tab[];
   private info: TabInfo = new Map();
   private at = '';
@@ -29,6 +31,9 @@ export class Tabs {
     let kept: string | null = null;
     try { kept = sessionStorage.getItem(KEPT); } catch { /* blocked: they last until a reload */ }
     this.tabs = readTabs(kept);
+    // the strip is the desktop's only bar: the logo before the tabs, Analytics and Settings after them
+    this.el.append(h('a', { class: 'tb-logo', href: '#/', title: 'Home', 'aria-label': 'Code Tycoon: home' }, h('img', { src: '/logo-light.svg', alt: '' })), this.list,
+      h('div', { class: 'tb-end' }, h('a', { class: 'tb-link', href: '#/analytics', title: 'Usage, sessions, how the models work, projects and their cities' }, 'Analytics'), settingsButton(false)));
     host.prepend(this.el);
     window.addEventListener(TITLE, e => { const { hash, title } = (e as CustomEvent).detail; this.set(nameTab(this.tabs, hash, title)); });
     window.addEventListener(SHUT, e => { const t = this.tabs[tabAt(this.tabs, (e as CustomEvent).detail.hash)]; if (t) this.close(t); });
@@ -43,7 +48,7 @@ export class Tabs {
   // before the page turns, so the slide goes the way of the tabs
   open(hash: string) { this.set(openTab(this.tabs, hash)); }
   index(hash: string) { return tabAt(this.tabs, hash); }
-  show(on: boolean, hash: string) { this.on = on; this.at = hash; this.draw(); if (on) this.el.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  show(on: boolean, hash: string) { this.on = on; this.at = hash; this.draw(); if (on) this.list.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
   names(info: TabInfo) { this.info = info; this.draw(); }
 
   private set(tabs: Tab[]) {
@@ -58,13 +63,13 @@ export class Tabs {
   }
 
   private draw() {
-    // the home alone needs no strip: the page stays as plain as it was
-    const on = this.on && this.tabs.length > 0;
+    // always there beside the pages: it holds the logo, Analytics and Settings too
+    const on = this.on;
     this.host.classList.toggle('with-tabs', on);
     if (!on) return;
     let named = false;
     const cur = tabKey(this.at);
-    morph(this.el, h('a', { class: 'tb tb-home', 'data-key': 'home', href: '#/', 'aria-current': cur ? null : 'page' }, 'Home'), ...this.tabs.map(t => {
+    morph(this.list, h('a', { class: 'tb tb-home', 'data-key': 'home', href: '#/', 'aria-current': cur ? null : 'page' }, 'Home'), ...this.tabs.map(t => {
       const k = tabKey(t.hash)!, i = this.info.get(k), r = projectRoute(t.hash);
       const title = i?.title || t.title || (k.startsWith('task:') ? 'Task' : k.startsWith('term:') ? 'Terminal' : k.startsWith('doc:') ? tail(docRoute(t.hash)!.path.replace(/\\/g, '/'), 1) : r?.page === 'chat' ? 'Session' : tail(r!.pid, 1));
       if (title !== t.title) { t.title = title; named = true; }
