@@ -24,7 +24,7 @@ import { Follow } from './follow';
 import { Place } from './place';
 import type { Term } from './taskstate';
 import { keepConv, keptConv } from './convcache';
-import { keepRead, endOf, endWords, foldTurns, keyOf, thoughtWords, callArg, cutRows, resultWords, elapsed, type Ended, type Fold, type Step, type ToolMsg } from './convfold';
+import { keepRead, endOf, endWords, foldTurns, finished, keyOf, thoughtWords, callArg, cutRows, resultWords, elapsed, type Ended, type Fold, type Item, type Step, type ToolMsg } from './convfold';
 
 type Opts = { from: number; live: boolean; pid: string | null; sid?: string | null; term?: boolean; kin?: Kin | null };
 type Child = Node | string | null | false;
@@ -90,13 +90,33 @@ export class ConvList {
 
   nodes(msgs: ConvMsg[], o: Opts): Child[] {
     if (o.term) return msgs.map((m, i) => this.line(m, o.from + i, o));
-    return foldTurns(msgs, o.live, o.from).flatMap(it => it.kind === 'fold' ? this.fold(it.fold, o) : [this.msg(it.m, it.i, o)]);
+    return finished(foldTurns(msgs, o.live, o.from), o.live).flatMap(it => this.item(it, o));
+  }
+  private item(it: Item, o: Opts): Child[] {
+    return it.kind === 'fold' ? this.fold(it.fold, o) : it.kind === 'work' ? this.work(it, o) : [this.msg(it.m, it.i, o, it.reply)];
   }
 
-  private msg(m: ConvMsg, i: number, o: Opts): Child {
+  // a finished turn's work, one line until opened; open, it shows the turn as it went
+  private work(w: Extract<Item, { kind: 'work' }>, o: Opts): Child[] {
+    const f = w.fold, on = this.open.has(w.key), flip = () => this.toggle(w.key);
+    const said = w.said ? plural(w.said, 'message') : '';
+    const line = h('button', { class: `cv-fold cv-step cv-did-line ${f.dot}` + (on ? ' open' : ''), 'data-key': w.key, 'aria-expanded': String(on), onclick: flip },
+      h('span', {}, f.tools.length ? f.words : 'Worked'),
+      said ? h('span', { class: 'cv-q' }, ' · ' + said) : null,
+      f.add ? h('span', { class: 'cv-add' }, ` +${f.add.toLocaleString('en-US')}`) : null,
+      f.del ? h('span', { class: 'cv-del' }, ` −${f.del.toLocaleString('en-US')}`) : null,
+      ...f.ends.map(e => h('span', { class: 'cv-end ' + e[1] }, ' · ', h('i', {}, endWords(f, e)))),
+      arrow(on));
+    if (!on) return [line];
+    return [line, h('div', { class: 'cv-kids cv-did', 'data-key': w.key + ':in', 'data-fold': w.key, 'data-flow': '' },
+      ...w.items.flatMap(it => this.item(it, o)),
+      h('button', { class: 'cv-fold cv-step cv-close none', 'data-key': w.key + ':end', onclick: flip }, 'Collapse', arrow('up')))];
+  }
+
+  private msg(m: ConvMsg, i: number, o: Opts, reply = false): Child {
     const key = keyOf(m, i);
     if (m.k === 'user') return this.prompt(key, m.text, m.ts, !!m.queued);
-    if (m.k === 'text') return h('div', { class: 'cv-text' + (m.summed ? ' summed' : ''), 'data-key': key }, ...linkFiles(md(m.text), o.sid));
+    if (m.k === 'text') return h('div', { class: 'cv-text' + (reply ? ' cv-reply' : '') + (m.summed ? ' summed' : ''), 'data-key': key }, ...linkFiles(md(m.text), o.sid));
     if (m.k === 'handoff') {
       const on = this.open.has(key), to = o.kin && kinHash(o.kin, o.pid) || m.from && o.pid && chatHash(o.pid, m.from);
       return h('div', { class: 'cv-hand', 'data-key': key },
