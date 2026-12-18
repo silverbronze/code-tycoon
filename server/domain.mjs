@@ -7,7 +7,7 @@
 // what is missing, the assumptions to respect and the drift in the way.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { db, kvGet, kvSet } from './db.mjs';
 import { projectModel } from './optimize.mjs';
 import { runAgent, modelFor, modelLabel, provider, codexBlocked } from './llm.mjs';
@@ -160,10 +160,14 @@ function later(pid) {
 }
 
 // HEAD moved since the map was built: update when the diff can change the domain.
-export function checkCommits(pid) {
+// HEAD is asked for beside the server: this runs at the end of every session turn and after git
+// writes in .git, and a sync git call there held every page ~50-100 ms per project (more when busy).
+const headLater = root => new Promise(res => execFile('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true, timeout: 15e3 }, (e, out) => res(e ? null : String(out).trim())));
+export async function checkCommits(pid) {
   const st = saved(pid);
   if (!st || !autoOn(pid) || jobs.get(pid)?.state === 'working') return;
-  const root = rootOf(pid), head = root && headOf(root);
+  const root = rootOf(pid), head = root && await headLater(root);
+  if (jobs.get(pid)?.state === 'working') return; // a build started meanwhile
   if (!head || head === st.meta.head || checked.get(pid)?.head === head) return; // up to date, or this HEAD was looked at already
   let why;
   if (!st.meta.head) why = 'the map has no commit to compare with';

@@ -54,6 +54,7 @@ import { history, exportHistory } from './history.mjs';
 import { search, startSearch, searchStart, rememberSearch, rememberOpened, forgetSearches } from './search.mjs';
 import { filtersOf } from './searchfilter.mjs';
 import { conversation, conversationVersion } from './conversation.mjs';
+import { grownFiles } from './grown.mjs';
 import { scanFolders } from './scan.mjs';
 import { gitStatusOf, gitTreesOf } from './gitstatus.mjs';
 import { gitAct } from './gitact.mjs';
@@ -254,13 +255,15 @@ try {
   if (fs.existsSync(GEMINI_DIR)) fs.watch(GEMINI_DIR, { recursive: true }, (_, f) => { if (f && /[\\/]chats[\\/].*\.jsonl?$/.test(f) && isGeminiFile(path.join(GEMINI_DIR, f))) onTranscriptChange(path.join(GEMINI_DIR, f)); });
 } catch (e) { console.warn('fs.watch on Gemini sessions unavailable, polling only:', e.message); }
 // fs.watch on Windows can miss appends to files held open by another process
-let polls = 0;
-setInterval(() => {
-  for (const pid of trackedSet()) {
-    for (const r of db.prepare('SELECT file, offset FROM transcripts WHERE project_id=?').all(pid)) {
-      try { if (fs.statSync(r.file).size > r.offset) onTranscriptChange(r.file); } catch {}
-    }
-  }
+let polls = 0, polling = false;
+setInterval(async () => {
+  if (polling) return; // the last round's stats are still out (a busy disk)
+  polling = true;
+  try {
+    const rows = [];
+    for (const pid of trackedSet()) rows.push(...db.prepare('SELECT file, offset FROM transcripts WHERE project_id=?').all(pid));
+    for (const f of await grownFiles(rows)) onTranscriptChange(f);
+  } catch {} finally { polling = false; }
   // new transcript files (a full rescan of ~/.claude/projects, so less often)
   if (polls++ % 6) return;
   rescan().then(() => {
