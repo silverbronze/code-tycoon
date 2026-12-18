@@ -3,27 +3,28 @@
 /* the line under the bar is its background, so the open tab (as tall as the bar, page-coloured) covers it and runs into its page, as in Chrome */
 #app.with-tabs { --tabs: 42px; }
 #app.with-tabs > .tabs { display: flex; }
-/* the strip is the desktop's only bar: the logo, then Home and the open tabs (they scroll when there are
+/* the strip is the desktop's only bar: the logo, a + for a new task, then the open tabs (they scroll when there are
    many), then Analytics and Settings, small, at its right end */
 .tb-list { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .tb-logo { flex: none; display: flex; align-items: center; height: 35px; padding: 0 12px 0 14px; border-radius: 9px 9px 0 0; }
 .tb-logo > img { display: block; height: 17px; }
+.tb-new { flex: none; align-self: center; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-right: 6px; border-radius: 8px; color: var(--muted); font: 300 21px/1 var(--ui); text-decoration: none; }
+.tb-new:hover { color: var(--text); }
 .tb-end { flex: none; display: flex; align-items: center; gap: 2px; height: 35px; padding-left: 8px; }
 .tb-link { display: flex; align-items: center; height: 30px; padding: 0 10px; border-radius: 8px; color: var(--muted); font-size: 13px; text-decoration: none; }
 .tb-link:hover { color: var(--text); }
 .tb-end > .chip.icon { width: 30px; height: 30px; padding: 0; justify-content: center; border: 0; background-color: transparent; color: var(--muted); }
 .tb-end > .chip.icon:hover { color: var(--text); }
 .tb-end > .chip.icon svg { width: 17px; height: 17px; }
-:is(.tb-logo, .tb-link):focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+:is(.tb-logo, .tb-new, .tb-link):focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 #app.with-tabs > :is(.phone, .chat, .termpage) { top: var(--tabs); }
 .tb { flex: 0 1 220px; min-width: 96px; display: flex; align-items: center; border-radius: 9px 9px 0 0; color: var(--muted); font-size: 13px; }
 .tb:hover { background: rgba(0, 0, 0, 0.05); }
 .tb[aria-current] { background: var(--bg); color: var(--text); box-shadow: 0 0 0 1px var(--line); clip-path: inset(-1px -1px 0); }
 .tb > a { flex: 1; min-width: 0; padding: 0 4px 0 12px; line-height: 35px; color: inherit; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tb-home { flex: none; min-width: 0; padding: 0 14px; line-height: 35px; text-decoration: none; }
 .tb-x { flex: none; width: 24px; height: 24px; margin-right: 6px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 16px/1 var(--ui); cursor: pointer; }
 .tb-x:hover { background: rgba(0, 0, 0, 0.1); color: var(--text); }
-.tb :is(a, button):focus-visible, .tb-home:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.tb :is(a, button):focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .tb.need::before, .tb.works::before { content: ''; flex: none; width: 7px; height: 7px; margin-left: 12px; border-radius: 50%; background: var(--text); }
 .tb.need::before { background: var(--red); }
 .tb:is(.need, .works) > a { padding-left: 7px; }
