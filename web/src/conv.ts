@@ -20,7 +20,7 @@ import { arrow, h, morph, every, heldBy, keepPlace, shortTime, scrollerOf, skele
 import { md } from './md';
 import { glide, settle } from './motion';
 import { thinking } from './thinking';
-import { Follow } from './follow';
+import { Follow, opensAtEnd } from './follow';
 import { Place } from './place';
 import type { Term } from './taskstate';
 import { keepConv, keptConv } from './convcache';
@@ -335,6 +335,8 @@ export class ConvBox {
     });
     this.ro.observe(this.el); this.ro.observe(this.list);
     this.place = new Place('conv:' + id, this.el, { end: () => this.follow.on, state: () => ({ limit: this.limit, open: this.conv.opened }) });
+    // a working one opens at its latest line, unless its place was kept a moment ago (follow.ts)
+    if (this.place.was && !this.place.was.end && opensAtEnd(this.place.was, !!t.live)) this.place.drop();
     const was = this.place.was?.s;
     if (was) { this.conv.reopen(was.open); this.limit = Math.max(this.limit, Number(was.limit) || 0); }
     // a run that has just begun has its prompt and nothing else yet: no wait to show

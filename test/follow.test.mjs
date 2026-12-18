@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-const { Follow } = await import('../web/src/follow.ts');
+const { Follow, opensAtEnd, KEEP_LIVE } = await import('../web/src/follow.ts');
 const { barOf, nextOf } = await import('../web/src/taskstate.ts');
 
 test('it follows from the start, and growth alone never stops it', () => {
@@ -83,4 +83,16 @@ test('every box that messages a session has its send button in the same place, b
 test('on a phone the pickers of a task page have their own line', () => {
   const css = readFileSync(new URL('../web/src/taskpage.css', import.meta.url), 'utf8');
   assert.match(css, /max-width: 600px\) \{\s*\.tp-opts \{ flex: 1 1 100%; \}/);
+});
+
+// regression: a working task opened where it had been read hours before, near its top, not at the work it does now
+test('a working conversation opens at its latest line; a place kept a moment ago still comes back', () => {
+  const now = 1e9, read = { end: false, at: now - 3 * 3600e3 };
+  assert.ok(opensAtEnd(null, true, now));
+  assert.ok(opensAtEnd(read, true, now));
+  assert.ok(!opensAtEnd({ end: false, at: now - KEEP_LIVE / 2 }, true, now)); // a reload, a quick switch of tabs
+  assert.ok(!opensAtEnd(read, false, now)); // finished: read on where you were
+  assert.ok(opensAtEnd({ end: true, at: now - 10 }, false, now));
+  const conv = readFileSync(new URL('../web/src/conv.ts', import.meta.url), 'utf8');
+  assert.match(conv, /opensAtEnd\(this\.place\.was, !!t\.live\)\) this\.place\.drop\(\)/);
 });

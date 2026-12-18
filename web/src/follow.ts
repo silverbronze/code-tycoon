@@ -17,3 +17,12 @@ export class Follow {
   // own, not the reader's
   sized(height: number, view: number) { this.height = height; this.view = view; }
 }
+
+// Where a conversation opens. A working one opens at its latest line, whatever was read before
+// (the user, 2026-12-18: you open it to see what it does now); only a place kept a moment ago,
+// a reload or a quick switch of tabs, still comes back. One that is not working opens where it
+// was read.
+export const KEEP_LIVE = 60e3;
+export function opensAtEnd(was: { end?: boolean; at: number } | null, live: boolean, now = Date.now()) {
+  return !was || !!was.end || live && now - was.at > KEEP_LIVE;
+}
