@@ -12,13 +12,14 @@ export type Foot = {
   opts: HTMLElement; // permissions, where it goes, model
   icons: HTMLElement; // mic, Attach, git
   acts: HTMLElement; // what can be done with it now
+  stop?: HTMLElement; // Stop, an icon right before the send button
   send: HTMLElement;
   hint: HTMLElement; // what a send does, in words
   err: HTMLElement;
 };
 export function fillFoot(bar: HTMLElement, p: Foot) {
   p.hint.className = 'tp-hint';
-  const box = h('div', { class: 'tp-box' }, p.merge, p.text, p.sug, h('div', { class: 'tp-row' }, p.opts, p.icons, h('div', { class: 'tp-acts' }, p.acts), p.send));
+  const box = h('div', { class: 'tp-box' }, p.merge, p.text, p.sug, h('div', { class: 'tp-row' }, p.opts, p.icons, h('div', { class: 'tp-acts' }, p.acts), p.stop || null, p.send));
   bar.append(p.aim, box, h('div', { class: 'tp-under' }, p.hint, sendTip()), p.err);
   if (bar.classList.contains('tp-bar')) folding(bar, box, p.text);
 }

@@ -44,3 +44,16 @@ test('every prompt box uses the shared Enter rule', () => {
   }
   assert.ok(seen.length >= 9, `only ${seen.length} boxes found`);
 });
+
+// regression: the message box at the foot of a task's or session's page read "Start fresh",
+// "Send follow-up"…, and on a phone's folded box that long button took half the line (the user,
+// 2026-12-19): it is Go! as in the new-task box, its meaning in the tooltip and for screen readers
+test('the send button of a page foot box is Go!, its Stop an icon', () => {
+  const src = f => fs.readFileSync(fileURLToPath(new URL('../web/src/' + f, import.meta.url)), 'utf8');
+  assert.match(src('board.ts'), /sendArrow\(this\.addBtn, this\.sendingNext/);
+  assert.match(src('chat.ts'), /sendArrow\(this\.sendBtn,/);
+  assert.doesNotMatch(src('board.ts') + src('chat.ts'), /textContent = this\.send/);
+  // Stop is a square in a circle with no word beside it
+  const stop = src('stopask.ts').split('export const stopButton')[1].split(';\n')[0];
+  assert.doesNotMatch(stop, /'aria-hidden': 'true' \}\), label\)/);
+});

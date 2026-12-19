@@ -1,4 +1,5 @@
-// The Stop button of a task (a square in a circle, as chat apps draw it) and the question it asks
+// The Stop button of a task: an icon, a square in a circle as chat apps draw it (the user, 2026-12-19:
+// no word beside it; its name is the tooltip and for screen readers) and the question it asks
 // first: one stray click must not end an hour of work. The question sits on <body>, so a redraw of
 // the page under it leaves it open.
 import { h } from './util';
@@ -8,7 +9,7 @@ let open: { key: string; title: string; close: () => void } | null = null;
 
 export const stopButton = (label: string, disabled: boolean, onclick: (b: HTMLElement) => void) =>
   h('button', { type: 'button', class: 'stop-btn', disabled, title: label, 'aria-label': label, 'aria-haspopup': 'dialog',
-    onclick: (e: Event) => { e.stopPropagation(); onclick(e.currentTarget as HTMLElement); } }, h('i', { 'aria-hidden': 'true' }), label);
+    onclick: (e: Event) => { e.stopPropagation(); onclick(e.currentTarget as HTMLElement); } }, h('i', { 'aria-hidden': 'true' }));
 
 // Stop's question is red and Enter keeps the work going; any other (unread.ts) is plain and Enter says yes.
 export const askStop = (anchor: HTMLElement, key: string, q: { title: string; text: string }, yes: () => void) =>
