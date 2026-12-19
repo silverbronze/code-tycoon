@@ -4,7 +4,7 @@
 .vc-bar { display: flex; align-items: center; gap: 6px; padding: 4px; border-radius: 24px; background: var(--panel-solid); border: 1px solid var(--line-2); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14); }
 .vc-lang { height: 30px; border: 0; background: transparent; color: var(--muted); font: 600 12px/1 var(--ui); padding: 0 4px 0 8px; cursor: pointer; outline: none; }
 .vc-btn { position: relative; width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--panel-solid); color: var(--text); display: grid; place-items: center; cursor: pointer; }
-.vc-btn:hover { background: rgba(0, 0, 0, 0.06); }
+@media (hover: hover) { .vc-btn:hover { background: rgba(0, 0, 0, 0.06); } }
 .vc.listening .vc-btn, .vc.docked.listening .vc-btn { background-color: var(--red); border-color: var(--red); color: #fff; box-shadow: 0 0 0 calc(3px + var(--lvl, 0) * 10px) rgba(210, 35, 42, 0.22); transition: box-shadow 80ms linear; }
 .vc.thinking .vc-btn { animation: vc-spin 1s linear infinite; border-top-color: var(--text); border-width: 2px; }
 @keyframes vc-spin { to { transform: rotate(360deg); } }

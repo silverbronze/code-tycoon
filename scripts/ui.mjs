@@ -217,12 +217,18 @@ async function look({ scene, s, screen }) {
       // the open box on a phone (the user, 2026-12-19): the pickers and the icons on one line, then Go!
       // on a line of its own, in the middle
       const lay = await page.evaluate(() => {
-        const box = document.querySelector('.tp-box').getBoundingClientRect(), mid = e => { const r = e.getBoundingClientRect(); return { y: r.top + r.height / 2, x: r.left + r.width / 2, top: r.top, bottom: r.bottom, h: r.height }; };
+        const box = document.querySelector('.tp-box').getBoundingClientRect(), mid = e => { const r = e.getBoundingClientRect(); return { y: r.top + r.height / 2, x: r.left + r.width / 2, top: r.top, bottom: r.bottom, left: r.left, right: r.right, h: r.height }; };
         const icons = [...document.querySelectorAll('.tp-box .tp-opts [aria-haspopup], .tp-box .box-icons > *')].filter(e => e.offsetWidth).map(mid), ys = icons.map(i => i.y);
         const go = mid(document.querySelector('.tp-box .chip.go'));
-        return { spread: Math.round(Math.max(...ys) - Math.min(...ys)), below: icons.every(i => go.top >= i.bottom), off: Math.round(Math.abs(go.x - (box.left + box.width / 2))), h: go.h };
+        // the line in the middle of the box, also when it holds fewer icons than here (no Terminal on the user's phone)
+        const rowOff = () => { const rs = [...document.querySelectorAll('.tp-box .tp-opts [aria-haspopup], .tp-box .box-icons > *')].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect()); return Math.round(Math.abs((Math.min(...rs.map(r => r.left)) + Math.max(...rs.map(r => r.right))) / 2 - (box.left + box.width / 2))); };
+        const last = document.querySelector('.tp-box .box-icons > :last-child'), was = last?.style.display ?? '';
+        if (last) last.style.display = 'none';
+        const lessOff = rowOff();
+        if (last) last.style.display = was;
+        return { spread: Math.round(Math.max(...ys) - Math.min(...ys)), below: icons.every(i => go.top >= i.bottom), off: Math.round(Math.abs(go.x - (box.left + box.width / 2))), h: go.h, rowOff: Math.max(rowOff(), lessOff) };
       }).catch(e => ({ err: e.message }));
-      if (lay.err || lay.spread > 6 || !lay.below || lay.off > 4 || lay.h < 48) add([{ rule: 'foot-layout', at: '.tp-box', say: 'the open box should hold its pickers and icons on one line, then a big Go! in the middle under them: ' + JSON.stringify(lay) }]);
+      if (lay.err || lay.spread > 6 || !lay.below || lay.off > 4 || lay.rowOff > 6 || lay.h < 48) add([{ rule: 'foot-layout', at: '.tp-box', say: 'the open box should hold its pickers and icons on one line, in the middle of the box (regression: they stood to the left, the user 2026-12-19), then a big Go! in the middle under them: ' + JSON.stringify(lay) }]);
       for (let i = 0; i < await page.locator(s.picks.buttons).count(); i++) {
         n++; presses++;
         const at = `${s.picks.buttons} #${i + 1}`, b = `:nth-match(${s.picks.buttons}, ${i + 1})`;

@@ -115,3 +115,24 @@ test("Claude's words stand apart from the work", () => {
   assert.match(reply, /border-top: 1px solid var\(--line\)/);
   assert.match(rule(':is(.cv-list, .ch-list, .cv-turn) > .cv-text.cv-reply::before'), /content: none/);
 });
+
+// regression: on an iPhone a tap leaves :hover on a control, and a picker in the prompt box kept a black
+// ring after the user had pressed Attach beside it (the user, 2026-12-19): the hover looks of the
+// controls in a prompt box are for a mouse only, inside @media (hover: hover)
+test('prompt box controls change their look on hover only with a mouse', () => {
+  const CTRL = /\.(perm-sw|mp-btn|chip|vc-btn|stop-btn|bd-sel|icon-btn)\b[^,{]*:hover/;
+  const bare = [];
+  for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.css'))) {
+    const css = read(f).replace(/\/\*[\s\S]*?\*\//g, '');
+    const stack = [];
+    for (const m of css.matchAll(/([^{}]*)([{}])/g)) {
+      const pre = m[1].trim();
+      if (m[2] === '{') {
+        const mouse = stack.some(s => s) || /^@media[^{]*hover:\s*hover/.test(pre);
+        if (!pre.startsWith('@') && !mouse && CTRL.test(pre)) bare.push(`${f}: ${pre.replace(/\s+/g, ' ').slice(0, 90)}`);
+        stack.push(mouse);
+      } else stack.pop();
+    }
+  }
+  assert.deepEqual(bare, []);
+});

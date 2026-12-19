@@ -14,7 +14,7 @@
 .tb-link { display: flex; align-items: center; height: 30px; padding: 0 10px; border-radius: 8px; color: var(--muted); font-size: 13px; text-decoration: none; }
 .tb-link:hover { color: var(--text); }
 .tb-end > .chip.icon { width: 30px; height: 30px; padding: 0; justify-content: center; border: 0; background-color: transparent; color: var(--muted); }
-.tb-end > .chip.icon:hover { color: var(--text); }
+@media (hover: hover) { .tb-end > .chip.icon:hover { color: var(--text); } }
 .tb-end > .chip.icon svg { width: 17px; height: 17px; }
 :is(.tb-logo, .tb-new, .tb-link):focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 #app.with-tabs > :is(.phone, .chat, .termpage) { top: var(--tabs); }
