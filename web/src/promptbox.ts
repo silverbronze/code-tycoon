@@ -9,7 +9,9 @@
 // (util.ts sig()), or every redraw would have replaced the box being typed in.
 // Design notes: docs/prompt-box-design.md.
 import { h } from './util';
-import { textOf, piecesFor, clean, type Piece } from './prompttext';
+import { textOf, piecesFor, clean, keyHints, type Piece } from './prompttext';
+// a phone or tablet: its keyboard brings the suggestion bar with the passwords / cards strip in it
+const touchScreen = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
 export type PromptBox = HTMLDivElement & {
   value: string;
@@ -108,7 +110,7 @@ export function promptBox(attrs: Record<string, any> = {}): PromptBox {
     ...rest,
     'data-prompt': '', 'data-empty': '', role: 'textbox', 'aria-multiline': 'true', tabindex: '0',
     contenteditable: canPlain() ? 'plaintext-only' : 'true',
-    spellcheck: 'true', autocapitalize: 'sentences', enterkeyhint: 'enter',
+    ...keyHints(touchScreen()), enterkeyhint: 'enter',
   }) as PromptBox;
   Object.defineProperties(box, {
     value: { get: () => valueOf(box), set: (v: string) => setValue(box, v ?? '') },

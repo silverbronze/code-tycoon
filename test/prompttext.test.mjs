@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { textOf, piecesFor, clean } from '../web/src/prompttext.ts';
+import { textOf, piecesFor, clean, keyHints } from '../web/src/prompttext.ts';
 
 test('the words of a prompt box, from what the browser put in it', () => {
   assert.equal(textOf([]), '');
@@ -36,4 +36,15 @@ test('every prompt box is a promptBox, not a textarea', () => {
   }
   const css = readFileSync(new URL('board.css', dir), 'utf8') + readFileSync(new URL('phone.css', dir), 'utf8') + readFileSync(new URL('styles.css', dir), 'utf8');
   assert.doesNotMatch(css, /textarea:(not\()?:?placeholder-shown|\.bd-ans:not\(:placeholder-shown\)/, 'empty-box rules must read [data-empty]');
+});
+
+// regression: on a phone the keyboard's suggestion bar (iOS 26: key / card / location; Gboard: passwords,
+// cards) stayed over every prompt box; it lives in the word-suggestion bar, which shows only while the
+// box asks for corrections, so on touch a prompt box asks for none
+test('on touch a prompt box asks the keyboard for no suggestion bar', () => {
+  const touch = keyHints(true), desk = keyHints(false);
+  assert.equal(touch.autocorrect, 'off');
+  assert.equal(touch.spellcheck, 'false');
+  assert.equal(touch.autocomplete, 'off');
+  assert.equal(desk.spellcheck, 'true', 'the desktop keeps its spelling marks');
 });
