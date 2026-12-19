@@ -44,6 +44,13 @@ function folding(bar: HTMLElement, box: HTMLElement, text: PromptBox) {
     text.focus();
     const n = text.value.length; text.setSelectionRange(n, n);
   });
+  // a press on a button in the open box (a picker, Attach, Go) leaves the caret in the words: taking
+  // the focus dropped the phone's keyboard, so the page and the picker's menu jumped, and the box folded
+  // once the menu closed (the user, 2026-12-19). The menu itself does the same (permswitch keepsWords).
+  box.addEventListener('mousedown', e => {
+    const t = e.target as Element | null;
+    if (document.activeElement === text && !text.contains(t) && t?.closest('button, [role="button"]')) e.preventDefault();
+  });
   text.addEventListener('focus', () => bar.classList.add('tp-open'));
   text.addEventListener('blur', () => setTimeout(shut, 0));
   // a press elsewhere on the page (not in a menu on <body>) after a picker's menu closed

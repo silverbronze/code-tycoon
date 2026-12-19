@@ -4,6 +4,7 @@
 // the page under it leaves it open.
 import { h } from './util';
 import { slideIn } from './motion';
+import { keepsWords } from './permswitch';
 import { api } from './api';
 import { buttonName, choiceLabel, choiceModel, noEffortNote, effortBar, effortLabel, parseRemembered, projectLabel, stepAt, stepKey, type ModelChoice, type ModelData, type ModelOption } from './modelchoice';
 import './modelpick.css';
@@ -166,7 +167,7 @@ function popup(anchor: HTMLElement, given: () => ModelData | null, start: ModelC
   openPop = { el, close };
   anchor.setAttribute('aria-expanded', 'true');
   draw();
-  el.querySelector<HTMLElement>('.mp-row.on')?.focus({ preventScroll: true });
+  if (el.classList.contains('sheet') || !keepsWords(el)) el.querySelector<HTMLElement>('.mp-row.on')?.focus({ preventScroll: true });
 }
 
 const label = (b: HTMLElement, d: ModelData | null, c: ModelChoice) => {
