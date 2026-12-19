@@ -1228,7 +1228,7 @@ export class BoardPanel {
       check: parseSteps(dd.check), ship: parseSteps(dd.ship),
       verify: dd.url.trim() ? { url: dd.url.trim(), expect: dd.expect.trim() || 'ok', within: r?.verify?.within || 180 } : r?.verify?.self ? { self: true } : null,
       live: dd.live.trim() || null, screenshot: dd.shot, notes: r?.notes || null });
-    const save = (b: { confirmed?: boolean; off?: boolean; recipe?: ShipRecipe }) => this.shipAct(pid, () => api.setShip(pid, b));
+    const save = (b: { confirmed?: boolean; on?: boolean; recipe?: ShipRecipe }) => this.shipAct(pid, () => api.setShip(pid, b));
     return h('div', { class: 'bd-recipe' },
       info?.why || r?.notes ? h('div', { class: 'bd-why' }, [r?.notes, info?.why].filter(Boolean).join(' ')) : null,
       h('label', { class: 'bd-rl' }, 'Checks that must pass first, one command per line'), area('check', 'npm test'),
@@ -1240,21 +1240,24 @@ export class BoardPanel {
       h('div', { class: 'bd-rrow' }, h('label', { class: 'bd-rl' }, 'Where you open it'), field('live', 'https://…'),
         h('label', { class: 'bd-auto' }, h('input', { type: 'checkbox', checked: dd.shot, onchange: (e: Event) => { dd.shot = (e.target as HTMLInputElement).checked; this.dirty.add(pid); } }), 'Screenshot it for the card')),
       h('div', { class: 'bd-opts' },
-        h('button', { class: 'chip go', disabled: busy, onclick: () => save({ recipe: recipe(), confirmed: true, off: false }) }, asking ? 'Confirm and ship' : info?.confirmed ? 'Save' : 'Confirm'),
+        h('button', { class: 'chip go', disabled: busy, onclick: () => save({ recipe: recipe(), confirmed: true, on: true }) }, asking ? 'Confirm and ship' : info?.confirmed ? 'Save' : 'Confirm'),
         h('button', { class: 'chip', disabled: busy || info?.detecting, title: 'Read the project again and propose a recipe', onclick: () => { this.dirty.delete(pid); this.shipAct(pid, () => api.detectShip(pid)); } }, info?.detecting ? 'Working it out…' : 'Work it out again'),
-        info?.off ? h('button', { class: 'chip', disabled: busy, onclick: () => save({ off: false }) }, 'Ship this project again')
-          : h('button', { class: 'chip ghost', disabled: busy, title: 'Finished tasks here stay merged on this PC and are never deployed', onclick: () => save({ off: true }) }, 'Never ship this project')),
+        info?.on === false ? null
+          : h('button', { class: 'chip ghost', disabled: busy, title: 'Finished tasks here are done once merged, and are never deployed', onclick: () => save({ on: false }) }, 'Don’t ship this project')),
       this.err(key));
   }
   // in a task's details: how its project ships, one click from editing
   private recipeBox(t: BoardTask) {
     const pid = t.pid!, info = this.data?.ships[pid], r = info?.recipe;
     const isOpen = this.recipeOpen.has(pid);
-    const what = info?.off ? 'off for this project' : !r ? 'not set up yet' : `${info?.confirmed ? '' : 'not confirmed yet: '}${r.check.length ? r.check.map(s => s.run).join(', ') : 'no checks'} → ${r.ship.length ? r.ship.map(s => s.run).join(', ') : 'nothing to deploy'}${r.verify?.url ? ' → ' + r.verify.url : r.verify?.self ? ' → the app answers' : ''}`;
+    const what = !info?.on ? 'off for this project' : info.detecting && !r ? 'working out how it goes live' : !r ? 'not set up yet' : `${info?.confirmed ? '' : 'not confirmed yet: '}${r.check.length ? r.check.map(s => s.run).join(', ') : 'no checks'} → ${r.ship.length ? r.ship.map(s => s.run).join(', ') : 'nothing to deploy'}${r.verify?.url ? ' → ' + r.verify.url : r.verify?.self ? ' → the app answers' : ''}`;
     return h('div', { class: 'bd-shipbox' },
       h('div', { class: 'bd-why' }, `Shipping ${t.project || ''}: ${what} `,
-        h('button', { class: 'chip', onclick: () => { if (isOpen) this.recipeOpen.delete(pid); else this.recipeOpen.add(pid); this.render(); } }, isOpen ? 'Close' : 'Edit')),
-      isOpen ? this.recipeEditor(pid, info, false) : null);
+        h('button', { class: 'ov-switch mini' + (info?.on ? ' on' : ''), role: 'switch', 'aria-checked': String(!!info?.on), disabled: this.busy.has('ship:' + pid),
+          title: info?.on ? 'Stop shipping: finished tasks here are done once merged' : 'After a task here is merged, run the project’s checks and deploy, then check it is live. You confirm how once.',
+          onclick: () => this.shipAct(pid, () => api.setShip(pid, { on: !info?.on })) }, h('i', {}), 'Ship after merge'),
+        info?.on ? h('button', { class: 'chip', onclick: () => { if (isOpen) this.recipeOpen.delete(pid); else this.recipeOpen.add(pid); this.render(); } }, isOpen ? 'Close' : 'Edit') : null),
+      isOpen && info?.on ? this.recipeEditor(pid, info, false) : null);
   }
 
   private dirty = new Set<string>(); // recipes the user is editing: a server update doesn't overwrite them
@@ -1459,7 +1462,7 @@ export class BoardPanel {
       : t.state === 'queued' && t.wait ? `Waits for “${short(t.wait.text, 70)}”${t.wait.project ? ` in ${t.wait.project}` : ''} to be done`
       : t.state === 'queued' ? `Waits for the task running in this project${t.tree ? '' : ': it is not a git repo, so its tasks share one folder'}`
       : t.state === 'done' && unmerged(t) ? mergeLine(t)!
-      : t.state === 'done' && t.ship && t.ship.state !== 'nothing' ? shipLine(t)!
+      : t.state === 'done' && t.ship && t.ship.state !== 'nothing' && t.ship.state !== 'off' ? shipLine(t)!
       : t.state === 'needs-you' && t.ship?.state === 'failed' ? shipLine(t)!
       : t.state === 'needs-you' ? `${t.open} thing${t.open === 1 ? '' : 's'} under Needs you${t.summary ? '. ' + t.summary : ''}`
       : t.state === 'done' && t.tldr ? t.tldr
@@ -1655,7 +1658,7 @@ function shipLine(t: BoardTask) {
     case 'fixing': return `Shipping failed at ${s.stage}${at}; ${t.state === 'needs-you' ? 'the session needs your answer to fix it' : `the session is fixing it${s.tries ? ` (try ${s.tries} of 2)` : ''}`}`;
     case 'failed': return `Shipping failed at ${s.stage}${at}${s.back?.ok ? `. Rolled back (revert ${s.back.sha})` : s.back ? `. The change is still in the main branch: ${s.back.why}` : ''}`;
     case 'unconfirmed': return 'Not shipped yet: confirm once how this project goes live (under Needs you)';
-    case 'off': return 'Not deployed: shipping is off for this project';
+    case 'off': return 'Merged. Ship after merge is off for this project';
     case 'nothing': return 'Changed nothing, so there was nothing to ship';
     case 'stopped': return 'Shipping stopped' + (s.why ? ': ' + s.why : '');
   }

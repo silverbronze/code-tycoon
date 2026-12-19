@@ -928,8 +928,10 @@ setInterval(() => retryMerges(null), 3 * 60e3).unref();
 // The session can also answer that its change is already live (only the live check runs) or that
 // shipping again is pointless now (the board stops). A cause outside the change never reverts it.
 // When a later ship of the project goes live with the stuck task's commits, that closes it too.
-// A project whose recipe the user has not confirmed yet ships nothing: the task waits
-// ('unconfirmed') and the to-do asks once how that project goes live.
+// Shipping is opt-in per project ("Ship after merge", ship.mjs `on`): without it a merged task
+// is done ('off'), nothing is detected and nothing is asked. Switched on, a project whose recipe
+// the user has not confirmed yet ships nothing: the task waits ('unconfirmed') and the to-do
+// asks once how that project goes live.
 const FIX_TRIES = 2;
 const SHIP_BUSY = new Set(['queued', 'checking', 'shipping', 'restarting', 'verifying']);
 const shipChain = new Map(); // pid -> the ship running there (one at a time per project)
@@ -941,7 +943,7 @@ function shipAhead(t) {
   return a ? { id: a.id, text: a.text.slice(0, 100), state: a.ship.state } : null;
 }
 const shipProcs = new Map(); // task id -> the command it runs
-const ships = t => { const s = t.pid && shipInfo(t.pid); return !!(s && s.recipe && s.confirmed && !s.off); };
+const ships = t => { const s = t.pid && shipInfo(t.pid); return !!(s && s.recipe && s.confirmed && s.on); };
 function shipNote(t) {
   if (!ships(t)) return '';
   const r = shipInfo(t.pid).recipe, list = xs => xs.map(s => '`' + s.run + '`' + (s.when ? ` (when a changed file matches ${s.when})` : '')).join(', ');
@@ -962,7 +964,7 @@ function queueShip(t, { sha = null, files = null } = {}) {
   const shas = sha ? [...prev.shas, sha] : prev.shas;
   const all = prev.files === null || (sha && files === null) ? null : [...new Set([...(prev.files || []), ...(files || [])])];
   if (fresh) t.ship = null;
-  if (info.off) return setShipState(t, { state: 'off', shas, files: all, proof: null });
+  if (!info.on) return setShipState(t, { state: 'off', shas, files: all, proof: null }); // the default: merged is done
   if (!info.recipe || !info.confirmed) {
     setShipState(t, { state: 'unconfirmed', shas, files: all, proof: null });
     if (!info.recipe && t.root) detect(t.pid, t.root).catch(() => {});
@@ -1219,8 +1221,12 @@ export function shipNow(id) {
 // the ship recipe of a project: read, edit/confirm, work out again
 export function getShip(pid) { return shipInfo(pid); }
 export function putShip(pid, b) {
-  if (!profiles().some(p => p.id === pid)) return { error: 'unknown project' };
-  return setShip(pid, b);
+  const p = profiles().find(x => x.id === pid);
+  if (!p) return { error: 'unknown project' };
+  const info = setShip(pid, b);
+  // switched on with no recipe yet: work one out now, for the user to confirm
+  if (info.on && !info.recipe && !info.detecting) detect(pid, p.root).catch(() => {});
+  return shipInfo(pid);
 }
 export function detectShip(pid) {
   const p = profiles().find(x => x.id === pid);
@@ -1233,9 +1239,13 @@ onShip((pid, info) => {
   // confirmed: the tasks that waited for it ship now; switched off: they are done as they are
   for (const t of tasks.values()) {
     if (t.pid !== pid || t.ship?.state !== 'unconfirmed' || t.state !== 'done') continue;
-    if (info.off) setShipState(t, { state: 'off' });
+    if (!info.on) setShipState(t, { state: 'off' });
     else if (info.confirmed && info.recipe) queueShip(t);
   }
+});
+// tasks that waited for a recipe before shipping became opt-in: in a project not switched on they are done
+setImmediate(() => {
+  for (const t of tasks.values()) if (t.pid && t.state === 'done' && t.ship?.state === 'unconfirmed' && !shipInfo(t.pid).on) setShipState(t, { state: 'off' });
 });
 
 // the task this one waits for (it needs that one's result), while it is not done and merged

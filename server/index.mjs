@@ -39,7 +39,7 @@ import { suggestNext } from './suggest.mjs';
 import { lineage, withFrom } from './lineage.mjs';
 import { taskSaid } from './board.mjs';
 import { docsOf, findDoc, rawDoc, readDoc, wroteIn } from './docview.mjs';
-import { shotFile, headSha, SELF_ROOT } from './ship.mjs';
+import { shotFile, headSha, SELF_ROOT, shipInfo } from './ship.mjs';
 import { voiceStatus, voiceCommand } from './voice.mjs';
 import { saveAttachment, ATTACH_MAX } from './attach.mjs';
 import { accountLimits, accountLimitsNow } from './limits.mjs';
@@ -345,6 +345,9 @@ function taskDetail(id) {
 // alert kinds that ask for action; the coaching notes (cache expired, compacted, cost) are desktop reading
 const URGENT_ALERTS = new Set(['collision', 'overlap', 'needs-you', 'loop', 'failing', 'red-stop']);
 
+// "Ship after merge" on a project card (ship.mjs): the switch and whether its recipe is confirmed
+const shipOf = pid => { const s = shipInfo(pid); return { on: s.on, confirmed: s.confirmed, detecting: s.detecting }; };
+
 // a project card's numbers: open sessions, what waits on you, git sync, 14 days of cost (and tasks per day)
 function projectRow(p, open, withSpark = true) {
   const day0 = Date.now() - 14 * 86400e3;
@@ -355,6 +358,7 @@ function projectRow(p, open, withSpark = true) {
   }
   return { ...p, spark, open: open.filter(s => s.pid === p.id).length,
     needs: open.filter(s => s.pid === p.id && s.state === 'needs-you').length, indexing: indexing.get(p.id) || null, sync: p.tracked ? syncStatus(p.id) : null,
+    ship: p.tracked ? shipOf(p.id) : null,
     cost14: p.tracked ? db.prepare('SELECT COALESCE(SUM(cost),0) c FROM usage WHERE project_id=? AND ts > ?').get(p.id, day0).c : null };
 }
 

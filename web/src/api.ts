@@ -3,6 +3,8 @@ export interface Project {
   first_ts: number | null; last_ts: number | null; bytes: number; indexed_bytes: number;
   open: number; needs: number; indexing: { done: number; total: number } | null; cost14: number | null;
   sync?: SyncStatus | null;
+  // "Ship after merge" (server/ship.mjs): off by default, a merged task is then done
+  ship?: { on: boolean; confirmed: boolean; detecting: boolean } | null;
   // a real project or only a folder some session ran in, and why (server/projectkind.mjs)
   kind?: 'project' | 'folder'; why?: string;
 }
@@ -319,7 +321,8 @@ export interface BoardShip {
 }
 export interface ShipStep { run: string; when: string | null }
 export interface ShipRecipe { check: ShipStep[]; ship: ShipStep[]; verify: { url?: string; expect?: string; within?: number; self?: boolean } | null; live: string | null; screenshot: boolean; notes: string | null }
-export interface ShipInfo { recipe: ShipRecipe | null; confirmed: boolean; off: boolean; source: 'detected' | 'you' | null; at: number | null; why: string | null; detecting: boolean }
+// on: "Ship after merge" is switched on for the project (off: the same, negated, for older code)
+export interface ShipInfo { on: boolean; recipe: ShipRecipe | null; confirmed: boolean; off: boolean; source: 'detected' | 'you' | null; at: number | null; why: string | null; detecting: boolean }
 export interface BoardTree {
   dir: string; branch: string; base: string; top: string;
   merge?: { state: 'working' | 'waiting' | 'resolving' | 'conflict' | 'merged' | 'nothing' | 'failed'; why?: string; files?: string[]; sha?: string; into?: string; at?: number };
@@ -520,7 +523,7 @@ export const api = {
     if (!r.ok) throw new Error(d.error || String(r.status));
     return d as { task?: BoardTask; ok?: boolean };
   },
-  setShip: async (pid: string, b: { recipe?: ShipRecipe; confirmed?: boolean; off?: boolean }) => { const r = await post(`/api/board/ship/${enc(pid)}`, b), d = await r.json(); if (!r.ok) throw new Error(d.error || String(r.status)); return d as ShipInfo; },
+  setShip: async (pid: string, b: { recipe?: ShipRecipe; confirmed?: boolean; on?: boolean; off?: boolean }) => { const r = await post(`/api/board/ship/${enc(pid)}`, b), d = await r.json(); if (!r.ok) throw new Error(d.error || String(r.status)); return d as ShipInfo; },
   detectShip: async (pid: string) => { const r = await post(`/api/board/ship/${enc(pid)}/detect`, {}), d = await r.json(); if (!r.ok) throw new Error(d.error || String(r.status)); return d as ShipInfo; },
   track: (id: string) => post(`/api/projects/${enc(id)}/track`),
   untrack: (id: string) => post(`/api/projects/${enc(id)}/untrack`),

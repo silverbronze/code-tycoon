@@ -391,6 +391,7 @@ export class Overview {
       p.tracked && show.quality ? this.weekRow(p.id) : null,
       // git sync: the whole row when asked for, or when something is wrong
       p.tracked && p.sync && (show.sync || badSync(p.sync)) ? this.syncRow(p.id, p.sync) : null,
+      p.tracked && p.ship ? this.shipRow(p.id, p.ship) : null,
       !p.tracked ? h('button', { class: 'chip', disabled: !!indexing, onclick: trackOpen }, indexing ? `Indexing ${indexing.done}/${indexing.total}` : 'Track & open') : null);
   }
 
@@ -405,6 +406,23 @@ export class Overview {
         h('b', {}, '≈' + pctOfWeek(u.pct)), ' of week');
     }
     return p.cost14 ? h('span', { title: 'Last 14 days at API list prices' }, h('b', {}, money(p.cost14)), ' in 14 days') : null;
+  }
+
+  // "Ship after merge" (server/ship.mjs): off by default, a finished task is then done once merged.
+  // On, the board works out how the project goes live and asks once to confirm it.
+  private shipBusy = new Set<string>();
+  private shipRow(pid: string, s: NonNullable<Project['ship']>) {
+    const busy = this.shipBusy.has(pid);
+    const sw = h('button', { class: 'ov-switch mini' + (s.on ? ' on' : ''), role: 'switch', 'aria-checked': String(s.on), disabled: busy,
+      title: s.on ? 'Stop shipping: finished tasks here are done once merged' : 'After a board task is merged, run this project’s checks and deploy, then check it is live. You confirm how once.',
+      onclick: async (e: Event) => {
+        e.stopPropagation();
+        this.shipBusy.add(pid); this.draw();
+        try { await api.setShip(pid, { on: !s.on }); } catch { /* the switch shows the server's state after the redraw */ }
+        this.shipBusy.delete(pid); this.render();
+      } }, h('i', {}), 'Ship after merge');
+    const text = !s.on ? null : s.detecting ? 'Working out how it goes live…' : s.confirmed ? null : 'Confirm how it goes live under Needs you, on the next finished task';
+    return h('div', { class: 'psync', onclick: (e: Event) => e.stopPropagation() }, sw, text ? h('span', { class: 'ps-text', title: text }, text) : null);
   }
 
   // Git sync (server/gitsync.mjs): one switch for pull + push, then what it last did or why it waits.
