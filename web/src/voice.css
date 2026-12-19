@@ -5,11 +5,11 @@
 .vc-lang { height: 30px; border: 0; background: transparent; color: var(--muted); font: 600 12px/1 var(--ui); padding: 0 4px 0 8px; cursor: pointer; outline: none; }
 .vc-btn { position: relative; width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--panel-solid); color: var(--text); display: grid; place-items: center; cursor: pointer; }
 .vc-btn:hover { background: rgba(0, 0, 0, 0.06); }
-.vc.listening .vc-btn, .vc.docked.listening .vc-btn { background: var(--red); border-color: var(--red); color: #fff; box-shadow: 0 0 0 calc(3px + var(--lvl, 0) * 10px) rgba(210, 35, 42, 0.22); transition: box-shadow 80ms linear; }
+.vc.listening .vc-btn, .vc.docked.listening .vc-btn { background-color: var(--red); border-color: var(--red); color: #fff; box-shadow: 0 0 0 calc(3px + var(--lvl, 0) * 10px) rgba(210, 35, 42, 0.22); transition: box-shadow 80ms linear; }
 .vc.thinking .vc-btn { animation: vc-spin 1s linear infinite; border-top-color: var(--text); border-width: 2px; }
 @keyframes vc-spin { to { transform: rotate(360deg); } }
 .vc.thinking .vc-btn svg { animation: vc-spin 1s linear infinite reverse; }
-.vc-panel { position: fixed; z-index: 60; display: none; max-width: min(380px, calc(100vw - 32px)); padding: 10px 13px; border-radius: 12px; background: var(--panel-solid); border: 1px solid var(--line-2);
+.vc-panel { position: fixed; z-index: 60; display: none; max-width: min(380px, calc(100vw - 24px)); overflow: auto; padding: 10px 13px; border-radius: 12px; background: var(--panel-solid); border: 1px solid var(--line-2);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18); font-size: 13px; line-height: 1.45; color: var(--text); }
 .vc-panel.open { display: flex; flex-direction: column; gap: 5px; }
 .vc-heard { color: var(--muted); font-style: italic; }

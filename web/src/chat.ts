@@ -17,6 +17,7 @@ import { enterSends, sendArrow, SEND_KEY } from './enter';
 import { looking, markRead } from './unread';
 import { titleTab } from './tabs';
 import { keepDraft, stash, unstash } from './drafts';
+import { trackUnsent, unsentOf } from './unsent';
 import { opening, showEl } from './motion';
 import { GitChip } from './gitchip';
 import { ConvBox, type BoxTask } from './conv';
@@ -108,8 +109,9 @@ export class ChatView {
       if (e.ctrlKey || e.altKey || e.metaKey || this.text.value.trim() || !this.sug) return;
       e.preventDefault(); this.takeSug();
     });
-    this.text.value = unstash(this.key);
+    this.text.value = unstash(this.key) || unsentOf(this.key); // left unsent another day: back in the box
     this.want = unstash('aim:' + this.key) || null;
+    trackUnsent(this.text, () => this.key, () => ({ title: this.data?.session.title || '', href: chatHash(this.pid, this.sid) }));
     const offDraft = keepDraft(() => { stash(this.key, this.sending ? '' : this.text.value); stash('aim:' + this.key, !this.sending && this.text.value.trim() && this.want || ''); });
     parent.appendChild(this.root);
     const onReady = () => ready(this.convEl);

@@ -2,6 +2,8 @@
 // menu of Claude Code in VS Code (same names and order; Shift+Tab in the box goes to the next).
 // Bypass permissions is the default. New-task boxes remember the last choice per browser.
 import './permcard.css';
+import './pickicons.css';
+import { PERM_ICON } from './pickicons';
 import { arrow, h } from './util';
 import { showEl } from './motion';
 import type { PermMode } from './api';
@@ -38,11 +40,18 @@ export type MenuOpts = { find?: string; sheet?: boolean; cls?: string; side?: (i
 // A menu opened on a touch screen while the words of a prompt box have focus leaves the caret
 // there: a menu that took focus dropped the phone's keyboard, the page jumped under the menu,
 // and on closing the foot box folded and the page jumped again (the user, 2026-12-19). Presses in
-// the menu then keep the focus too. Returns whether it does (the menu must not focus an item).
-export function keepsWords(menu: HTMLElement) {
+// the menu then keep the focus too, and Escape (which goes to the words, not the menu) still
+// closes it, the caret left where it was. Returns whether it does (the menu must not focus an item).
+export function keepsWords(menu: HTMLElement, close?: () => void) {
   const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   if (!touch || !document.activeElement?.closest('[data-prompt]')) return false;
   menu.addEventListener('mousedown', e => { if (!(e.target as Element).closest('input, textarea, [contenteditable]')) e.preventDefault(); });
+  const esc = (e: KeyboardEvent) => {
+    if (!menu.isConnected) return removeEventListener('keydown', esc, true);
+    if (e.key !== 'Escape' || menu.contains(e.target as Node)) return;
+    e.preventDefault(); e.stopPropagation(); removeEventListener('keydown', esc, true); close?.();
+  };
+  if (close) addEventListener('keydown', esc, true);
   return true;
 }
 export const sheetHere = (by?: Element | null) => typeof matchMedia === 'function' && matchMedia('(pointer: coarse) and (max-width: 600px)').matches && !by?.closest('.ch-compose, .tp-bar');
@@ -70,7 +79,7 @@ export function openMenu(by: HTMLElement, list: MenuItem[], cur: string | string
   closeMenu = close; opener = mine;
   by.setAttribute('aria-expanded', 'true');
   document.body.appendChild(el);
-  const words = !sheet && keepsWords(el);
+  const words = !sheet && keepsWords(el, close);
   if (sheet) { addEventListener('pointerdown', away, true); addEventListener('resize', close); items[Math.max(0, list.findIndex(x => isOn(x[0])))]?.focus({ preventScroll: true }); return; } // not the find box: a phone's keyboard would cover the sheet
   const r = by.getBoundingClientRect(), b = el.getBoundingClientRect();
   el.style.left = Math.max(8, Math.min(r.left, innerWidth - b.width - 8)) + 'px';
@@ -82,12 +91,15 @@ export function openMenu(by: HTMLElement, list: MenuItem[], cur: string | string
 export const menuOf = (b: Element) => !!opener?.(b);
 export const shutMenu = () => closeMenu?.();
 
+const icoOf = (svg: string) => { const s = h('span', { class: 'pk-ico', 'aria-hidden': 'true' }); s.innerHTML = svg; return s; };
+
 // the same button and menu for another short choice in a message box (nextmode.ts)
-export function menuButton(list: MenuItem[], cur: string, o: { label: string; disabled?: boolean; pick: (id: string) => void }) {
+export function menuButton(list: MenuItem[], cur: string, o: { label: string; disabled?: boolean; pick: (id: string) => void; icon?: (id: string) => string }) {
   const m = list.find(x => x[0] === cur) || list[0];
   const b = h('button', { type: 'button', class: 'perm-sw', 'aria-haspopup': 'menu', 'aria-expanded': 'false', disabled: !!o.disabled, title: `${o.label}: ${m[1]}. ${m[2]}`,
     onclick: (e: Event) => { e.preventDefault(); if (opener?.(b)) closeMenu?.(); else openMenu(b, list, m[0], o.label, '', id => { if (id !== m[0]) o.pick(id); }); } },
-    h('span', { class: 'perm-lbl' }, m[1]), arrow('down')) as HTMLButtonElement;
+    o.icon ? icoOf(o.icon(m[0])) : null, h('span', { class: 'perm-lbl' }, m[1]), arrow('down')) as HTMLButtonElement;
+  b.setAttribute('aria-label', o.label + ': ' + m[1]);
   return b;
 }
 
@@ -97,15 +109,17 @@ export function menuButton(list: MenuItem[], cur: string, o: { label: string; di
 export function permSwitch(mode: PermMode, onChange: (m: PermMode) => void,
   o: { disabled?: boolean; scope?: string; local?: boolean; box?: HTMLElement } = {}) {
   let cur = MODES[at(mode)][0];
-  const lbl = h('span', { class: 'perm-lbl' });
+  const lbl = h('span', { class: 'perm-lbl' }), ico = h('span', { class: 'pk-ico', 'aria-hidden': 'true' });
   const b = h('button', { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', disabled: !!o.disabled,
     onclick: (e: Event) => { e.preventDefault(); if (opener?.(b)) closeMenu?.(); else openMenu(b, MODES, cur, 'Permissions mode', o.scope || '', m => pick(m as PermMode)); } },
-    h('span', { class: 'perm-dot', 'aria-hidden': 'true' }), lbl, arrow('down')) as HTMLButtonElement;
+    h('span', { class: 'perm-dot', 'aria-hidden': 'true' }), ico, lbl, arrow('down')) as HTMLButtonElement;
   const paint = () => {
     const m = MODES[at(cur)];
     b.className = 'perm-sw perm-' + cur;
     b.title = m[1] + ': ' + m[2] + (o.scope ? ' (' + o.scope + ')' : '');
     lbl.textContent = m[1];
+    ico.innerHTML = PERM_ICON[cur] || '';
+    b.setAttribute('aria-label', 'Permissions: ' + m[1]);
   };
   const pick = (m: PermMode) => { if (m === cur) return; if (o.local) { cur = m; paint(); } onChange(m); };
   o.box?.addEventListener('keydown', e => { if (e.key === 'Tab' && e.shiftKey) { e.preventDefault(); pick(nextPerm(cur)); } });

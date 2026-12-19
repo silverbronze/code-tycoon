@@ -14,6 +14,8 @@ import type { Nested } from './nest';
 import { tabKey } from './tablist';
 import { chatHash } from './phonelist';
 import { historyHash, taskHash } from './routes';
+import { allUnsent, onDrafts, rowDraft } from './unsent';
+import { draftNote } from './listrow';
 import type { TabInfo } from './tabs';
 import { notify } from './notify';
 import { Place } from './place';
@@ -64,6 +66,7 @@ export class TaskSidebar {
     this.shown = Math.max(PAGE, Number(this.place.was?.s?.shown) || 0);
     const was = this.place.was?.s?.picked;
     if (Array.isArray(was)) for (const [k, v] of was) if (typeof k === 'string') this.picked.set(k, !!v);
+    onDrafts(() => this.draw()); // a draft came or went, here or in another tab (unsent.ts)
     live.on(m => {
       if (m.type === 'connected') { this.read.clear(); this.load(); }
       if (m.type === 'seen') { // on another screen, or here
@@ -139,7 +142,12 @@ export class TaskSidebar {
     for (const t of th.finished) { if (count >= this.shown) break; fin.push(t); count += t.length; }
     const more = th.finished.reduce((n, t) => n + t.length, 0) - count;
     morph(this.needEl, l.needs.length ? [this.head('Needs you', l.needs.length), h('div', { class: 'sd-needs', 'data-key': 'needs' }, ...l.needs.map(r => this.row(r, true)))] : null);
+    // words left unsent in a session's or a task's box: back to each in one press; not the page on screen
+    const drafts = allUnsent().filter(u => u.href && tabKey(u.href) !== this.current);
     keepBelow(this.list, () => morph(this.list,
+      drafts.length ? [this.head('Drafts', drafts.length), ...drafts.map(u => h('a', { class: 'sd-row sd-unsent', 'data-key': 'd:' + u.key, href: u.href, title: u.text.slice(0, 300) },
+        h('span', { class: 'sd-top' }, h('span', { class: 'sd-proj' }, u.key.startsWith('task:') ? 'Task' : 'Session'), h('span', { class: 'sd-age' }, ago(u.at))),
+        h('span', { class: 'sd-title' }, u.title || 'Untitled'), draftNote(u.text, 'sd-draft')))] : null,
       l.working.length ? [this.head('Working', l.working.length), ...th.working.flatMap(t => this.thread(t, true))] : null,
       l.finished.length ? [this.head(h('a', { class: 'sd-hl', href: historyHash, title: 'All finished tasks and sessions, by day, with search', 'aria-current': this.current === 'history' ? 'page' : null }, 'Finished'), l.finished.length, unread ? readAllButton(unread, () => this.readAll(), 'sd-all') : null), ...fin.flatMap(t => this.thread(t, false))] : null,
       more > 0 ? h('button', { class: 'chip sd-more', 'data-key': 'more', onclick: () => { this.shown += PAGE; this.draw(); } }, `Show older (${more})`) : null,
@@ -189,6 +197,7 @@ export class TaskSidebar {
       title: r.href ? r.full : r.full + '\nIts project is not tracked: answer it in its own window' },
       h('span', { class: 'sd-top' }, statePill([r.cls, r.label], r.land), h('span', { class: 'sd-proj' }, r.project), h('span', { class: 'sd-age' }, ago(r.at)), r.unread ? unreadDot() : null),
       h('span', { class: 'sd-title' }, r.title),
+      draftNote(rowDraft(r.key), 'sd-draft'),
       r.up && !depth ? h('span', { class: 'sd-from' }, 'Fresh session from “' + (r.from || 'an earlier one') + '”') : null);
   }
 

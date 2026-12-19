@@ -62,6 +62,10 @@ const SCENES = w => {
     'task-send': { hash: '#/task/uidone', ready: '.cv-fold', send: '.tp-box [data-prompt]' },
     'session-send': { hash: `${p}/chat/${w.sids.done}`, ready: '.cv-fold', send: '.tp-box [data-prompt]' },
     // typing in the foot box, then a picker (where it goes, permissions, model): the words keep the caret
+    // words left unsent in a finished session's box: a Drafts list, and the mark on its row
+    'home-drafts': { hash: '#/', ready: '.ph-drafts .ls-row, .sd-unsent', unsent: { key: 'chat:' + w.sids.done, href: `${p}/chat/${w.sids.done}`, title: 'Make the footer stop jumping', text: 'and check it on the phone too, the box must not jump when the keyboard opens' } },
+    // the mic of a session's foot box pressed (a made-up microphone): its panel stands on the screen, beside the mic
+    'session-voice': { hash: `${p}/chat/${w.sids.done}`, ready: '.cv-fold', mic: true, clicks: ['.tp-box [data-prompt]', '.vc.docked .vc-btn'], shown: '.vc-panel.open' },
     'session-picks': { hash: `${p}/chat/${w.sids.done}`, ready: '.cv-fold', picks: { box: '.tp-box [data-prompt]', buttons: '.tp-box .tp-opts [aria-haspopup]' } },
     // the city itself is not looked at, but what stands there before it is, and when it fails
     'city-wait': { hash: p + '/city', ready: '.map-wait', not: 'phone', city: 'wait' },
@@ -161,6 +165,9 @@ async function look({ scene, s, screen }) {
   const pic = async name => { if (shots) { fs.mkdirSync(path.join(shots, scene), { recursive: true }); await page.screenshot({ path: path.join(shots, scene, `${screen}-${name}.png`) }); } };
   try {
     await page.addInitScript(CHECKS);
+    // a microphone that hums: the voice panel opens on 'Listening…' and stays
+    if (s.unsent) await page.addInitScript(u => { localStorage.setItem('vz-unsent:' + u.key, JSON.stringify({ text: u.text, at: Date.now() - 600e3, title: u.title, href: u.href })); }, s.unsent);
+    if (s.mic) await page.addInitScript(() => { navigator.mediaDevices.getUserMedia = async () => { const ac = new AudioContext(), o = ac.createOscillator(), d = ac.createMediaStreamDestination(); o.connect(d); o.start(); return d.stream; }; });
     await page.exposeFunction('uiShot', t => pic(`press${n}-${String(t).padStart(4, '0')}`));
     await page.goto(world.base + '/' + s.hash, { waitUntil: 'load' });
     await page.waitForSelector(s.ready);

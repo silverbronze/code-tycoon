@@ -21,9 +21,15 @@ export function fitKeyboard(root: HTMLElement) {
 // send button stands, so the box keeps that corner clear while it is open (taskpage.css).
 // Chrome on Android resizes the whole page with the keyboard (interactive-widget), so the
 // visible height is compared with the tallest one seen, not with innerHeight.
+// iOS 26 also floats its key / card / location strip and its ✓ over the page right above the
+// keyboard, and the visible height does not leave it out: on iOS (`html.ios`) the open foot box
+// stands above it (taskpage.css). The user agent is the only way to tell (an iPad says Macintosh).
+export const isIOS = (ua: string, touchPoints = 0) => /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touchPoints > 1);
+
 export function watchKeyboard() {
   const vv = window.visualViewport;
   if (!vv || !matchMedia('(pointer: coarse)').matches) return;
+  document.documentElement.classList.toggle('ios', isIOS(navigator.userAgent, navigator.maxTouchPoints));
   let tall = 0, wide = innerWidth;
   const fit = () => {
     if (innerWidth !== wide) { wide = innerWidth; tall = 0; } // turned: start again

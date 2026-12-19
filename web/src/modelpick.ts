@@ -8,6 +8,7 @@ import { keepsWords } from './permswitch';
 import { api } from './api';
 import { buttonName, choiceLabel, choiceModel, noEffortNote, effortBar, effortLabel, parseRemembered, projectLabel, stepAt, stepKey, type ModelChoice, type ModelData, type ModelOption } from './modelchoice';
 import './modelpick.css';
+import { MAKER_ICON, makerOf } from './pickicons';
 
 const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch {} };
@@ -167,19 +168,23 @@ function popup(anchor: HTMLElement, given: () => ModelData | null, start: ModelC
   openPop = { el, close };
   anchor.setAttribute('aria-expanded', 'true');
   draw();
-  if (el.classList.contains('sheet') || !keepsWords(el)) el.querySelector<HTMLElement>('.mp-row.on')?.focus({ preventScroll: true });
+  if (el.classList.contains('sheet') || !keepsWords(el, close)) el.querySelector<HTMLElement>('.mp-row.on')?.focus({ preventScroll: true });
 }
 
 const label = (b: HTMLElement, d: ModelData | null, c: ModelChoice) => {
   const text = d ? buttonName(d, c) : 'Model: default', s = b.firstElementChild as HTMLElement;
   if (s.textContent !== text) s.textContent = text;
-  const { levels, n } = d ? effortBar(d, c) : { levels: [], n: 0 }, bar = b.lastElementChild as HTMLElement;
+  // on a phone: the logo of the company that makes the model (pickicons.css)
+  const who = !d ? 'other' : c.model ? makerOf(c.model, choiceModel(d, c).prov, choiceModel(d, c).label) : makerOf(d.project?.id, d.project?.prov, d.project?.label);
+  const ico = b.querySelector<HTMLElement>('.pk-ico')!;
+  if (ico.dataset.who !== who) { ico.dataset.who = who; ico.innerHTML = MAKER_ICON[who]; }
+  const { levels, n } = d ? effortBar(d, c) : { levels: [], n: 0 }, bar = b.querySelector('.mp-mini') as HTMLElement;
   const html = n ? levels.map((_, i) => `<b${i < n ? ' class="on"' : ''}></b>`).join('') : '';
   if (bar.innerHTML !== html) bar.innerHTML = html;
   const says = `${d ? choiceLabel(d, c) : text}\n${b.dataset.tip}`;
   if (b.title !== says) { b.title = says; b.setAttribute('aria-label', 'Model and effort: ' + (d ? choiceLabel(d, c) : text)); }
 };
-const button = (scope: string) => h('button', { type: 'button', class: 'mp-btn', 'data-tip': 'The model and effort level it runs on' + (scope ? ` (${scope})` : ''), 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, h('span', {}, 'Model: default'), h('i', { class: 'mp-mini', 'aria-hidden': 'true' })) as HTMLButtonElement;
+const button = (scope: string) => h('button', { type: 'button', class: 'mp-btn', 'data-tip': 'The model and effort level it runs on' + (scope ? ` (${scope})` : ''), 'aria-haspopup': 'dialog', 'aria-expanded': 'false' }, h('span', {}, 'Model: default'), h('i', { class: 'mp-mini', 'aria-hidden': 'true' }), h('span', { class: 'pk-ico', 'aria-hidden': 'true' })) as HTMLButtonElement;
 
 // A new-task box's picker, kept per browser. data() is read on every draw: call paint() when it changed.
 export function modelPick(data: () => ModelData | null) {

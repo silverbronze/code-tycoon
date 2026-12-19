@@ -26,6 +26,7 @@ import { withoutSessions } from './sessiontasks';
 import { pickAuto, sugBox, type SugCand } from './autosug';
 import { enterSends, sendTip, sendArrow, SEND_KEY } from './enter';
 import { keepDraft, stash, unstash } from './drafts';
+import { rowDraft, trackUnsent, unsentOf } from './unsent';
 import { endOf, homeless } from './sidelist';
 import { lineRow } from './listrow';
 import './board.css';
@@ -268,8 +269,9 @@ export class BoardPanel {
     this.el.addEventListener('click', e => {
       if (this.touch && (e.target as Element).closest?.('button') && this.typing()) (document.activeElement as HTMLElement).blur();
     }, true);
-    this.text.value = unstash(this.draftKey);
+    this.text.value = unstash(this.draftKey) || (opts.task ? unsentOf(this.draftKey) : ''); // left unsent another day: back in the box
     if (opts.task) {
+      trackUnsent(this.text, () => this.draftKey, () => ({ title: this.task ? titleOf(this.task) : '', href: taskHash(opts.task!) }));
       this.want = unstash('aim:' + opts.task) || null;
       this.git = new GitChip(trees => api.git({ task: opts.task! }, trees), (a, m) => api.gitAct({ task: opts.task! }, a, m), true);
       this.icons.append(this.mic, attachButton(() => this.text), this.git.el, termButton(() => ({ task: opts.task! })));
@@ -814,7 +816,7 @@ export class BoardPanel {
     if (phone && foldReply({ asks: asks.length, running, failed: !!r.follow?.error, draft: !!this.drafts.get(key)?.trim(), error: this.errors.has(key) }, !page && this.unfolded.has(key))) {
       const unread = this.marks && !running && replyUnread(r);
       return h('div', { class: (page ? 'bd-task-row lean' : 'bd-item reply folded') + (unread ? ' unread' : ''), 'data-key': key },
-        lineRow({ title: titleOf({ text: r.title || r.prompt }), full: r.prompt.slice(0, 300), state: page ? ['done', land ? LAND[land.at] : 'Finished'] : ['needs-you', 'Needs you'], land: page ? land : null, project: r.project, when: ago(r.at), unread,
+        lineRow({ title: titleOf({ text: r.title || r.prompt }), full: r.prompt.slice(0, 300), state: page ? ['done', land ? LAND[land.at] : 'Finished'] : ['needs-you', 'Needs you'], land: page ? land : null, project: r.project, when: ago(r.at), unread, draft: rowDraft('s:' + r.sid),
           ...(page ? { href: chatHash(r.pid, r.sid) } : { press: () => { this.unfolded.add(key); this.render(); } }) }),
         this.err(key));
     }
@@ -1485,7 +1487,7 @@ export class BoardPanel {
     const toggle = t.pending ? null : () => { if (isOpen) this.open.delete(t.id); else this.open.add(t.id); this.render(); };
     // phone: what it is about and where it stands; a press opens its own page (on Analytics: the rest, under it)
     if (this.opts.phone && !isOpen) return h('div', { class: 'bd-task-row lean ' + t.state + fresh + (unread ? ' unread' : ''), 'data-key': 'row:' + t.id },
-      lineRow({ title: name || titleOf(t), full: t.text.slice(0, 300), state: chipOf(t), land: landOf(t), project: name ? null : t.project || '—', unread,
+      lineRow({ title: name || titleOf(t), full: t.text.slice(0, 300), state: chipOf(t), land: landOf(t), project: name ? null : t.project || '—', unread, draft: rowDraft('t:' + t.id),
         when: t.pending ? '' : ago(isFinished(t) ? endOf(t) : t.created), ...(this.pages ? { href: t.pending ? null : taskHash(t.id) } : { press: toggle }),
         // until its session starts: what is happening to it right now
         more: [stage ? h('div', { class: 'bd-line bd-going' }, thinking(t.id, stage), h('span', {}, stage)) : null] }),

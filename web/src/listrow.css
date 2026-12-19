@@ -27,3 +27,6 @@
 .bd-task-row.nest { position: relative; margin-left: calc(var(--nest) * 20px); }
 .bd-task-row.nest::before { content: ''; position: absolute; left: 0; top: -6px; width: 9px; height: 29px; border: solid var(--line-2); border-width: 0 0 1px 1px; border-bottom-left-radius: 8px; pointer-events: none; }
 .bd-task-row.nest.more::after { content: ''; position: absolute; left: 0; top: 14px; bottom: 0; border-left: 1px solid var(--line-2); pointer-events: none; }
+/* words typed in its box and not sent (unsent.ts): one line, "Draft" first */
+.ls-draft, .sd-draft { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--muted); }
+.ls-draft > b, .sd-draft > b { font-weight: 600; color: var(--text); }

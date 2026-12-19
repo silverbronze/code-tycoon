@@ -103,4 +103,7 @@
   .tp-bar:not(.tp-open) .tp-box > .tp-sug { order: 1; }
 }
 /* the keyboard is up: iOS floats its hide-the-keyboard button over the bottom right corner */
-@media (max-width: 600px) and (pointer: coarse) { .kb-open .tp-bar.tp-open .tp-row { padding-right: 46px; } }
+@media (max-width: 600px) and (pointer: coarse) { html:not(.ios).kb-open .tp-bar.tp-open .tp-row { padding-right: 46px; } }
+/* iOS 26: its key / card / location strip and ✓ float over the page right above the keyboard, and the
+   visible height counts them as page (keyboard.ts): the box stands above them */
+@media (pointer: coarse) { .ios.kb-open .tp-bar { padding-bottom: 60px; } }
