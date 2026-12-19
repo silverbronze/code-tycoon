@@ -63,7 +63,7 @@ test('a session of the user’s own is said in the words of a task', () => {
   assert.equal(endOfOwn({ messages: said.slice(0, 1) }, null).dot, 'warn');
   assert.equal(endOfOwn({ messages: [] }, null), null);
   assert.match(endOfOwn({ messages: said }, { merge: { kind: 'none' }, follow: { error: 'no network' } }).text, /Failed · no network/);
-  assert.equal(ownBox({ busy: false, to: 'fresh', ans: null, line: { stop: false } }).send, 'Start fresh');
+  assert.equal(ownBox({ busy: false, to: 'fresh', ans: null, line: { stop: false } }).send, 'Send to a new session'); // regression: the button read "Start fresh" (its words now only for screen readers, it shows Go!)
   assert.equal(ownBox({ busy: false, to: 'continue', ans: null, line: { stop: false } }).send, 'Send follow-up');
 });
 

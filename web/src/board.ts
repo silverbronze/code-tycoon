@@ -158,6 +158,7 @@ export class BoardPanel {
   private barTop = h('div', { class: 'tp-sug' });
   private barOpts = h('div', { class: 'tp-opts' });
   private barStop = h('div', { class: 'tp-stop' });
+  private barHalt = h('div', { class: 'tp-halt' });
   private barHint = h('div', {});
   private next: NextPick | null = null;
   private nextAt = ''; // the turn `next` looked at
@@ -217,7 +218,7 @@ export class BoardPanel {
     this.pick = new ProjectPick(() => this.model.paint(), (pid, removed) => this.listChanged(pid, removed));
     this.model = modelPick(() => this.modelData(this.pick.value || null));
     this.addBtn = h('button', { class: 'chip go', title: SEND_KEY, onclick: () => opts.task ? this.tell(true) : this.add() }, opts.task ? 'Send' : opts.analytics ? 'Ask' : 'Go!');
-    if (!opts.task && !opts.analytics) sendArrow(this.addBtn, 'Go: add the task');
+    if (!opts.analytics) sendArrow(this.addBtn, opts.task ? 'Send' : 'Go: add the task');
     this.addErr = h('div', { class: 'bd-err' });
     this.todoEl = h('div', { class: 'bd-todo' });
     this.listEl = h('div', { class: 'bd-list' });
@@ -242,7 +243,7 @@ export class BoardPanel {
     if (opts.task) {
       this.convEl.dataset.conv = opts.task;
       this.convEl.append(this.jumpBtn);
-      fillFoot(this.barEl, { aim: this.barAim, merge: this.barMerge, text: this.text, sug: this.barTop, opts: this.barOpts, icons: this.icons, acts: this.barStop, send: this.addBtn, hint: this.barHint, err: this.addErr });
+      fillFoot(this.barEl, { aim: this.barAim, merge: this.barMerge, text: this.text, sug: this.barTop, opts: this.barOpts, icons: this.icons, acts: this.barStop, stop: this.barHalt, send: this.addBtn, hint: this.barHint, err: this.addErr });
       // where its next turn goes: on in its session, or a fresh one as a task of its own
       this.next = new NextPick(() => this.task?.sid || null, () => this.text.value, () => this.drawBar());
       this.text.addEventListener('input', () => { if (this.goesOn) this.next!.typed(); });
@@ -414,7 +415,8 @@ export class BoardPanel {
     const to = this.asksHere.find(x => x.key === this.aim), b = this.bar(t), key = t.id + ':note', busy = this.busy.has(key), set = this.busy.has(t.id);
     const pick = b.kind === 'follow' && this.goesOn && this.next?.pv?.canFresh ? this.next : null;
     if (this.goesOn && this.next && this.nextAt !== `${t.sid}:${t.runs.length}`) { this.nextAt = `${t.sid}:${t.runs.length}`; this.next.load(); }
-    this.addBtn.textContent = this.sendingNext ? 'Sending…' : pick?.to === 'fresh' ? 'Start fresh' : b.sendText && promptOf(this.text) ? b.sendText : b.send;
+    // Go! as in the new-task box (the user, 2026-12-19); what it does is its tooltip and the hint under it
+    sendArrow(this.addBtn, this.sendingNext ? 'Sending' : pick?.to === 'fresh' ? 'Send to a new session' : b.sendText && promptOf(this.text) ? b.sendText : b.send);
     if (this.sendingNext) morph(this.barHint, thinking('send:' + t.id, pick?.to === 'continue' ? 'Sending your prompt' : 'Deciding where it goes'));
     else morph(this.barHint, h('span', {}, pick ? pick.line(false).text : ''));
     // a stopped task goes on without a word too; everything else needs one
@@ -422,6 +424,8 @@ export class BoardPanel {
     this.addErr.textContent = this.errors.get(key) || this.errors.get(t.id) || '';
     morph(this.barMerge, stuck(t) ? h('div', { class: 'tp-merge', 'data-key': 'merge' }, statePill(chipOf(t)), h('span', {}, mergeLine(t))) : null);
     morph(this.barStop, ...this.actsOf(t, set, true));
+    const ask = stopAsk(t);
+    morph(this.barHalt, ask ? this.stopOf(t, ask, set) : null);
     morph(this.barAim, aimLine(to ? to.p && this.permCards.get(to.p.id)?.card.asking || to.q : null, this.asksHere.length, barOf(t).kind === 'say' ? 'Message the task instead' : null, answer => this.aimAt(answer ? this.asksHere[0].key : null)));
     // the next step, or the likely answer to a question (not for a secret or a thing only the user
     // can do), in the empty box by itself
@@ -1428,6 +1432,9 @@ export class BoardPanel {
   }
   // what can be done with it in its state. page: at the foot of its own page, where the message
   // box goes on with a stopped one
+  private stopOf(t: BoardTask, ask: NonNullable<ReturnType<typeof stopAsk>>, busy: boolean) {
+    return stopButton('Stop', busy, b => askStop(b, t.id, ask, () => this.act(t, 'stop')));
+  }
   private actsOf(t: BoardTask, busy: boolean, page = false) {
     const ask = stopAsk(t);
     const btn = (label: string, action: Parameters<typeof api.taskAction>[1], cls = 'chip', title?: string) =>
@@ -1436,7 +1443,7 @@ export class BoardPanel {
       t.state === 'ready' ? btn('Run', 'run', 'chip go') : null,
       (t.state === 'failed' || t.state === 'stopped') && !(page && t.runs.length) ? btn(t.runs.length ? 'Continue' : 'Run', t.runs.length ? 'again' : 'run', 'chip go', 'Resume the session where it stopped') : null,
       shipNowTip(t) && t.state === 'done' ? btn('Ship now', 'ship', 'chip go', shipNowTip(t)!) : null,
-      ask ? stopButton('Stop', busy, b => askStop(b, t.id, ask, () => this.act(t, 'stop'))) : null,
+      ask && !page ? this.stopOf(t, ask, busy) : null, // on its page Stop stands beside Go! (drawBar)
       canShip(t) ? btn('Ship again', 'ship', 'chip go', 'Run the ship recipe again (after fixing something outside the code)') : null,
       t.state === 'queued' && t.wait ? h('button', { class: 'chip', disabled: busy, title: 'Start now without waiting for the task it depends on',
         onclick: (e: Event) => { e.stopPropagation(); this.act(t, 'run', { force: true }); } }, 'Start anyway') : null,

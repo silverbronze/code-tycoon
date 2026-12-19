@@ -13,7 +13,7 @@ import { aimOf, permBar, wantAfter } from './answer';
 import { permSwitch, nextPerm, type PermMode } from './permswitch';
 import { api, live, type Reply, type Conversation } from './api';
 import { h, morph, every, autoGrow } from './util';
-import { enterSends, SEND_KEY } from './enter';
+import { enterSends, sendArrow, SEND_KEY } from './enter';
 import { looking, markRead } from './unread';
 import { titleTab } from './tabs';
 import { keepDraft, stash, unstash } from './drafts';
@@ -54,6 +54,7 @@ export class ChatView {
   private sugEl = h('div', { class: 'tp-sug' });
   private opts = h('div', { class: 'tp-opts' });
   private acts = h('div', { class: 'tp-stop' });
+  private halt = h('div', { class: 'tp-halt' }); // Stop, beside Go!
   private hintEl = h('div', {});
   private errEl = h('div', { class: 'bd-err' });
   private text: PromptBox;
@@ -88,7 +89,7 @@ export class ChatView {
     this.sendBtn = h('button', { class: 'chip go', title: SEND_KEY, onclick: () => this.send() }, 'Send') as HTMLButtonElement;
     this.git = new GitChip(trees => api.git({ sid }, trees), (a, m) => api.gitAct({ sid }, a, m));
     const mic = h('span', { class: 'vc-slot' }); // voice.ts looks for it
-    fillFoot(this.barEl, { aim: this.aimEl, merge: this.mergeEl, text: this.text, sug: this.sugEl, opts: this.opts, acts: this.acts, send: this.sendBtn, hint: this.hintEl, err: this.errEl,
+    fillFoot(this.barEl, { aim: this.aimEl, merge: this.mergeEl, text: this.text, sug: this.sugEl, opts: this.opts, acts: this.acts, stop: this.halt, send: this.sendBtn, hint: this.hintEl, err: this.errEl,
       icons: h('div', { class: 'box-icons' }, mic, attachButton(() => this.text), this.git.el, termButton(() => ({ sid }))) });
     this.root = h('div', { class: 'phone desk taskpage chatpage', role: 'main' },
       this.phone ? h('header', { class: 'ph-top' }, h('a', { class: 'ph-back', href: '#/p/' + encodeURIComponent(pid), title: 'Back', 'aria-label': 'Back', onclick: goBack }, '←'), this.ttl) : null,
@@ -177,11 +178,11 @@ export class ChatView {
       this.models ? taskModelPick(this.models, this.choice, c => { this.choice = c; this.picked = true; this.draw(); }, { scope: 'for the prompts you send from here' }) : null);
     const r = this.reply, bar = r && !this.busy ? replyBar(r.merge) : null;
     const btn = (label: string, go: () => unknown, cls = 'chip', title?: string) => h('button', { class: cls, disabled: this.acting, title, onclick: go }, label);
+    morph(this.halt, this.busy && d?.stop ? stopButton('Stop', this.acting, b => askStop(b, this.sid, { title: 'Stop this session?', text: 'Claude stops where it is. You can continue it later.' }, () => this.act('stop'))) : null);
     morph(this.acts,
-      this.busy && d?.stop ? stopButton('Stop', this.acting, b => askStop(b, this.sid, { title: 'Stop this session?', text: 'Claude stops where it is. You can continue it later.' }, () => this.act('stop'))) : null,
       bar?.merge ? btn(r!.merging ? 'Merging…' : bar.merge, () => this.act('merge'), 'chip go', bar.line) : null,
       r && !this.busy && ownNeeds(r) ? btn('Mark done', () => this.act('ok'), 'chip', 'Take it off Needs you') : null);
-    this.sendBtn.textContent = this.sending ? 'Sending…' : b.send;
+    sendArrow(this.sendBtn, this.sending ? 'Sending' : b.send); // Go! as in the new-task box (the user, 2026-12-19)
     this.sendBtn.disabled = this.sending || !this.words || !ans && line.stop;
     if (this.sending) morph(this.hintEl, thinking('send:' + this.sid, this.next.to === 'continue' ? 'Sending your prompt' : 'Reading what this session knows'));
     else morph(this.hintEl, h('span', {}, ans ? '' : line.text));

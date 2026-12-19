@@ -76,7 +76,7 @@ test('no menu marks the picked one with a bar', () => {
 test('the icons by a prompt box are bare and stand together, the buttons after them', () => {
   assert.match(read('styles.css'), /\.icon-btn \{[^}]*border: 0;[^}]*background: none;/);
   assert.match(read('voice.css'), /\.vc\.docked \.vc-btn \{[^}]*border: 0;[^}]*background: none;/);
-  assert.match(read('foot.ts'), /p\.opts, p\.icons, h\('div', \{ class: 'tp-acts' \}, p\.acts\), p\.send/);
+  assert.match(read('foot.ts'), /p\.opts, p\.icons, h\('div', \{ class: 'tp-acts' \}, p\.acts\), p\.stop \|\| null, p\.send/);
   for (const f of ['board.ts', 'chat.ts']) assert.match(read(f), /fillFoot\(/); // a task's page and a session's: one box
 });
 

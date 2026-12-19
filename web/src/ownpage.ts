@@ -25,7 +25,7 @@ export function endOfOwn(d: Pick<Conversation, 'messages'>, r: Pick<Reply, 'merg
 // what the box says and what its button does. to: where a send would go (nextmode.ts)
 export function ownBox(o: { busy: boolean; to: 'continue' | 'fresh' | null; ans: AnswerBar | null; line: { stop: boolean } }): { send: string; hint: string } {
   if (o.ans) return { send: o.ans.sendText || o.ans.send, hint: o.ans.hint };
-  const send = o.to === 'fresh' ? 'Start fresh' : o.busy ? 'Send' : 'Send follow-up';
+  const send = o.to === 'fresh' ? 'Send to a new session' : o.busy ? 'Send' : 'Send follow-up';
   return { send, hint: o.busy && o.line.stop ? 'Your next message: it can be sent when this run is done' : 'Ask for a change or the next step' };
 }
 // it stands under Needs you (sidelist.ts) until it is answered or marked done
