@@ -82,6 +82,9 @@ function popup(anchor: HTMLElement, given: () => ModelData | null, start: ModelC
     };
     const m = choiceModel(d, cur), cli = d.groups.find(g => g.id === m.prov)?.cli;
     el.replaceChildren(
+      // a phone: the popup stays open while a model and its level are picked, and fills most of the
+      // screen, so it says how to shut it (the user, 2026-12-19); a mouse clicks beside it
+      h('div', { class: 'mp-top' }, h('span', {}, 'Model and effort'), h('button', { type: 'button', class: 'mp-close', 'data-f': 'close', onclick: () => close() }, 'Done')),
       h('div', { class: 'mp-list' }, row(null, projectLabel(d.project), 'What the project’s latest session ran on'), ...d.groups.flatMap(group), ...offer()),
       h('div', { class: 'mp-foot' },
         m.efforts.length ? effort(d, cli || 'the CLI') : h('div', { class: 'mp-desc' }, noEffortNote(m.prov, m.label))));
