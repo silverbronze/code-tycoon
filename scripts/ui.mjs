@@ -61,6 +61,8 @@ const SCENES = w => {
     // a follow-up is sent from the box at the foot (send: the box), on a slow line
     'task-send': { hash: '#/task/uidone', ready: '.cv-fold', send: '.tp-box [data-prompt]' },
     'session-send': { hash: `${p}/chat/${w.sids.done}`, ready: '.cv-fold', send: '.tp-box [data-prompt]' },
+    // typing in the foot box, then a picker (where it goes, permissions, model): the words keep the caret
+    'session-picks': { hash: `${p}/chat/${w.sids.done}`, ready: '.cv-fold', picks: { box: '.tp-box [data-prompt]', buttons: '.tp-box .tp-opts [aria-haspopup]' } },
     // the city itself is not looked at, but what stands there before it is, and when it fails
     'city-wait': { hash: p + '/city', ready: '.map-wait', not: 'phone', city: 'wait' },
     'city-fails': { hash: p + '/city', ready: '.map-wait [role=alert]', not: 'phone', city: 'fails' },
@@ -186,6 +188,29 @@ async function look({ scene, s, screen }) {
       if (shots) await page.evaluate(() => window.uiGate.handOff(null));
     }
 
+    // regression: a picker opened while typing in the foot box took the focus, the phone's keyboard
+    // dropped and the page jumped under its menu, and closing it folded the box (the user, 2026-12-19)
+    if (s.picks) {
+      if (screen !== 'phone') return await ctx.close(); // a mouse has no keyboard to drop
+      await page.locator(s.picks.box + ':visible').first().click();
+      await page.keyboard.type('Half a thought');
+      const tap = sel => (screen === 'phone' ? page.locator(sel).first().tap() : page.locator(sel).first().click());
+      const state = () => page.evaluate(box => ({ words: !!document.activeElement?.closest(box), open: !!document.querySelector('.tp-bar.tp-open') }), s.picks.box);
+      for (let i = 0; i < await page.locator(s.picks.buttons).count(); i++) {
+        n++; presses++;
+        const at = `${s.picks.buttons} #${i + 1}`, b = `:nth-match(${s.picks.buttons}, ${i + 1})`;
+        await tap(b); await page.waitForTimeout(500); await pic('pick' + n);
+        let st = await state();
+        if (!st.words) add([{ rule: 'takes-focus', at, say: 'opening its menu took the caret out of the words (a phone drops its keyboard and the page jumps)' }]);
+        const item = await page.$('.perm-menu [role^=menuitem][aria-checked=false]:not([disabled]), .mp-pop .mp-row:not(.on)');
+        if (item) await (screen === 'phone' ? item.tap() : item.click()); else await tap(b);
+        await page.waitForTimeout(500);
+        if (await page.$('.perm-menu, .mp-pop')) await tap(b), await page.waitForTimeout(400);
+        st = await state();
+        if (!st.words || !st.open) add([{ rule: 'takes-focus', at, say: 'after picking, ' + (st.open ? 'the caret left the words' : 'the box folded') }]);
+      }
+      return await ctx.close();
+    }
     if (s.turns) {
       for (const hash of s.turns) { n++; presses++; add(await page.evaluate(h => window.uiGate.turn(h), hash)); await pic('turn' + n); }
       return await ctx.close();

@@ -35,6 +35,16 @@ export type MenuItem = [id: string, label: string, what: string, off?: boolean];
 export type MenuOpts = { find?: string; sheet?: boolean; cls?: string; side?: (id: string, close: () => void) => HTMLElement | null; foot?: (close: () => void) => HTMLElement };
 // a phone: every menu of a new-task box is a sheet from the foot, the same for each of them; a box at
 // a page's foot (a task's, a session's) keeps its menus rising out of their button
+// A menu opened on a touch screen while the words of a prompt box have focus leaves the caret
+// there: a menu that took focus dropped the phone's keyboard, the page jumped under the menu,
+// and on closing the foot box folded and the page jumped again (the user, 2026-12-19). Presses in
+// the menu then keep the focus too. Returns whether it does (the menu must not focus an item).
+export function keepsWords(menu: HTMLElement) {
+  const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  if (!touch || !document.activeElement?.closest('[data-prompt]')) return false;
+  menu.addEventListener('mousedown', e => { if (!(e.target as Element).closest('input, textarea, [contenteditable]')) e.preventDefault(); });
+  return true;
+}
 export const sheetHere = (by?: Element | null) => typeof matchMedia === 'function' && matchMedia('(pointer: coarse) and (max-width: 600px)').matches && !by?.closest('.ch-compose, .tp-bar');
 export function openMenu(by: HTMLElement, list: MenuItem[], cur: string | string[], name: string, scope: string, pick: (m: string) => void, o: MenuOpts = {}) {
   closeMenu?.();
@@ -49,7 +59,7 @@ export function openMenu(by: HTMLElement, list: MenuItem[], cur: string | string
     onkeydown: (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); shown()[0]?.click(); } } }) as HTMLInputElement : null;
   const el = h('div', { class: 'perm-menu' + (sheet ? ' sheet' : '') + (o.cls ? ' ' + o.cls : ''), role: 'menu', 'aria-label': name, onkeydown: (e: KeyboardEvent) => {
     const on = shown(), i = on.indexOf(document.activeElement as HTMLButtonElement);
-    if (e.key === 'Escape') { e.stopPropagation(); close(); by.focus(); }
+    if (e.key === 'Escape') { e.stopPropagation(); close(); by.focus({ preventScroll: true }); }
     else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && on.length) { e.preventDefault(); on[(i + (e.key === 'ArrowDown' ? 1 : -1) + on.length) % on.length].focus(); }
   } }, find, ...rows, o.foot?.(() => close()) ?? null, scope ? h('p', {}, scope[0].toUpperCase() + scope.slice(1) + '.') : null);
   const card = cardOf(by);
@@ -60,12 +70,13 @@ export function openMenu(by: HTMLElement, list: MenuItem[], cur: string | string
   closeMenu = close; opener = mine;
   by.setAttribute('aria-expanded', 'true');
   document.body.appendChild(el);
+  const words = !sheet && keepsWords(el);
   if (sheet) { addEventListener('pointerdown', away, true); addEventListener('resize', close); items[Math.max(0, list.findIndex(x => isOn(x[0])))]?.focus({ preventScroll: true }); return; } // not the find box: a phone's keyboard would cover the sheet
   const r = by.getBoundingClientRect(), b = el.getBoundingClientRect();
   el.style.left = Math.max(8, Math.min(r.left, innerWidth - b.width - 8)) + 'px';
   el.style.top = Math.max(8, r.bottom + 4 + b.height > innerHeight || by.closest('.ch-compose, .tp-bar') && r.top > b.height + 12 ? r.top - b.height - 4 : r.bottom + 4) + 'px';
   addEventListener('pointerdown', away, true); addEventListener('resize', close);
-  (find || items[Math.max(0, list.findIndex(x => isOn(x[0])))])?.focus();
+  if (!words) (find || items[Math.max(0, list.findIndex(x => isOn(x[0])))])?.focus({ preventScroll: true });
 }
 // is a menu of this button open? (a second press closes it)
 export const menuOf = (b: Element) => !!opener?.(b);
