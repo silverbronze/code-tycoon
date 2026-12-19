@@ -32,7 +32,17 @@ function folding(bar: HTMLElement, box: HTMLElement, text: PromptBox) {
   let pressed = 0;
   const keep = () => document.activeElement === text || Date.now() - pressed < 500 || !!box.querySelector('[aria-expanded="true"]');
   const shut = () => { if (bar.isConnected && !keep()) bar.classList.remove('tp-open'); };
-  box.addEventListener('pointerdown', () => { pressed = Date.now(); bar.classList.add('tp-open'); setTimeout(shut, 700); });
+  // It opens when the words get focus, never on the press itself: opening on pointerdown moved
+  // everything before the finger was lifted, the tap then landed beside the words, they never got
+  // focus and the box folded again at once (the user, 2026-12-19, iPhone). A tap on the folded box
+  // beside the words (its edge, the hint) puts the caret in them.
+  box.addEventListener('pointerdown', () => { pressed = Date.now(); if (bar.classList.contains('tp-open')) setTimeout(shut, 700); });
+  box.addEventListener('click', e => {
+    const t = e.target as Element | null;
+    if (bar.classList.contains('tp-open') || text.contains(t) || t?.closest('button, a, input, select, textarea, [role="button"]')) return;
+    text.focus();
+    const n = text.value.length; text.setSelectionRange(n, n);
+  });
   text.addEventListener('focus', () => bar.classList.add('tp-open'));
   text.addEventListener('blur', () => setTimeout(shut, 0));
   // a press elsewhere on the page (not in a menu on <body>) after a picker's menu closed

@@ -198,6 +198,8 @@ export function attachFiles(ta: Writable, files: File[], root: ParentNode | null
   draw(k);
 }
 
+// the box around a prompt box (its words, tray of files, pickers, buttons): a drop anywhere on it counts
+const DROP_AREA = '.tp-bar, .tp-box, .bd-compose, .bd-next, .ch-cbox, .ph-add';
 // paste and drop on every textarea and prompt box inside root (boxes redrawn by morph included)
 export function attachable(root: HTMLElement) {
   const box = (e: Event) => (e.target as Element | null)?.closest?.('textarea, [data-prompt]') as Writable | null;
@@ -209,18 +211,31 @@ export function attachable(root: HTMLElement) {
     attachFiles(ta, files, root);
   });
   const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files');
+  // files may be dropped anywhere on the box around the words (its tray of files, pickers and
+  // buttons too), not only on the words (the user, 2026-12-19): the box is the area, marked whole
+  const target = (e: DragEvent): { ta: Writable; area: HTMLElement } | null => {
+    const t = e.target as Element | null;
+    const area = t?.closest?.(DROP_AREA) as HTMLElement | null;
+    const ta = (t?.closest?.('textarea, [data-prompt]') || area?.querySelector('[data-prompt], textarea')) as Writable | null;
+    if (!ta) return null;
+    return { ta, area: area && area.contains(ta) && root.contains(area) ? area : ta };
+  };
+  let on: HTMLElement | null = null;
+  const mark = (el: HTMLElement | null) => { if (on === el) return; on?.classList.remove('drop-on'); on = el; on?.classList.add('drop-on'); };
   root.addEventListener('dragover', (e: DragEvent) => {
-    const ta = box(e); if (!ta || !hasFiles(e)) return;
-    e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; ta.classList.add('drop-on');
+    const x = target(e); if (!x || !hasFiles(e)) return mark(null);
+    e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; mark(x.area);
   });
-  root.addEventListener('dragleave', (e: DragEvent) => { box(e)?.classList.remove('drop-on'); });
+  root.addEventListener('dragleave', (e: DragEvent) => {
+    const to = e.relatedTarget as Node | null;
+    if (on && !(to && on.contains(to))) mark(null);
+  });
   root.addEventListener('drop', (e: DragEvent) => {
-    const ta = box(e); if (!ta) return;
-    ta.classList.remove('drop-on');
+    const x = target(e); mark(null); if (!x) return;
     const files = Array.from(e.dataTransfer?.files || []);
     if (!files.length) return;
-    e.preventDefault(); ta.focus();
-    attachFiles(ta, files, root);
+    e.preventDefault(); x.ta.focus();
+    attachFiles(x.ta, files, root);
   });
   // a box redrawn with files on it gets its tray back
   new MutationObserver(() => { if (trays.size) for (const k of trays.keys()) place(k); }).observe(root, { childList: true, subtree: true });
