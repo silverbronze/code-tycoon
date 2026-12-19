@@ -198,7 +198,16 @@ async function look({ scene, s, screen }) {
     // regression: a picker opened while typing in the foot box took the focus, the phone's keyboard
     // dropped and the page jumped under its menu, and closing it folded the box (the user, 2026-12-19)
     if (s.picks) {
-      if (screen !== 'phone') return await ctx.close(); // a mouse has no keyboard to drop
+      // regression: on a tablet the pickers (in words) filled a line and the mic, Attach and the git status
+      // went under them; wider than a phone the pickers, the icons and Go! stand on one line (the user, 2026-12-19)
+      if (screen !== 'phone') {
+        const row = await page.evaluate(() => {
+          const ys = [...document.querySelectorAll('.tp-box .tp-opts [aria-haspopup], .tp-box .box-icons > *, .tp-box .chip.go')].filter(e => e.offsetWidth).map(e => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; });
+          return { n: ys.length, spread: Math.round(Math.max(...ys) - Math.min(...ys)) };
+        }).catch(e => ({ err: e.message }));
+        if (row.err || row.n < 5 || row.spread > 6) add([{ rule: 'foot-layout', at: '.tp-box', say: 'the pickers, the mic, Attach, the git status and Go! should stand on one line: ' + JSON.stringify(row) }]);
+        return await ctx.close(); // a mouse has no keyboard to drop
+      }
       await page.locator(s.picks.box + ':visible').first().click();
       await page.keyboard.type('Half a thought');
       const tap = sel => (screen === 'phone' ? page.locator(sel).first().tap() : page.locator(sel).first().click());

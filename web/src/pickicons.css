@@ -3,7 +3,9 @@
    and screen readers. The phone's boxes size these buttons in many places (phone.css, taskpage.css),
    so the icon size wins with !important here, in this one place. */
 .pk-ico { display: none; }
-@media (max-width: 600px) {
+/* up to a tablet's width (a narrow column beside the sidebar) too: in words they filled a line of their
+   own and pushed the mic, Attach and the git status under them (the user, 2026-12-19: one row) */
+@media (max-width: 1000px) {
   .pk-ico { display: grid; place-items: center; flex: none; width: 22px; height: 22px; color: var(--text); }
   .pk-ico svg { width: 22px; height: 22px; }
   :is(.perm-sw, .next-sw, .mp-btn):has(> .pk-ico) {
@@ -20,4 +22,11 @@
   /* the dot says only what needs saying: no checks at all (red), in the shield's corner */
   .perm-sw:has(> .pk-ico) > .perm-dot { display: none; position: absolute; top: 8px; right: 8px; width: 7px; height: 7px; }
   .perm-sw.perm-full:has(> .pk-ico) > .perm-dot { display: block; }
+}
+/* a tablet with a mouse: as tall as the box's other buttons */
+@media (min-width: 601px) and (max-width: 1000px) and (pointer: fine) {
+  :is(.perm-sw, .next-sw, .mp-btn):has(> .pk-ico) { min-width: 34px !important; height: 34px !important; padding: 0 8px !important; border-radius: 17px !important; }
+  :is(.perm-sw, .next-sw):has(> .pk-ico) { width: 34px !important; }
+  .perm-sw:has(> .pk-ico) > .perm-dot { top: 4px; right: 4px; }
+  .pk-ico, .pk-ico svg { width: 18px; height: 18px; }
 }
