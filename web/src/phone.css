@@ -144,7 +144,7 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .home-box .tp-box:focus-within { border-color: var(--text); }
 .home-box .tp-box .bd-text { min-height: 72px; }
 .home-box .tp-opts > .bd-sel { flex: 0 1 auto; min-width: 0; max-width: 200px; height: 34px; border-radius: 17px; border-color: var(--line-2); font-size: 12.5px; }
-.home-box .tp-opts > .bd-sel:hover:not(:disabled) { border-color: var(--text); }
+@media (hover: hover) { .home-box .tp-opts > .bd-sel:hover:not(:disabled) { border-color: var(--text); } }
 .home-box .tp-opts { flex-wrap: nowrap; }
 .home-box .tp-opts > .mp-btn { min-width: 60px; max-width: none; }
 .home-box .tp-under:not(:has(.tp-hint > span:not(:empty), .tp-hint > :not(span))) .tp-hint { display: none; }
@@ -163,8 +163,12 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
    there is something to send. Analytics' box (.an-board) keeps its own row. */
 .phone-board:not(.an-board) .bd-compose .bd-row :is(.bd-sel, .mp-btn, .perm-sw), .ph-addrow :is(.mp-btn, .perm-sw) {
   border-color: transparent; background-color: transparent; border-radius: 10px; }
-.phone-board:not(.an-board) .bd-compose .bd-row :is(.bd-sel, .mp-btn, .perm-sw):is(:hover, :focus-visible, [aria-expanded="true"]),
-.ph-addrow :is(.mp-btn, .perm-sw):is(:hover, :focus-visible, [aria-expanded="true"]) { border-color: transparent; background-color: rgba(0, 0, 0, 0.055); }
+.phone-board:not(.an-board) .bd-compose .bd-row :is(.bd-sel, .mp-btn, .perm-sw):is(:focus-visible, [aria-expanded="true"]),
+.ph-addrow :is(.mp-btn, .perm-sw):is(:focus-visible, [aria-expanded="true"]) { border-color: transparent; background-color: rgba(0, 0, 0, 0.055); }
+@media (hover: hover) {
+  .phone-board:not(.an-board) .bd-compose .bd-row :is(.bd-sel, .mp-btn, .perm-sw):hover,
+  .ph-addrow :is(.mp-btn, .perm-sw):hover { border-color: transparent; background-color: rgba(0, 0, 0, 0.055); }
+}
 .phone-board:not(.an-board) .bd-compose .bd-text, .ph-add .ph-text { resize: none; }
 .send-go.chip.go { min-width: 52px; height: 36px; padding: 0 14px; justify-content: center; border-radius: 18px; flex: none; font-weight: 600; font-size: 14px; }
 /* nothing to send yet: the arrow waits in grey (it still answers a press: the box gets the cursor) */
@@ -189,7 +193,7 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 /* a phone: the words, then the pickers and the mic, Attach and Terminal on one line (each picker opens a
    sheet from the foot), then Go! big in the middle of a line of its own (the user, 2026-12-19) */
 @media (max-width: 600px) {
-  .phone-board:not(.an-board) .bd-compose .bd-row { gap: 0 2px; margin: 4px -8px 0; }
+  .phone-board:not(.an-board) .bd-compose .bd-row { gap: 0 2px; margin: 4px -8px 0; justify-content: center; }
   .phone-board:not(.an-board) .bd-compose .bd-row :is(.bd-sel, .mp-btn, .perm-sw) { height: 40px; padding-left: 8px; max-width: 100%; font-size: 14px; }
   .phone-board:not(.an-board) .bd-compose .bd-row::after { content: ''; order: 9; flex: 0 0 100%; height: 2px; }
   .phone-board:not(.an-board) .bd-compose .bd-row .bd-sel { max-width: calc(100% - 228px); }
@@ -208,7 +212,7 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .ph-add .ph-addrow > .box-icons { margin-left: auto; }
 .ph-add .ph-addrow .chip.go { flex: none; }
 @media (max-width: 600px) {
-  .ph-add .ph-addrow { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; margin: 0 -8px; }
+  .ph-add .ph-addrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 2px; margin: 0 -8px; }
   .ph-add .ph-addrow :is(.mp-btn, .perm-sw) { flex: none; width: auto; max-width: 100%; height: 44px; padding-left: 8px; font-size: 14px; }
   .ph-add .ph-addrow .mp-btn { color: var(--muted); }
   .ph-add .ph-addrow::after { content: ''; order: 9; flex: 0 0 100%; height: 2px; }

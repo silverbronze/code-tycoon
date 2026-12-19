@@ -2,7 +2,7 @@
 /* an icon, no word (the user, 2026-12-19): a square in a circle, as chat apps draw it */
 .stop-btn { flex: none; display: inline-grid; place-items: center; box-sizing: border-box; width: 30px; height: 30px; padding: 0; border: 1.5px solid var(--text); border-radius: 50%; background: transparent; color: var(--text); cursor: pointer; }
 .stop-btn > i { width: 9px; height: 9px; border-radius: 2px; background: currentColor; }
-.stop-btn:hover:not(:disabled) { color: var(--red-ink); border-color: var(--red-ink); }
+@media (hover: hover) { .stop-btn:hover:not(:disabled) { color: var(--red-ink); border-color: var(--red-ink); } }
 .tp-row .stop-btn { width: 34px; height: 34px; }
 .tp-row .stop-btn > i { width: 10px; height: 10px; }
 .stop-btn:disabled { opacity: 0.4; cursor: default; }

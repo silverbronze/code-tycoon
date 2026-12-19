@@ -85,8 +85,11 @@ input[type=search]::-webkit-search-cancel-button, input[type=search]::-webkit-se
 .chip { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 11px; border-radius: 9px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.03); color: var(--muted); font-size: 12.5px; white-space: nowrap; cursor: default; }
 .chip b { color: var(--text); font-weight: 600; }
 :is(button, a).chip { cursor: pointer; }
-:is(button, a).chip:hover { border-color: var(--line-2); color: var(--text); background: rgba(0, 0, 0, 0.06); }
-:is(button, a).chip.go:hover { border-color: var(--text); color: var(--bg); background-color: var(--text); } /* stays black: the rule below lightens it */
+/* a look under the mouse only: a tap leaves :hover on a phone's control (test/look.test.mjs) */
+@media (hover: hover) {
+  :is(button, a).chip:hover { border-color: var(--line-2); color: var(--text); background: rgba(0, 0, 0, 0.06); }
+  :is(button, a).chip.go:hover { border-color: var(--text); color: var(--bg); background-color: var(--text); } /* stays black: the rule below lightens it */
+}
 .chip.icon { width: 34px; justify-content: center; padding: 0; font-size: 16px; }
 .chip.toggle.on { color: var(--cyan); border-color: rgba(0, 0, 0, 0.45); background: rgba(0, 0, 0, 0.08); }
 .chip.ghost { border-color: transparent; background: none; }
@@ -644,7 +647,8 @@ div.pp-grp > .pp-row { padding-left: 24px; }
 .chip.health .hl-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); }
 .chip.health.good .hl-dot { background: var(--text); } .chip.health.warn .hl-dot { background: var(--dim); } .chip.health.bad .hl-dot { background: var(--red); }
 .chip.health .hl-streak { color: var(--muted); }
-.chip.health.sel, .chip.health:hover { border-color: var(--line-2); }
+.chip.health.sel { border-color: var(--line-2); }
+@media (hover: hover) { .chip.health:hover { border-color: var(--line-2); } }
 .health-pop .hl-head { display: flex; gap: 12px; align-items: center; padding: 4px 6px 10px; }
 .health-pop .hl-score { font: 600 30px var(--mono); line-height: 1; min-width: 48px; color: var(--text); }
 .health-pop .hl-score.good { color: var(--green); } .health-pop .hl-score.warn { color: var(--amber); } .health-pop .hl-score.bad { color: var(--red); }
@@ -807,7 +811,7 @@ div.pp-grp > .pp-row { padding-left: 24px; }
 
 /* the permissions mode on every prompt box (permswitch.ts): the dot is red when nothing is asked */
 .perm-sw { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; border-radius: 15px; border: 1px solid var(--line-2); background: var(--bg); color: var(--text); font: 600 12.5px var(--ui); white-space: nowrap; cursor: pointer; flex: none; }
-.perm-sw:hover:not(:disabled) { border-color: var(--text); }
+@media (hover: hover) { .perm-sw:hover:not(:disabled) { border-color: var(--text); } }
 .perm-sw:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .perm-sw:disabled { opacity: 0.5; cursor: default; }
 .perm-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text); flex: none; }

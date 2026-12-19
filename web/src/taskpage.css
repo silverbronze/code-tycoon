@@ -30,7 +30,7 @@
 .one-task .bd-q { font-size: 15px; }
 .one-task .bd-why { font-size: 14px; }
 .one-task .bd-opts > .chip { height: auto; min-height: 34px; padding: 6px 14px; white-space: normal; text-align: left; color: var(--text); border-color: var(--line-2); background: var(--panel-solid); }
-.one-task .bd-opts > .chip:not(.go):hover:not(:disabled) { border-color: var(--text); background: rgba(0, 0, 0, 0.04); }
+@media (hover: hover) { .one-task .bd-opts > .chip:not(.go):hover:not(:disabled) { border-color: var(--text); background: rgba(0, 0, 0, 0.04); } }
 .one-task .bd-opts > .chip.go { color: var(--bg); background: var(--text); border-color: var(--text); }
 @media (pointer: coarse) { .one-task .bd-opts > .chip { min-height: 44px; } }
 @media (max-width: 600px) { .one-task:has(.bd-todo .bd-reply) .bd-conv { min-height: 72px; } }
@@ -81,8 +81,9 @@
 /* phone (the user, 2026-12-19): the task's buttons, then the pickers and the icons on one line, then
    Go! (with Stop beside it) big, in the middle of a line of its own; the gate's session-picks scene
    measures it */
+/* the pickers and icons stand in the middle of the box (the user, 2026-12-19) */
 @media (max-width: 600px) {
-  .tp-row { column-gap: 0; }
+  .tp-row { column-gap: 0; justify-content: center; }
   .tp-opts { flex: none; order: -2; gap: 0; }
   .tp-opts > .mp-btn { max-width: 100%; }
   .tp-acts { order: -3; display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 100%; }
