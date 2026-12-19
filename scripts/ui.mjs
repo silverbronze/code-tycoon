@@ -88,7 +88,9 @@ const SCENES = w => {
 };
 
 // no CLI runs here, so the models to pick come from this list
-const E = ['low', 'medium', 'high', 'xhigh', 'max'];
+// as the server sends them ({ id, desc }): as plain words the effort bar was never drawn, and the phone's
+// row of icons looked narrower than on a real phone (the user, 2026-12-19)
+const E = ['low', 'medium', 'high', 'xhigh', 'max'].map(id => ({ id, desc: id }));
 const MODELS = {
   models: [{ id: 'claude-opus-5-5', label: 'Opus 5.5', prov: 'claude', desc: 'Most capable for complex work', efforts: E, effort: 'high' }, { id: 'claude-sonnet-5', label: 'Sonnet 5', prov: 'claude', desc: 'Best for everyday tasks', efforts: E, effort: 'high' }, { id: 'claude-haiku-5', label: 'Haiku 5', prov: 'claude', desc: 'Fastest for quick answers', efforts: [] },
     { id: 'gpt-6.1-sol', label: 'Sol (GPT-6.1)', prov: 'codex', desc: 'The strongest one', efforts: E, effort: 'medium' }],

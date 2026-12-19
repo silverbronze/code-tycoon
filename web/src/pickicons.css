@@ -30,3 +30,16 @@
   .perm-sw:has(> .pk-ico) > .perm-dot { top: 4px; right: 4px; }
   .pk-ico, .pk-ico svg { width: 18px; height: 18px; }
 }
+/* a phone: the three pickers and the mic, Attach, git status and Terminal must fit one line of a
+   390px box with the model's effort bar showing (on an iPhone they wrapped to two lines; the user,
+   2026-12-19): each stays 44px tall to tap, a little narrower, and a box too narrow even for that
+   (a 360px phone) drops the effort bar from the model's button (its popup still shows it) */
+@media (max-width: 600px) {
+  :is(.perm-sw, .next-sw, .mp-btn):has(> .pk-ico) { min-width: 40px !important; padding: 0 8px !important; }
+  :is(.perm-sw, .next-sw):has(> .pk-ico) { width: 40px !important; padding: 0 !important; }
+  .perm-sw:has(> .pk-ico) > .perm-dot { right: 6px; }
+  .box-icons .icon-btn { min-width: 38px; padding: 0 5px; }
+  :is(.tp-row, .bd-row, .ph-addrow, .ph-add) .box-icons .vc.docked .vc-btn { width: 38px; }
+  :is(.tp-box, .bd-compose, .ph-add) { container-type: inline-size; }
+}
+@container (max-width: 300px) { .mp-btn:has(> .pk-ico) > .mp-mini { display: none; } }
