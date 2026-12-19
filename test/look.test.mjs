@@ -136,3 +136,13 @@ test('prompt box controls change their look on hover only with a mouse', () => {
   }
   assert.deepEqual(bare, []);
 });
+
+// regression: the Terminal icon's svg had no size; iPhone Safari drew it 0 wide, so its button stood empty at the
+// end of the icon line and the line looked off centre (the user, 2026-12-19). Chrome sizes it, so the gate passed.
+test('every bare icon of a prompt box has a size of its own', () => {
+  for (const [f, name] of [['termopen.ts', 'ICON'], ['gitchip.ts', 'GIT'], ['voice.ts', 'MIC']]) {
+    const svg = read(f).match(new RegExp('const ' + name + " = '(<svg[^>]*>)"))?.[1] || '';
+    assert.match(svg, /width="\d+" height="\d+"/, f);
+  }
+  assert.match(read('styles.css'), /\.icon-btn > svg[^{]*\{[^}]*width: 18px; height: 18px;/);
+});

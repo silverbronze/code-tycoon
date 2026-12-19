@@ -1032,7 +1032,8 @@ html[data-turn=back] { --turn: -1; }
 .icon-btn[aria-expanded="true"] { background: rgba(0, 0, 0, 0.07); }
 .box-icons { display: flex; align-items: center; gap: 2px; flex: none; }
 @media (pointer: coarse) { .icon-btn { min-width: 44px; height: 44px; } }
-.attach-btn svg { flex: none; display: block; width: 18px; height: 18px; }
+/* a size of their own: iPhone Safari draws an svg without one 0 wide (the Terminal icon was an empty slot) */
+.icon-btn > svg, .attach-btn svg { flex: none; display: block; width: 18px; height: 18px; }
 /* the tray of attached files above a prompt box (Gemini style): a thumbnail per file, a ring
    that fills while it uploads, an x to take it off. morph() leaves it alone (data-side). */
 .att-tray { display: flex; flex-wrap: wrap; gap: 10px; padding: 8px 2px 8px; }

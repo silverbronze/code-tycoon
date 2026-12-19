@@ -4,7 +4,7 @@
 import { api } from './api';
 import { termHash } from './routes';
 
-const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 4 4-4 4"/><path d="M12 17h7"/></svg>';
+const ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 8 4 4-4 4"/><path d="M12 17h7"/></svg>';
 
 // type: a command written on its first line, not run
 export type TermAt = { task?: string; sid?: string; pid?: string; title?: string; type?: string };
