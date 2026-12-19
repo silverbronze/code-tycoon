@@ -5,6 +5,7 @@
 // per browser, for both pages.
 import { api, type NextMode, type NextPreview } from './api';
 import { menuButton } from './permswitch';
+import { NEXT_ICON } from './pickicons';
 
 const KEY = 'vz-next-mode';
 export const NEXT: [NextMode, string, string][] = [
@@ -48,7 +49,7 @@ export class NextPick {
   line(busy: boolean) { return nextLine(this.mode, this.pv, busy, !!this.words().trim()); }
   button(disabled = false) {
     const b = menuButton(NEXT.map(([m, l, t]) => [m, l, t, m === 'continue' && !!this.pv && !this.pv.canResume]), this.mode,
-      { label: 'Where it goes', disabled, pick: m => { this.mode = m as NextMode; try { localStorage.setItem(KEY, m); } catch {} this.changed(); this.load(); } });
+      { label: 'Where it goes', disabled, icon: m => NEXT_ICON[m] || '', pick: m => { this.mode = m as NextMode; try { localStorage.setItem(KEY, m); } catch {} this.changed(); this.load(); } });
     b.dataset.key = 'next-mode'; b.classList.add('next-sw');
     return b;
   }

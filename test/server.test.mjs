@@ -59,6 +59,18 @@ test('/ws answers a ping', async () => {
   assert.equal(got, 'pong'); ws.close();
 });
 
+// regression: the mic in a phone's prompt box ran a voice command (it could start a task or open another page) instead of typing the words
+test('/api/voice?dictate=1 gives the words back and does nothing with them', async () => {
+  const r = await fetch(base + '/api/voice?dictate=1&lang=en', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: ' add a task to paint the zeppelin ' }) });
+  assert.equal(r.status, 200);
+  const j = await r.json();
+  assert.equal(j.text, 'add a task to paint the zeppelin');
+  assert.equal(j.ui, undefined);
+  assert.equal(j.did, undefined);
+  const board = await (await fetch(base + '/api/board')).json();
+  assert.ok(!JSON.stringify(board).includes('zeppelin'));
+});
+
 test('/api/projects answers with a list in an empty home', async () => {
   const r = await fetch(base + '/api/projects');
   assert.equal(r.status, 200);

@@ -113,7 +113,8 @@ export function promptBox(attrs: Record<string, any> = {}): PromptBox {
     ...keyHints(touchScreen()), enterkeyhint: 'enter',
   }) as PromptBox;
   Object.defineProperties(box, {
-    value: { get: () => valueOf(box), set: (v: string) => setValue(box, v ?? '') },
+    // a set by code (emptied after a send, an answer given back) is told as 'vz-set' (drafts.ts trackUnsent)
+    value: { get: () => valueOf(box), set: (v: string) => { setValue(box, v ?? ''); box.dispatchEvent(new Event('vz-set')); } },
     placeholder: {
       get: () => box.getAttribute('data-placeholder') || '',
       set: (v: string) => {

@@ -59,6 +59,7 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .phone.home .phone-board { display: flex; flex-direction: column; }
 .phone.home .phone-board > .bd-compose { order: 0; }
 .phone.home .phone-board > .bd-todo { order: 1; }
+.phone.home .ph-drafts { order: 1; }
 .phone.home .ph-work-h { order: 2; }
 .phone.home .phone-board > .bd-list { order: 3; margin-top: 0; }
 .phone.home .ph-run { order: 4; }

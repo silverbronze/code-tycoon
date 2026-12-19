@@ -40,7 +40,7 @@ import { lineage, withFrom } from './lineage.mjs';
 import { taskSaid } from './board.mjs';
 import { docsOf, findDoc, rawDoc, readDoc, wroteIn } from './docview.mjs';
 import { shotFile, headSha, SELF_ROOT, shipInfo } from './ship.mjs';
-import { voiceStatus, voiceCommand } from './voice.mjs';
+import { voiceStatus, voiceCommand, voiceDictate } from './voice.mjs';
 import { saveAttachment, ATTACH_MAX } from './attach.mjs';
 import { accountLimits, accountLimitsNow } from './limits.mjs';
 import { startTunnel, tunnelStatus, reloadTunnel } from './tunnel.mjs';
@@ -739,6 +739,8 @@ const server = http.createServer(async (req, res) => {
         const q = u.searchParams, json = /^application\/json/.test(ct);
         const body = json ? JSON.parse(await readBody(req) || '{}') : null;
         try {
+          // ?dictate=1: the mic of a prompt box, words only
+          if (q.get('dictate') === '1') return send(res, 200, await voiceDictate({ audio: json ? null : await readBytes(req), type: ct, text: json ? String(body.text || '') : null, lang: q.get('lang') || 'auto' }), req);
           return send(res, 200, await voiceCommand({ audio: json ? null : await readBytes(req), type: ct, text: json ? String(body.text || '') : null, lang: q.get('lang') || 'auto',
             page: { pid: q.get('pid') || null, layer: q.get('layer') || null }, prefs: { mode: toMode(q.get('mode')), autoRun: q.get('auto') !== '0', model: q.get('model') || null, effort: q.get('effort') || null } }), req);
         } catch (e) { return send(res, 502, { error: e.message }, req); }

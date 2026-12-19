@@ -89,6 +89,13 @@
     const shown = [], bad = [], add = (rule, el, say) => bad.push({ rule, at: typeof el === 'string' ? el : nameOf(el), say });
     const over = document.documentElement.scrollWidth - innerWidth;
     if (over > 1) add('off-side', 'page', `the page is ${px(over)} wider than the screen`);
+    // a panel put on <body> (voice, menus, toasts) stands wholly on the screen: the voice panel opened off a phone's left edge
+    for (const el of document.body.children) {
+      if (el.closest('[data-side], [aria-hidden=true], [inert]')) continue;
+      const cs = getComputedStyle(el), r = el.getBoundingClientRect();
+      if (cs.position !== 'fixed' || cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity < 0.1 || r.width < 2 || r.height < 2) continue;
+      if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) add('popup-off-screen', el, `it stands at ${px(r.left)},${px(r.top)} to ${px(r.right)},${px(r.bottom)} on a screen of ${px(innerWidth)} by ${px(innerHeight)}`);
+    }
     for (const el of document.querySelectorAll(CONTROL)) {
       if (el.closest('[aria-hidden=true], [inert], .cityview') || el.disabled) continue;
       const cs = getComputedStyle(el), r = el.getBoundingClientRect();

@@ -1,0 +1,23 @@
+/* The pickers of a prompt box (permissions, where it goes, model) as icons on a phone (the user,
+   2026-12-19; icons in pickicons.ts): the words stay in the button for wider screens, its tooltip
+   and screen readers. The phone's boxes size these buttons in many places (phone.css, taskpage.css),
+   so the icon size wins with !important here, in this one place. */
+.pk-ico { display: none; }
+@media (max-width: 600px) {
+  .pk-ico { display: grid; place-items: center; flex: none; width: 22px; height: 22px; color: var(--text); }
+  .pk-ico svg { width: 22px; height: 22px; }
+  :is(.perm-sw, .next-sw, .mp-btn):has(> .pk-ico) {
+    position: relative; justify-content: center; gap: 6px;
+    width: auto !important; min-width: 44px !important; max-width: none !important; height: 44px !important;
+    padding: 0 11px !important; justify-self: start !important; flex: none !important; border-radius: 22px !important;
+  }
+  :is(.perm-sw, .next-sw):has(> .pk-ico) { width: 44px !important; padding: 0 !important; }
+  :is(.perm-sw, .next-sw):has(> .pk-ico) > :is(.perm-lbl, .vz-arrow),
+  .mp-btn:has(> .pk-ico) > span:first-child { display: none; }
+  .mp-btn:has(> .pk-ico) { background-image: none !important; }
+  .mp-btn:has(> .pk-ico) > .pk-ico { order: -1; }
+  .mp-btn:has(> .pk-ico) > .mp-mini { margin-left: 0; }
+  /* the dot says only what needs saying: no checks at all (red), in the shield's corner */
+  .perm-sw:has(> .pk-ico) > .perm-dot { display: none; position: absolute; top: 8px; right: 8px; width: 7px; height: 7px; }
+  .perm-sw.perm-full:has(> .pk-ico) > .perm-dot { display: block; }
+}

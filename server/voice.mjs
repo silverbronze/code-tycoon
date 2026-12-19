@@ -42,6 +42,12 @@ async function listen(buf, type, lang) {
 
 const short = (s, n) => { const t = String(s || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 
+// the mic in a prompt box only types: the words come back, no model call, nothing is done
+export async function voiceDictate({ audio, type, text, lang }) {
+  const heard = text != null ? { text: String(text).trim(), lang: LANGS.has(lang) ? lang : null } : await listen(audio, type, lang);
+  return { text: heard.text, lang: heard.lang, errors: heard.text ? [] : ['Nothing heard. Try again, a bit closer to the mic.'] };
+}
+
 // what the model may act on: projects, the board, the open sessions, and the page the user is on
 function context(page) {
   const b = listBoard();

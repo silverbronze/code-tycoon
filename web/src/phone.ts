@@ -31,6 +31,7 @@ import { pendingTask, startStage, withPending, idFor, sendTask, tellSent, twinNo
 import { attachable, attachButton, clearFiles, notReady, promptOf } from './attach';
 import { enterSends, sendTip, sendArrow, SEND_KEY } from './enter';
 import { keepDraft, stash, unstash } from './drafts';
+import { allUnsent, onDrafts, rowDraft } from './unsent';
 import { arrived, notSent, openTask } from './opentask';
 import { taskHash } from './routes';
 import { openHistory } from './history';
@@ -70,7 +71,7 @@ function refresher(run: () => void, gap: number) {
 function sessionRow(s: LiveSession & { project?: string | null; tracked?: boolean }, pid: string | null, focus = false) {
   const to = s.pid || pid;
   return h('div', { class: 'ls-one' + (focus ? ' focus' : ''), 'data-key': 's:' + s.id },
-    lineRow({ title: titleOf({ text: s.title || s.prompt || 'Session ' + s.id.slice(0, 8) }), state: [SAYS[s.state], STATE[s.state]], project: pid ? null : s.project || '—', when: ago(s.since),
+    lineRow({ title: titleOf({ text: s.title || s.prompt || 'Session ' + s.id.slice(0, 8) }), state: [SAYS[s.state], STATE[s.state]], project: pid ? null : s.project || '—', when: ago(s.since), draft: rowDraft('s:' + s.id),
       href: s.tracked !== false && to ? chatHash(to, s.id) : null, full: s.tracked === false ? 'Its project is not tracked: answer it in its own window' : undefined }));
 }
 
@@ -94,6 +95,8 @@ export class PhoneHome {
   private limitEl = h('div', { class: 'ph-slot' });
   private runEl = h('div', { class: 'ph-slot ph-run' });
   private workHead = h('div', { class: 'ph-slot ph-work-h' });
+  private draftEl = h('div', { class: 'ph-slot ph-drafts' }); // words left unsent in a session's or task's box (unsent.ts)
+  private offDrafts = () => {};
   private off: () => void;
   private tick: ReturnType<typeof refresher>;
   private stopLimits: () => void;
@@ -118,6 +121,7 @@ export class PhoneHome {
       this.setup?.el, this.limitEl, this.board.el);
     // between the board's own boxes (task box, Needs you, task list, finished): phone.css orders them
     this.board.el.append(this.workHead, this.runEl);
+    if (!desk) { this.board.el.append(this.draftEl); this.offDrafts = onDrafts(() => this.drawDrafts()); this.drawDrafts(); }
     if (!desk) {
       // under the task box, over the tasks; what it finds takes their place
       const lists = [...this.board.el.children].slice(1) as HTMLElement[];
@@ -184,7 +188,15 @@ export class PhoneHome {
     this.place.back();
   }
 
-  dispose() { document.removeEventListener('click', this.toBox); this.place.dispose(); this.search?.dispose(); this.offPull?.(); this.tick.stop(); this.stopLimits(); this.off(); this.ro.disconnect(); this.board.dispose(); this.setup?.dispose(); this.root.remove(); }
+  // Drafts: back to each session or task with words left in its box, in one press
+  private drawDrafts() {
+    const l = allUnsent().filter(u => u.href);
+    keepBelow(this.root, () => morph(this.draftEl, l.length ? [h('h2', { class: 'ph-h', 'data-key': 'drafts' }, 'Drafts', h('span', {}, l.length)),
+      h('div', { class: 'ls', 'data-key': 'draft-list' }, ...l.map(u => h('div', { class: 'ls-one', 'data-key': 'd:' + u.key },
+        lineRow({ title: u.title || 'Untitled', project: u.key.startsWith('task:') ? 'Task' : 'Session', when: ago(u.at), href: u.href, draft: u.text }))))] : null));
+  }
+
+  dispose() { this.offDrafts(); document.removeEventListener('click', this.toBox); this.place.dispose(); this.search?.dispose(); this.offPull?.(); this.tick.stop(); this.stopLimits(); this.off(); this.ro.disconnect(); this.board.dispose(); this.setup?.dispose(); this.root.remove(); }
 }
 
 // ------------------------------------------------------------------ one project
@@ -340,7 +352,7 @@ export class PhoneProject {
   private task(t: BoardTask) {
     const stage = startStage(t);
     return h('div', { class: t.pending ? 'sending' : '', 'data-key': 't:' + t.id },
-      lineRow({ title: titleOf(t), full: t.text.slice(0, 300), state: chipOf(t), land: landOf(t), when: t.pending ? '' : ago(isFinished(t) ? endOf(t) : t.created), href: t.pending ? null : taskHash(t.id),
+      lineRow({ title: titleOf(t), full: t.text.slice(0, 300), state: chipOf(t), land: landOf(t), when: t.pending ? '' : ago(isFinished(t) ? endOf(t) : t.created), href: t.pending ? null : taskHash(t.id), draft: rowDraft('t:' + t.id),
         more: [stage ? h('div', { class: 'bd-line bd-going' }, thinking(t.id, stage), h('span', {}, stage)) : null] }));
   }
 

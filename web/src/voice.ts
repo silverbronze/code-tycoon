@@ -1,13 +1,16 @@
 // Voice control on every page: press the mic (or Alt+V), speak in English, Russian or Hebrew,
 // and stop talking. The server turns the recording into text (Deepgram) and the text into
 // actions: task board changes it makes itself, page changes (open a project, switch the map,
-// follow a session) it hands back to be done here.
+// follow a session) it hands back to be done here. A mic docked beside a prompt box only types:
+// the words go into that box (?dictate=1), nothing is run. Where its panel stands: voiceplace.ts.
 import { h } from './util';
 import './voice.css';
 import { SETTINGS_EVENT } from './settings';
 import { permDefault } from './permswitch';
 import { rememberedChoice } from './modelpick';
 import { cityHash } from './routes';
+import { panelAt } from './voiceplace';
+import { PROMPT, isPromptBox, insertText, type PromptBox } from './promptbox';
 
 type Lang = 'auto' | 'en' | 'ru' | 'he';
 type UiAction = { do: 'overview' } | { do: 'open' | 'follow'; pid: string; sid: string | null; layer: string | null } | { do: 'layer'; layer: string };
@@ -32,6 +35,7 @@ export class Voice {
   private rec: MediaRecorder | null = null;
   private stopAll: (() => void) | null = null;
   private hideTimer = 0;
+  private target: PromptBox | null = null; // the prompt box a dictation types into
 
   constructor(private view: () => any) {
     this.btn = h('button', { class: 'vc-btn', title: 'Speak a command (Alt+V)', 'aria-label': 'Voice command', onclick: () => this.toggle() });
@@ -79,15 +83,30 @@ export class Voice {
     clearTimeout(this.hideTimer);
     this.panel.replaceChildren(...children.filter(Boolean) as Node[]);
     // under the mic when it is docked up top, above it when it floats at the bottom
-    const r = this.el.getBoundingClientRect(), up = r.top > innerHeight / 2;
-    Object.assign(this.panel.style, { right: `${Math.max(16, innerWidth - r.right)}px`,
-      top: up ? '' : `${r.bottom + 12}px`, bottom: up ? `${innerHeight - r.top + 8}px` : '' });
-    this.panel.style.setProperty('--from', up ? '12px' : '-12px'); // out of the mic (styles.css)
+    // from the mic's side of what shows of the page (a phone's mic is bottom left, its keyboard may be up)
+    // in a prompt box it stands over the whole box, so it never covers the box's own buttons
+    const vv = window.visualViewport, m = this.el.getBoundingClientRect(), a = this.boxNear()?.area.getBoundingClientRect() ?? m;
+    const r = { left: m.left, right: m.right, top: a.top, bottom: a.bottom };
+    const view = vv ? { left: vv.offsetLeft, top: vv.offsetTop, width: vv.width, height: vv.height } : { left: 0, top: 0, width: innerWidth, height: innerHeight };
+    const p = panelAt(r, view, innerHeight, innerWidth), px = (n: number | null) => n == null ? '' : n + 'px';
+    Object.assign(this.panel.style, { left: px(p.left), right: px(p.right), top: px(p.top), bottom: px(p.bottom), maxWidth: px(p.maxWidth), maxHeight: px(p.maxHeight) });
+    this.panel.style.setProperty('--from', p.up ? '12px' : '-12px'); // out of the mic (styles.css)
     this.panel.classList.add('open');
     if (ms) this.hideTimer = window.setTimeout(() => this.panel.classList.remove('open'), ms);
   }
 
+  // a mic docked beside a prompt box types into it; anywhere else it takes commands
+  private boxNear(): { box: PromptBox; area: HTMLElement } | null {
+    if (!this.el.classList.contains('docked')) return null;
+    for (let n = this.el.parentElement, i = 0; n && i < 6; n = n.parentElement, i++) {
+      const box = n.querySelector(PROMPT);
+      if (isPromptBox(box)) return { box, area: n };
+    }
+    return null;
+  }
+
   private async listen() {
+    this.target = this.boxNear()?.box ?? null;
     let stream: MediaStream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
     catch (e) { this.show([h('div', { class: 'vc-err' }, 'No microphone: ' + (e as Error).message)], 6000); return; }
@@ -124,7 +143,7 @@ export class Voice {
     rec.start();
     tick();
     this.set('listening');
-    this.show([h('div', { class: 'vc-dim' }, 'Listening… stop talking to send, Esc to cancel')]);
+    this.show([h('div', { class: 'vc-dim' }, 'Listening… stop talking to ' + (this.target ? 'type it in' : 'send') + (matchMedia('(pointer: coarse)').matches ? ', or tap the mic' : ', Esc to cancel'))]);
   }
 
   // the page the user is on, and the board defaults they picked on the overview
@@ -145,15 +164,18 @@ export class Voice {
     this.show([h('div', { class: 'vc-dim' }, 'Thinking…')]);
     let r: Reply;
     try {
-      const res = await fetch('/api/voice?' + this.query(), { method: 'POST', headers: { 'content-type': blob.type.split(';')[0] || 'audio/webm' }, body: blob });
+      const q = this.query();
+      if (this.target) q.set('dictate', '1');
+      const res = await fetch('/api/voice?' + q, { method: 'POST', headers: { 'content-type': blob.type.split(';')[0] || 'audio/webm' }, body: blob });
       r = await res.json();
       if (!res.ok) throw new Error(r.error || 'failed');
     } catch (e) {
-      this.set('idle');
+      this.set('idle'); this.target = null;
       this.show([h('div', { class: 'vc-err' }, (e as Error).message)], 8000);
       return;
     }
     this.set('idle');
+    if (this.target) { this.type(this.target, r); return; }
     for (const a of r.ui) this.doUi(a);
     const did = r.did.map(d => d.do === 'add' ? `Task added: ${d.text}` : null).filter(Boolean) as string[];
     this.show([
@@ -164,6 +186,15 @@ export class Voice {
       h('label', { class: 'vc-speak' }, h('input', { type: 'checkbox', checked: lsGet(SPEAK_KEY) === '1', onchange: (e: Event) => lsSet(SPEAK_KEY, (e.target as HTMLInputElement).checked ? '1' : '0') }), 'Read replies aloud'),
     ], 12000);
     if (r.say && lsGet(SPEAK_KEY) === '1') this.speak(r.say, r.lang);
+  }
+
+  // the words go where the caret is (or at the end), with a space before them when needed
+  private type(box: PromptBox, r: Reply) {
+    this.target = null;
+    if (!r.text) { this.show([h('div', { class: 'vc-dim' }, r.errors[0] || 'Didn’t hear anything')], 2500); return; }
+    const before = document.activeElement === box ? box.value.slice(0, box.selectionStart ?? box.value.length) : box.value;
+    insertText(box, (before && !/\s$/.test(before) ? ' ' : '') + r.text);
+    this.panel.classList.remove('open');
   }
 
   private doUi(a: UiAction) {
