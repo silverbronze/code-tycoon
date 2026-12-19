@@ -42,7 +42,7 @@ export function landOf(t: BoardTask): Land | null {
   if (s?.state === 'live' || s?.state === 'nothing' && s.proof) return { at: 'live', tip: LIVE };
   if (s?.back?.ok) return { at: 'none', tip: 'Not live: the change was taken back out' };
   const failed = s?.state === 'failed' || s?.state === 'stopped';
-  if (m === 'merged' || s?.shas?.length) return { at: 'committed', tip: failed ? 'Committed, not live: shipping did not finish' : s?.state === 'off' ? 'Committed, not live: shipping is off for this project' : 'Committed, not shipped from here' };
+  if (m === 'merged' || s?.shas?.length) return { at: 'committed', tip: failed ? 'Committed, not live: shipping did not finish' : s?.state === 'off' ? 'Committed. Ship after merge is off for this project' : 'Committed, not shipped from here' };
   return failed ? { at: 'none', tip: 'Not live: shipping did not finish' } : null;
 }
 // the same for a finished session of the user's own: nothing ships it, so whether it is live is not known

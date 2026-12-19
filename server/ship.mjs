@@ -8,8 +8,11 @@
 // A step may carry `when`, a regex on the changed files: it runs only when one matches.
 // "@restart" is a step of Code Tycoon's own recipe: rebuild, then restart this very server.
 //
-// The recipe is detected once (scripts, deploy configs, CLAUDE.md, CI files, read by a small
-// model) and the user confirms it once per project: that is the standing permission to ship.
+// Shipping is opt-in per project (the user, 2026-12-19): by default a task is done once it is
+// merged, nothing is detected and nothing waits on the user. The "Ship after merge" switch
+// (`on`) turns it on; only then is the recipe detected (scripts, deploy configs, CLAUDE.md, CI
+// files, read by a small model), and the user confirms it once: the standing permission to ship.
+// A recipe confirmed before the switch existed counts as switched on.
 // The board (board.mjs) runs it after a task is merged; this file only knows how.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -41,11 +44,15 @@ const listeners = [];
 export function onShip(fn) { listeners.push(fn); }
 const emit = pid => { for (const l of listeners) try { l(pid, shipInfo(pid)); } catch (e) { console.warn('[ship]', e.message); } };
 
-// { recipe, confirmed, off, source, at, why, detecting }
+// { on, recipe, confirmed, off, source, at, why, detecting }
+// on: "Ship after merge" is switched on for the project (off = !on, kept for older pages)
 export function shipInfo(pid) {
   const s = kvGet('ship:' + pid);
-  return { recipe: null, confirmed: false, off: false, source: null, at: null, why: null, ...(s || {}), detecting: detecting.has(pid) };
+  const on = shipOn(s);
+  return { recipe: null, confirmed: false, source: null, at: null, why: null, ...(s || {}), on, off: !on, detecting: detecting.has(pid) };
 }
+// a recipe saved before the switch existed: confirmed and not switched off means on
+export const shipOn = s => !!s && !s.off && (typeof s.on === 'boolean' ? s.on : !!s.confirmed);
 
 const str = (v, n) => typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null;
 function stepsOf(a) {
@@ -66,11 +73,12 @@ export function cleanRecipe(r) {
   };
 }
 
-// b: { recipe?, confirmed?, off? }
+// b: { recipe?, confirmed?, on?, off? } (off: true is on: false; confirming a recipe switches it on)
 export function setShip(pid, b = {}) {
   const cur = shipInfo(pid);
   const recipe = b.recipe !== undefined ? cleanRecipe(b.recipe) : cur.recipe;
-  const next = { recipe, confirmed: typeof b.confirmed === 'boolean' ? b.confirmed && !!recipe : cur.confirmed && !!recipe, off: typeof b.off === 'boolean' ? b.off : cur.off,
+  const on = typeof b.on === 'boolean' ? b.on : typeof b.off === 'boolean' ? !b.off : b.confirmed === true ? true : cur.on;
+  const next = { recipe, confirmed: typeof b.confirmed === 'boolean' ? b.confirmed && !!recipe : cur.confirmed && !!recipe, on, off: !on,
     source: b.recipe !== undefined ? 'you' : cur.source, at: Date.now(), why: b.recipe !== undefined ? 'Edited by you' : cur.why };
   kvSet('ship:' + pid, next);
   emit(pid);
@@ -123,7 +131,7 @@ export async function detect(pid, root, { force = false } = {}) {
   const cur = shipInfo(pid);
   if (detecting.has(pid) || (!force && cur.recipe)) return cur;
   if (isSelf(root)) {
-    kvSet('ship:' + pid, { recipe: cleanRecipe(SELF_RECIPE), confirmed: false, off: false, source: 'detected', at: Date.now(), why: 'This is Code Tycoon itself' });
+    kvSet('ship:' + pid, { recipe: cleanRecipe(SELF_RECIPE), confirmed: false, on: cur.on, off: !cur.on, source: 'detected', at: Date.now(), why: 'This is Code Tycoon itself' });
     emit(pid);
     return shipInfo(pid);
   }
@@ -147,7 +155,7 @@ Rules: commands run from the project folder in ${isWin ? 'cmd.exe on Windows' : 
     const { res } = await runAgent({ want: 'small', tools: 'none', cwd: root, prompt, timeoutMs: 120e3 });
     const recipe = cleanRecipe(res);
     if (!recipe) throw new Error('no recipe in the reply');
-    kvSet('ship:' + pid, { recipe, confirmed: false, off: false, source: 'detected', at: Date.now(), why: str(res?.why, 400) || null });
+    kvSet('ship:' + pid, { recipe, confirmed: false, on: cur.on, off: !cur.on, source: 'detected', at: Date.now(), why: str(res?.why, 400) || null });
   } catch (e) {
     console.warn('[ship] detect:', e.message);
     kvSet('ship:' + pid, { ...cur, recipe: cur.recipe || cleanRecipe({ check: [], ship: [] }), at: Date.now(), why: 'Could not work it out (' + e.message.slice(0, 120) + '): fill it in yourself' });

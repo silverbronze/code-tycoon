@@ -307,6 +307,26 @@ test('a finished task is merged into main and shipped after its checks pass', as
   assert.equal(run.perm, 'full');
 });
 
+// regression: every project's first finished task paid for a recipe guess and then sat under
+// "Needs you" as "Not shipped" until the user confirmed how a project they never meant to deploy goes live
+test('shipping is opt-in: a merged task is done, nothing is worked out or asked until "Ship after merge" is on', async () => {
+  const guesses = () => calls.filter(c => /how this software project is checked and put live/.test(c.prompt || '') && norm(c.cwd) === P.beta.root).length;
+  agent.task('[t-noship]', { write: { 'src/plain.js': 'export const plain = 1;\n' }, summary: 'Added it.' });
+  const t = create({ text: '[t-noship] add plain', pid: P.beta.pid, autoRun: true }).task;
+  const done = await until('merged and done', () => task(t.id)?.ship?.state === 'off' && task(t.id), 30e3);
+  assert.equal(done.state, 'done');
+  assert.equal(done.wt.merge.state, 'merged');
+  assert.equal(done.open, 0, 'nothing waits on the user');
+  assert.equal(guesses(), 0, 'no model call to guess how it ships');
+  assert.equal(board.getShip(P.beta.pid).on, false);
+  // switched on: the recipe is worked out for the user to confirm; off again, it is done as before
+  assert.equal(board.putShip(P.beta.pid, { on: true }).on, true);
+  await until('the recipe guess', () => guesses() === 1, 10e3);
+  await until('the guess to end', () => !board.getShip(P.beta.pid).detecting, 10e3);
+  assert.equal(board.getShip(P.beta.pid).on, true, 'working the recipe out keeps the switch on');
+  assert.equal(board.putShip(P.beta.pid, { on: false }).on, false);
+});
+
 // the gate: a check that fails goes back to the session to fix, and after FIX_TRIES the
 // merge is reverted; the ship steps never run
 test('a failing check never ships: the session gets the output, then the merge is reverted', async () => {

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { cleanRecipe, stepsFor, runCmd, failLines, SELF_RECIPE } from '../server/ship.mjs';
+import { cleanRecipe, stepsFor, runCmd, failLines, SELF_RECIPE, shipOn, shipInfo, setShip } from '../server/ship.mjs';
 import { REPO } from './helpers.mjs';
 
 test('cleanRecipe keeps valid steps and drops the rest', () => {
@@ -22,6 +22,20 @@ test('cleanRecipe keeps valid steps and drops the rest', () => {
   assert.equal(cleanRecipe({ verify: { url: 'ftp://x' } }).verify, null);
   assert.deepEqual(cleanRecipe({ verify: { self: true } }).verify, { self: true });
   assert.equal(cleanRecipe({ check: Array(20).fill('a') }).check.length, 8);
+});
+
+test('"Ship after merge" is off by default; a recipe confirmed before the switch existed keeps shipping', () => {
+  assert.equal(shipOn(null), false, 'no recipe: off');
+  assert.equal(shipOn({ recipe: {}, confirmed: false, off: false }), false, 'a guessed, unconfirmed recipe: off');
+  assert.equal(shipOn({ recipe: {}, confirmed: true, off: false }), true, 'a recipe the user confirmed earlier: on');
+  assert.equal(shipOn({ recipe: {}, confirmed: true, off: true }), false, '"never ship" stays off');
+  assert.equal(shipOn({ on: true, confirmed: false }), true);
+  assert.equal(shipOn({ on: false, confirmed: true }), false);
+  const pid = 'c:/x/shipswitch';
+  assert.equal(shipInfo(pid).on, false);
+  assert.equal(setShip(pid, { on: true }).on, true);
+  assert.equal(setShip(pid, { off: true }).on, false, 'older pages send off');
+  assert.equal(setShip(pid, { recipe: { check: ['npm test'] }, confirmed: true }).on, true, 'confirming a recipe switches it on');
 });
 
 test('stepsFor runs a step only when a changed file matches its when', () => {
