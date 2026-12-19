@@ -819,9 +819,10 @@ textarea:focus::placeholder, input:focus::placeholder { color: transparent; }
 
 /* prompt boxes are contenteditable divs (promptbox.ts): no form field, so no passwords / cards bar on a
    phone. They wrap like a textarea, and their hint is drawn while empty (data-empty), floated so the
-   caret stands at its start */
+   caret stands at its start. The hint takes its own height (a float of no width, held by the
+   box's overflow), so a long suggestion grows the box as words would, instead of scrolling in a one-line box */
 [data-prompt] { display: block; white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; cursor: text; -webkit-user-select: text; user-select: text; text-align: left; }
-[data-prompt][data-empty]::before { content: attr(data-placeholder); float: left; width: 100%; height: 0; color: #757575; pointer-events: none; white-space: pre-wrap; }
+[data-prompt][data-empty]::before { content: attr(data-placeholder); float: left; width: 100%; margin-right: -100%; color: #757575; pointer-events: none; white-space: pre-wrap; }
 [data-prompt][data-empty]:focus::before { color: transparent; }
 
 /* ---------------- prompt history (history.ts): a sheet on <body> ---------------- */
@@ -1019,7 +1020,7 @@ html[data-turn=back] { --turn: -1; }
 }
 
 /* attachments (attach.ts): a box that files are dragged over, and the Attach button */
-textarea.drop-on, [data-prompt].drop-on { outline: 2px dashed var(--text); outline-offset: -2px; }
+.drop-on { outline: 2px dashed var(--text); outline-offset: -2px; }
 .attach { display: contents; }
 /* a bare icon by a prompt box (Attach, the git status; the mic looks the same, voice.css): no edge and no
    ground until the mouse is on it. They stand in one run (.box-icons), and the buttons come after them */

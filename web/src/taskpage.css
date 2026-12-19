@@ -46,6 +46,8 @@
 .tp-box { border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel-solid); padding: 8px 10px 10px 12px; }
 .tp-box:focus-within { border-color: var(--text); }
 .tp-box .bd-text { display: block; min-height: 34px; max-height: 30vh; resize: none; font-size: 15px; padding: 6px 0; }
+/* desktop: two lines to start with, and it grows with the words (or a long suggestion) to half the window before it scrolls */
+@media (min-width: 601px) and (pointer: fine) { .tp-box .bd-text { min-height: 56px; max-height: min(50vh, 480px); } }
 .tp-row, .tp-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 6px; }
 .tp-row .box-icons { gap: 0; }
 .tp-row { margin-top: 4px; }
