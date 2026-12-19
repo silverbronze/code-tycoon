@@ -111,6 +111,9 @@ export function noFill(tag: string, attrs: Record<string, any>): Record<string, 
   if (tag !== 'textarea' && tag !== 'input') return attrs;
   if ('autocomplete' in attrs && attrs.autocomplete !== 'off') return attrs; // a field that wants filling (email, a real login)
   attrs = { ...NO_FILL, ...attrs };
+  // on touch the strip sits in the keyboard's suggestion bar, which a field asking for no corrections
+  // keeps down (keyHints() in prompttext.ts, as for prompt boxes)
+  if (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) attrs = { autocorrect: 'off', spellcheck: 'false', ...attrs };
   if (tag === 'input' && (attrs.type == null || attrs.type === 'text')) {
     const own = attrs.onkeydown;
     attrs = { ...attrs, type: 'search', onkeydown: (e: KeyboardEvent) => { if (e.key === 'Escape') e.preventDefault(); return own?.(e); } };

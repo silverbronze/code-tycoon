@@ -28,3 +28,15 @@ export const piecesFor = (v: string): Piece[] => {
   if (!v) return [];
   return v.endsWith('\n') ? [{ text: v }, { br: true }] : [{ text: v }];
 };
+
+// What a prompt box asks of the keyboard. A phone's keyboard lays its passwords / cards / addresses
+// strip (iOS 26: key, card and location icons; Gboard: its autofill chips) in the bar where word
+// suggestions go, and that bar is up as long as the box asks for corrections: no attribute takes the
+// strip alone off (autocomplete is not read for a contenteditable). So on touch a prompt box asks for
+// no corrections and no spelling, and the bar stays down (the user, 2026-12-19). The desktop has no
+// such bar and keeps its spelling marks.
+export function keyHints(touch: boolean): Record<string, string> {
+  return touch
+    ? { autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', autocapitalize: 'sentences' }
+    : { autocomplete: 'off', autocorrect: 'on', spellcheck: 'true', autocapitalize: 'sentences' };
+}
