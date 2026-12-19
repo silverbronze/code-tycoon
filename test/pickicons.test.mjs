@@ -8,24 +8,24 @@ import { makerOf, MAKER_ICON, PERM_ICON, NEXT_ICON } from '../web/src/pickicons.
 import { isIOS } from '../web/src/keyboard.ts';
 
 test('a model shows the logo of the company that makes it', () => {
-  assert.equal(makerOf('claude-opus-5-5', 'claude'), 'anthropic');
+  assert.equal(makerOf('claude-opus-5-5', 'claude'), 'claude'); // Claude's own mark, not Anthropic's A (the user, 2026-12-19)
   assert.equal(makerOf('gpt-6.1-sol', 'codex'), 'openai');
   assert.equal(makerOf('gemini-3-pro', 'gemini'), 'google');
   // a gateway runs anyone's model: the id says whose
-  assert.equal(makerOf('openrouter/anthropic/claude-sonnet-5', 'openrouter'), 'anthropic');
+  assert.equal(makerOf('openrouter/anthropic/claude-sonnet-5', 'openrouter'), 'claude');
   assert.equal(makerOf('openrouter/openai/o3-mini', 'openrouter'), 'openai');
   assert.equal(makerOf('ollama/llama3.3', 'ollama'), 'meta');
   assert.equal(makerOf('ollama/qwen3-coder', 'ollama'), 'ollama');
   assert.equal(makerOf('openrouter/deepseek/deepseek-r1', 'openrouter'), 'openrouter');
   // the project's model: only its name may be known
-  assert.equal(makerOf(null, null, 'Opus 5.5'), 'anthropic');
+  assert.equal(makerOf(null, null, 'Opus 5.5'), 'claude');
   assert.equal(makerOf(null, null, ''), 'other');
 });
 
 test('every mode and maker has an icon', () => {
   for (const m of ['manual', 'ask', 'plan', 'auto', 'full']) assert.match(PERM_ICON[m], /^<svg/);
   for (const m of ['auto', 'continue', 'fresh']) assert.match(NEXT_ICON[m], /^<svg/);
-  for (const m of ['anthropic', 'openai', 'google', 'meta', 'mistral', 'ollama', 'openrouter', 'other']) assert.match(MAKER_ICON[m], /^<svg/);
+  for (const m of ['claude', 'openai', 'google', 'meta', 'mistral', 'ollama', 'openrouter', 'other']) assert.match(MAKER_ICON[m], /^<svg/);
 });
 
 // regression: on an iPhone the prompt box stood under the floating key/card/location strip over the keyboard

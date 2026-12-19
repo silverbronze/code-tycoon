@@ -40,7 +40,8 @@ test('text inputs are search fields, so the phone keyboard gets no autofill bar'
 test('the phone folds the foot box until it is used, and keeps the keyboard button corner clear', () => {
   const css = readFileSync(new URL('../web/src/taskpage.css', import.meta.url), 'utf8');
   assert.match(css, /\.tp-bar:not\(\.tp-open\) \.tp-opts/);
-  assert.match(css, /\.kb-open \.tp-bar\.tp-open \.tp-row \{ padding-right/);
+  // Go! stands in the middle of its own line (the user, 2026-12-19): it never reaches the corner
+  assert.match(css, /\.kb-open \.tp-bar\.tp-open \.tp-row > \.chip\.go \{ max-width: calc\(100% - 92px\)/);
   const foot = readFileSync(new URL('../web/src/foot.ts', import.meta.url), 'utf8');
   assert.match(foot, /folding\(bar, box, p\.text\)/);
 });

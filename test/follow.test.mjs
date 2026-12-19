@@ -80,9 +80,12 @@ test('every box that messages a session has its send button in the same place, b
 });
 
 // regression: on a phone Attach lay over the permissions picker and the model's name was cut off
-test('on a phone the pickers of a task page have their own line', () => {
+// since 2026-12-19 the pickers are icons and stand on one line with the mic, Attach and Terminal (the
+// user), Go! on a line of its own under them; the gate's session-picks scene measures it
+test('on a phone the pickers of a task page share a line with the icons, Go! has its own', () => {
   const css = readFileSync(new URL('../web/src/taskpage.css', import.meta.url), 'utf8');
-  assert.match(css, /max-width: 600px\) \{\s*\.tp-opts \{ flex: 1 1 100%; \}/);
+  assert.match(css, /max-width: 600px\) \{[^}]*\}\s*\.tp-opts \{ flex: none; order: -2;/);
+  assert.match(css, /\.tp-row::before \{ content: ''; order: 0; flex: 0 0 100%/);
 });
 
 // regression: a working task opened where it had been read hours before, near its top, not at the work it does now

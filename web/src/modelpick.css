@@ -12,6 +12,12 @@
 .mp-pop.sheet { left: 0; right: 0; bottom: 0; top: auto; width: 100%; max-height: 80vh; border-radius: 16px 16px 0 0; border-width: 1px 0 0; padding-bottom: env(safe-area-inset-bottom); }
 .mp-pop.sheet .mp-name { font-size: 15px; }
 .mp-pop.sheet .mp-desc { font-size: 13px; }
+/* a phone: a head with Done, since the popup stays open across picks and covers most of the screen */
+.mp-top { display: none; }
+@media (max-width: 600px) {
+  .mp-top { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 6px 4px 16px; border-bottom: 1px solid var(--line); font-size: 14px; font-weight: 600; }
+  .mp-close { min-width: 64px; height: 44px; padding: 0 14px; border: 0; border-radius: 22px; background: none; color: var(--text); font: 600 15px var(--ui); cursor: pointer; }
+}
 .mp-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px; }
 .mp-foot { flex: none; padding: 4px 12px 12px; border-top: 1px solid var(--line); }
 .mp-h { padding: 8px 8px 4px; font-size: 12px; color: var(--muted); }

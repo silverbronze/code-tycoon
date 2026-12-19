@@ -186,14 +186,16 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
 .box-icons .vc-lang { display: none; }
 .box-icons .vc.docked .vc-btn { width: 34px; height: 34px; }
 @media (pointer: coarse) { .box-icons .vc.docked .vc-btn { width: 44px; height: 44px; } }
-/* a phone: the words, the pickers as quiet words from the box's edge, wrapping, then a line of their own
-   with the mic, Attach and Terminal bottom left and the arrow bottom right; each opens a sheet from the foot */
+/* a phone: the words, then the pickers and the mic, Attach and Terminal on one line (each picker opens a
+   sheet from the foot), then Go! big in the middle of a line of its own (the user, 2026-12-19) */
 @media (max-width: 600px) {
   .phone-board:not(.an-board) .bd-compose .bd-row { gap: 0 2px; margin: 4px -8px 0; }
   .phone-board:not(.an-board) .bd-compose .bd-row :is(.bd-sel, .mp-btn, .perm-sw) { height: 40px; padding-left: 8px; max-width: 100%; font-size: 14px; }
   .phone-board:not(.an-board) .bd-compose .bd-row::after { content: ''; order: 9; flex: 0 0 100%; height: 2px; }
-  .phone-board:not(.an-board) .bd-compose .bd-row > .box-icons { order: 10; margin-left: 0; margin-right: auto; }
-  .phone-board:not(.an-board) .bd-compose .bd-row .chip.go { order: 11; margin-right: 8px; }
+  .phone-board:not(.an-board) .bd-compose .bd-row .bd-sel { max-width: calc(100% - 228px); }
+  .phone-board:not(.an-board) .bd-compose .bd-row > .box-icons { order: 8; margin-left: 0; }
+  .phone-board:not(.an-board) .bd-compose .bd-row::after { height: 4px; }
+  .phone-board:not(.an-board) .bd-compose .bd-row .chip.go { order: 11; height: 52px; min-width: 168px; margin: 0 auto; padding: 0 28px; border-radius: 26px; font-size: 17px; justify-content: center; }
 }
 @media (max-width: 600px) and (pointer: coarse) {
   .phone-board:not(.an-board) .bd-compose .bd-row :is(.bd-sel, .mp-btn, .perm-sw) { height: 44px; }
@@ -210,8 +212,9 @@ a.ph-idle { color: var(--text); text-decoration: none; min-height: 44px; align-i
   .ph-add .ph-addrow :is(.mp-btn, .perm-sw) { flex: none; width: auto; max-width: 100%; height: 44px; padding-left: 8px; font-size: 14px; }
   .ph-add .ph-addrow .mp-btn { color: var(--muted); }
   .ph-add .ph-addrow::after { content: ''; order: 9; flex: 0 0 100%; height: 2px; }
-  .ph-add .ph-addrow > .box-icons { order: 10; margin-left: 0; margin-right: auto; }
-  .ph-add .ph-addrow .chip.go { order: 11; flex: none; margin-right: 8px; }
+  .ph-add .ph-addrow > .box-icons { order: 8; margin-left: 0; }
+  .ph-add .ph-addrow::after { height: 4px; }
+  .ph-add .ph-addrow .chip.go { order: 11; flex: none; height: 52px; min-width: 168px; margin: 0 auto; padding: 0 28px; border-radius: 26px; font-size: 17px; justify-content: center; }
 }
 /* under "Finished" on the phone's home: the History page (historypage.ts) */
 .ph-fin-all:has(.ph-hist) { justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; }
