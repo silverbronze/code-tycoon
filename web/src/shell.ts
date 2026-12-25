@@ -33,16 +33,17 @@ export type Around = {
   // the page at `at` was asked for from the one at `from`: does it slide back? (null: by depth)
   open(at: string, from: string, beside: boolean): boolean | null;
   leave(from: unknown, to: unknown, at: string): void;
-  show(at: string, beside: boolean, fresh: boolean): void;
+  // byUser: opened by the user, not come back by itself
+  show(at: string, beside: boolean, byUser: boolean): void;
   still(at: string): boolean; // it takes the other's place without a turn
 };
-
-const reloaded = () => (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload';
 
 export function startShell(app: HTMLElement, pages: Page[], around: Around | null = null) {
   let view: View | null = null, viewId: string | null = null, viewKey: unknown = null, viewDepth = 0;
   let shownAt = ''; // the address of the page on screen
   let seq = 0;
+  // the first page came by itself: a reload, a tab the browser brought back, or the phone's app where it was left
+  const cameBySelf = () => !!was || (document as { wasDiscarded?: boolean }).wasDiscarded === true || !['navigate', undefined].includes((performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type);
 
   // the code of a page; gone with an older version of the app: the app is loaded anew (line.ts)
   // (no line at all: the page is opened once there is one)
@@ -63,6 +64,8 @@ export function startShell(app: HTMLElement, pages: Page[], around: Around | nul
   }
   function show(f: Found, id: string | null, make: () => View) {
     const first = !view, at = location.hash, key = f.key, beside = !!f.beside && !isPhone();
+    // not when the window only changed its width
+    const byUser = !(first ? cameBySelf() : shownAt === at);
     const back = around?.open(at, shownAt, beside) ?? f.depth < viewDepth;
     around?.leave(viewKey, key, at);
     shownAt = at;
@@ -70,7 +73,7 @@ export function startShell(app: HTMLElement, pages: Page[], around: Around | nul
     const swap = () => {
       if (viewId !== id || viewKey !== key) return; // another page was asked for meanwhile
       const old = view;
-      around?.show(at, beside, !(first && reloaded()));
+      around?.show(at, beside, byUser);
       // the keyboard goes down before the box it types into goes: an iPhone that loses its focused
       // box with the keyboard up keeps the page scrolled under it and stops answering taps (the
       // session page's Back "froze everything", the user 2026-12-21; keyboard.ts puts the scroll back)

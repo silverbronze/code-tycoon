@@ -1,6 +1,6 @@
 {
   "name": "code-tycoon",
-  "version": "0.5.3",
+  "version": "0.6.0",
   "type": "module",
   "description": "Analytics for Claude Code, Codex, Gemini CLI and OpenCode sessions: usage, habits, search and live maps of your code.",
   "license": "MIT",
