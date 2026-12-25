@@ -1,0 +1,57 @@
+{
+  "name": "code-tycoon",
+  "version": "0.5.3",
+  "type": "module",
+  "description": "Analytics for Claude Code, Codex, Gemini CLI and OpenCode sessions: usage, habits, search and live maps of your code.",
+  "license": "MIT",
+  "author": "silverbronze",
+  "homepage": "https://github.com/silverbronze/code-tycoon#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/silverbronze/code-tycoon.git"
+  },
+  "bugs": "https://github.com/silverbronze/code-tycoon/issues",
+  "keywords": [
+    "claude-code",
+    "analytics",
+    "usage",
+    "visualization",
+    "architecture",
+    "developer-tools"
+  ],
+  "bin": {
+    "code-tycoon": "bin/code-tycoon.mjs"
+  },
+  "files": [
+    "bin",
+    "server",
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "vite build",
+    "test": "node scripts/test.mjs",
+    "typecheck": "tsc --noEmit -p .",
+    "start": "node --no-warnings server/index.mjs",
+    "index": "node --no-warnings server/cli.mjs index",
+    "check": "npm run typecheck && npm test && npm run build",
+    "prepublishOnly": "npm run check"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "@fontsource-variable/space-grotesk": "^5.3.0",
+    "@types/three": "^0.170.0",
+    "gsap": "^3.12.5",
+    "three": "^0.170.0",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
+}

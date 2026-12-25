@@ -1,0 +1,33 @@
+/* the read-only session page and the search page (reader.ts, findpage.ts): one column of text */
+.reader { position: absolute; inset: 0; overflow-y: auto; padding: 28px max(16px, calc(50% - 400px)) 80px; font: 14px/1.55 var(--ui); }
+.rd-top { margin-bottom: 20px; }
+.rd-top h1 { margin: 14px 0 0; font: 600 24px/1.25 var(--ui); overflow-wrap: anywhere; }
+.rd-top p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.rd-list { display: flex; flex-direction: column; }
+.rd-more { align-self: center; margin-bottom: 14px; }
+.rd-you { margin: 18px 0 8px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: #f6f6f7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rd-you b { display: flex; justify-content: space-between; font-size: 12px; }
+.rd-at { color: var(--muted); font-weight: 400; }
+.rd-text { padding: 6px 0; overflow-wrap: anywhere; }
+.rd-text > :first-child { margin-top: 0; }
+.rd-text :is(p, ul, ol, blockquote, .ch-tblw, .ch-pre) { margin: 0.65em 0 0; }
+.rd-text :is(ul, ol) { padding-left: 1.8em; }
+.rd-text :is(h3, h4) { margin: 1.2em 0 0; font-weight: 600; line-height: 1.35; }
+.rd-text blockquote { padding-left: 12px; color: var(--muted); }
+.rd-text code { font: 0.9em var(--mono); background: rgba(0, 0, 0, 0.06); padding: 1px 4px; border-radius: 4px; }
+.rd-text .ch-tblw { overflow-x: auto; }
+.rd-text table { border-collapse: collapse; }
+.rd-text :is(th, td) { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+.reader a { color: var(--text); }
+.reader a.chip { text-decoration: none; }
+.reader .ch-pre { max-height: calc(50 * var(--vh)); margin: 8px 0 0; padding: 10px 12px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: #f6f6f7; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.rd-quiet, .rd-note { color: var(--muted); }
+.rd-note { margin: 10px 0; font-size: 13px; }
+.rd-call { display: flex; align-items: baseline; gap: 8px; width: 100%; min-height: 30px; padding: 4px 8px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: 13px var(--ui); text-align: left; cursor: pointer; }
+.rd-call b { flex: none; color: var(--text); font-weight: 600; }
+.rd-call > span:not(.vz-arrow) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rd-call i { flex: none; color: var(--red); font-style: normal; font-size: 12px; }
+.rd-in { padding: 0 8px 10px; }
+.rd-in img { display: block; max-width: 100%; height: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; }
+.reader .cs-list { flex-direction: column; margin-top: 12px; }
+@media (pointer: coarse) { .rd-call { min-height: 44px; align-items: center; } }
