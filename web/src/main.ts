@@ -8,7 +8,7 @@ import { analyticsPage, cityPage, loadCity } from './mappages';
 
 installShell();
 // the search offers only the pages that are here
-PAGES.splice(0, PAGES.length, ...PAGES.filter(([, href]) => /^#\/analytics\/(projects|usage|sessions)$/.test(href)));
+PAGES.splice(0, PAGES.length, ...PAGES.filter(([, href]) => /^#\/analytics\/(projects|usage)$/.test(href)));
 
 const analytics = analyticsPage({ phones: true });
 const findPage: Page = hash => searchRoute(hash) ? { key: 'find', depth: 2, load: () => import('./findpage').then(m => m.FindPage), make: (el, Kind) => new Kind(el) } : null;
@@ -19,7 +19,7 @@ const readPage: Page = hash => {
 // a project's own address opens its city: there is no page of tasks
 const projectPage: Page = (hash, phone) => { const r = projectRoute(hash); return r?.page === 'project' ? cityPage(hash.replace(/\/?$/, '/city'), phone) : null; };
 // anything else, a phone's project too: Analytics
-const home: Page = (hash, phone) => analytics('#/analytics/' + (projectRoute(hash) ? 'projects' : 'usage'), phone);
+const home: Page = (_hash, phone) => analytics('#/analytics', phone);
 
 startShell(document.getElementById('app')!, [analytics, findPage, readPage, cityPage, projectPage, home]);
 if (!isPhone()) warm(loadCity);

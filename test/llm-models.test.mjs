@@ -35,3 +35,22 @@ test('model names read like the makers write them', () => {
   assert.equal(prettyModel('gemini-3.5-flash-lite'), 'Gemini 3.5 Flash Lite');
   assert.equal(prettyModel('sonnet'), 'Sonnet');
 });
+
+test('the CLI its user picked goes first, as long as it is installed', async () => {
+  const fs = await import('node:fs'), path = await import('node:path');
+  const { provider, providersChanged, CLI_FILE } = await import('../server/llm.mjs');
+  const had = process.env.CODETYCOON_LLM, codex = process.env.CODETYCOON_CODEX;
+  delete process.env.CODETYCOON_LLM;
+  fs.mkdirSync(path.dirname(CLI_FILE), { recursive: true });
+  fs.writeFileSync(CLI_FILE, 'codex\n');
+  try {
+    process.env.CODETYCOON_CODEX = process.execPath; providersChanged();
+    assert.equal(provider(), 'codex');
+    fs.writeFileSync(CLI_FILE, 'something else'); providersChanged();
+    assert.notEqual(provider(), 'something else');
+  } finally {
+    fs.rmSync(CLI_FILE); providersChanged();
+    if (had == null) delete process.env.CODETYCOON_LLM; else process.env.CODETYCOON_LLM = had;
+    if (codex == null) delete process.env.CODETYCOON_CODEX; else process.env.CODETYCOON_CODEX = codex;
+  }
+});

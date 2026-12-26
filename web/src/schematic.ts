@@ -125,7 +125,7 @@ export class Schematic {
   private active = new Map<number, string[]>();
   private pulses: Pulse[] = [];
   private tNow = Infinity;
-  private visible = false; private raf = 0; private dirty = true; private fitted = false;
+  private visible = false; private raf = 0; private dirty = true; fitted = false;
   private legend: HTMLDivElement; private zoomBox: HTMLDivElement;
   private islands: Island[] = []; private activeIs = -1; private hoverIs = -1; private nextId = 1;
   private islandX = 0; private overBottom = 0; // islands hang centred under the map
@@ -437,7 +437,8 @@ export class Schematic {
     this.frameRect = r;
     const box = this.el.getBoundingClientRect();
     Object.assign(this.legend.style, { right: `${box.right - r.right + 14}px`, bottom: `${box.bottom - r.bottom + 14}px` });
-    Object.assign(this.zoomBox.style, { right: `${box.right - r.right + 14}px`, top: `${r.top - box.top + 14}px` });    this.dirty = true;
+    Object.assign(this.zoomBox.style, { right: `${box.right - r.right + 100}px`, top: `${r.top - box.top + 14}px` }); // beside the layer switch in the corner
+    this.dirty = true;
   }
   // Keep the camera when the city is rebuilt.
   takeView(from: Schematic) {
@@ -500,7 +501,7 @@ export class Schematic {
   // The camera floats along with the module, to where its island can be read.
   private glideTo(isl: Island, animate: boolean, dur = DRIFT) {
     const F = isl.f, f = this.frameRect, top = F.y0 - ISLE_HEAD;
-    const r = { left: f.left + 24, right: f.right - 24, top: f.top + 64, bottom: f.bottom - 24 };
+    const r = { left: f.left + 24, right: f.right - 24, top: f.top + 24, bottom: f.bottom - 24 };
     let s = this.clampS(Math.min((r.right - r.left) / (F.x1 - F.x0 + 2 * ISLE_PAD), (r.bottom - r.top) / (F.y1 - top + ISLE_PAD), 1.15));
     let cx = this.islandX + (F.x0 + F.x1) / 2, cy = isl.oy + (top + F.y1) / 2;
     if (s < FULL) { s = FULL; cx = this.islandX; cy = isl.oy; } // too big to fit: open readable, on the module
@@ -530,9 +531,11 @@ export class Schematic {
     if (!this.boxes.length) return;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const b of this.boxes) if (b.members.length) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
-    // the clear part of the frame: right of it sits the legend, at the top the status pill
-    const f = this.frameRect, lw = this.legend.offsetWidth || 230;
-    const r = { left: f.left + 24, right: f.right - lw - 36, top: f.top + 64, bottom: f.bottom - 24 };
+    // the clear part of the frame: right of it sits the legend, or under it where the frame is narrow (a tablet)
+    this.legend.style.display = ''; // hidden among the islands, it has no size; the whole map shows it again
+    const f = this.frameRect, lw = this.legend.offsetWidth || 230, lh = this.legend.offsetHeight || 400;
+    const over = f.right - f.left - lw - 60 < 300 && f.bottom - f.top - lh > 260;
+    const r = { left: f.left + 24, right: f.right - (over ? 60 : lw + 36), top: f.top + 24, bottom: f.bottom - (over ? lh + 38 : 24) };
     const s = this.clampS(Math.min(Math.max(100, r.right - r.left) / (x1 - x0), Math.max(100, r.bottom - r.top) / (y1 - y0 + 30)));
     const dx = (r.left + r.right - f.left - f.right) / 2, dy = (r.top + r.bottom - f.top - f.bottom) / 2;
     this.goTo((x0 + x1) / 2 - dx / s, (y0 + y1) / 2 - 10 - dy / s, s, animate);

@@ -194,7 +194,7 @@ export function domainView(pid, city) {
     job: jobs.get(pid) || null,
     briefs: briefsOf(pid),
     drift: driftOf(pid, city),
-    llm: modelLabel('map'), cli: { codex: 'Codex', gemini: 'Gemini CLI', opencode: 'OpenCode' }[provider()] || 'Claude Code',
+    llm: modelLabel('map'), cli: { codex: 'Codex', gemini: 'Gemini CLI', opencode: 'OpenCode', antigravity: 'Antigravity' }[provider()] || 'Claude Code',
   };
 }
 

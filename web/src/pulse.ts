@@ -8,7 +8,6 @@ const gb = (n: number) => (n / GB).toFixed(n < 10 * GB ? 1 : 0);
 const mb = (n: number) => n >= GB ? gb(n) + ' GB' : Math.round(n / 1024 ** 2) + ' MB';
 const STATE: Record<string, string> = { 'needs-you': 'Needs you', working: 'Working', waiting: 'Your turn', idle: 'Idle' };
 
-// short: the label in the strip over the city, which has less room.
 // The overview ('big') splits items into a headline (work) and a row of meters
 // (machine and plan): meter = its label there, frac = bar fill 0..1, chip = an
 // extra action-looking note (idle memory).
@@ -17,7 +16,7 @@ const WORK = new Set(['sessions', 'needs', 'tracked']);
 
 // The top-line numbers shown on every page: sessions across all projects and
 // how hard the local machine is working. 'big' fills the overview hero with
-// tiles; 'strip' is the slim pill over the city. Each number opens a popover
+// tiles; 'list' is one row each, in the city's column. Each number opens a popover
 // with what it is made of.
 export class Pulse {
   el: HTMLDivElement;
@@ -37,8 +36,9 @@ export class Pulse {
 
   // head: false drops the "N sessions open · N waiting on you · N projects tracked" line
   // from the 'big' variant (the overview doesn't want it; the phone home keeps it)
-  constructor(private variant: 'big' | 'strip', private head = true) {
-    this.el = h('div', { class: 'pulse ' + variant + (variant === 'strip' ? ' glass' : '') });
+  // onSum: the machine in a few words, for the heading the list stands under
+  constructor(private variant: 'big' | 'list', private head = true, private onSum?: (text: string) => void) {
+    this.el = h('div', { class: 'pulse ' + variant });
     this.refresh();
     this.stopTick = every(5000, () => this.refresh());
     this.off = live.on(m => { if (m.type === 'session' && !this.pending) this.pending = window.setTimeout(() => { this.pending = 0; this.refresh(); }, 800); });
@@ -54,7 +54,11 @@ export class Pulse {
     const btn = (it: Item, base: string, ...kids: Parameters<typeof h>[2][]) => h('button', {
       class: base + ' tap' + (it.cls ? ' ' + it.cls : '') + (this.openKey === it.key ? ' sel' : ''),
       title: it.title, 'data-k': it.key, 'data-key': 'pu:' + it.key + ':' + (it.meter || base), onclick: (e: Event) => { e.stopPropagation(); this.toggle(it.key, e.currentTarget as HTMLElement); } }, ...kids);
-    if (this.variant === 'strip') morph(this.el, ...its.map(it => btn(it, 'pu', h('b', {}, it.value), ' ', it.short ?? it.label)));
+    this.onSum?.(its.filter(it => it.key === 'cpu' || it.key === 'ram').map(it => `${it.value} ${it.meter}`).join(' · '));
+    if (this.variant === 'list') morph(this.el, ...[...its.filter(it => !WORK.has(it.key)).reverse(), ...its.filter(it => WORK.has(it.key))].map(it => btn(it, 'pu-m',
+      h('span', { class: 'pu-ml' }, it.meter || it.label),
+      it.frac != null ? h('span', { class: 'pu-track' }, h('i', { style: { width: `${Math.max(1, Math.min(100, it.frac * 100))}%` } })) : h('span', {}),
+      h('b', {}, it.mval ?? it.value), it.chip ? h('span', { class: 'pu-chip' }, it.chip) : null)));
     else morph(this.el,
       // the numbers you act on, as one line
       !this.head ? null : h('div', { class: 'pu-head' }, its.filter(it => WORK.has(it.key)).map((it, i) => [
@@ -126,7 +130,7 @@ export class Pulse {
   }
 
   private outside = (e: Event) => { if (this.pop && !this.pop.contains(e.target as Node) && !this.el.contains(e.target as Node)) this.close(); };
-  private esc = (e: KeyboardEvent) => { if (e.key === 'Escape') this.close(); };
+  private esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); this.close(); } };
 
   private close() {
     this.pop?.remove(); this.pop = null; this.openKey = null; this.flash = '';
@@ -136,12 +140,13 @@ export class Pulse {
     document.removeEventListener('keydown', this.esc);
   }
 
-  // under the number, kept inside the window
+  // under the number, or over it where there is more room; kept inside the window
   private place(anchor: Element | null) {
     if (!this.pop || !anchor) return;
     const a = anchor.getBoundingClientRect(), w = Math.min(560, window.innerWidth - 24);
     const left = Math.max(12, Math.min(window.innerWidth - w - 12, a.left + a.width / 2 - w / 2));
-    Object.assign(this.pop.style, { left: `${left}px`, top: `${a.bottom + 8}px`, width: `${w}px`, maxHeight: `${window.innerHeight - a.bottom - 24}px` });
+    const under = window.innerHeight - a.bottom - 24, over = a.top - 24, up = under < 320 && over > under;
+    Object.assign(this.pop.style, { left: `${left}px`, top: up ? 'auto' : `${a.bottom + 8}px`, bottom: up ? `${window.innerHeight - a.top + 8}px` : 'auto', width: `${w}px`, maxHeight: `${up ? over : under}px` });
   }
 
   private body(d: PulseDetail): Node {

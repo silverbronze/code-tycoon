@@ -1,4 +1,4 @@
-// Where the Codex, Gemini and OpenCode CLIs are on this machine (Claude Code: findClaudeCli() in paths.mjs).
+// Where the Codex, Gemini, OpenCode and Antigravity CLIs are on this machine (Claude Code: findClaudeCli() in paths.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -51,6 +51,13 @@ export function findOpencodeCli(env = process.env) {
   if (isWin && env.LOCALAPPDATA) tries.push(path.join(env.LOCALAPPDATA, 'Programs', 'ai.opencode.desktop', 'resources', 'opencode-cli.exe'));
   if (process.platform === 'darwin') tries.push('/Applications/OpenCode.app/Contents/Resources/opencode-cli');
   const at = tries.find(t => fs.existsSync(t));
+  return at ? [at] : null;
+}
+// Antigravity CLI is one executable, `agy`, put there by Google's install script; it updates itself
+export function findAntigravityCli(env = process.env) {
+  const pinned = env.CODETYCOON_ANTIGRAVITY, bin = isWin ? 'agy.exe' : 'agy';
+  if (pinned) return !fs.existsSync(pinned) ? null : /\.[cm]?js$/i.test(pinned) ? [process.execPath, pinned] : [pinned];
+  const at = [...which('agy').filter(p => !isWin || /\.exe$/i.test(p)), ...(isWin && env.LOCALAPPDATA ? [path.join(env.LOCALAPPDATA, 'agy', 'bin', bin)] : []), path.join(HOME, '.local', 'bin', bin)].find(f => fs.existsSync(f));
   return at ? [at] : null;
 }
 export const findGeminiCli = () => findNpmCli('gemini', process.env.CODETYCOON_GEMINI, ['@google', 'gemini-cli', 'bundle', 'gemini.js']);

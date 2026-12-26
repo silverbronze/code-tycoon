@@ -1,6 +1,6 @@
 // A project's addresses (pure: tested in test/). The project page itself is plain on every
 // screen (phone.ts PhoneProject): the task box and what runs. Its city and maps are a page of
-// their own, reached from Analytics (Projects & cities tab).
+// their own, reached from Analytics.
 //   #/p/<pid>              the project page
 //   #/p/<pid>/city         its city and maps (desktop; a phone shows the project page)
 //   #/p/<pid>/s/<sid>      the city, following one session
@@ -39,6 +39,13 @@ export function termRoute(hash: string): string | null {
   const m = /^#\/term(?:\/([^/]+))?\/?$/.exec(hash);
   if (!m) return null;
   try { return m[1] ? decodeURIComponent(m[1]) : 'new'; } catch { return null; }
+}
+// a page that only opens on the PC, seen from another device (pcpage.ts)
+export const pcHash = (url: string) => '#/pc/' + encodeURIComponent(url);
+export function pcPageRoute(hash: string): string | null {
+  const m = /^#\/pc\/([^/]+)$/.exec(hash);
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch { return null; }
 }
 // every finished task and session, with the search over all of them (historypage.ts)
 export const historyHash = '#/history';

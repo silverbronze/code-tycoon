@@ -49,7 +49,7 @@ export class HealthChip {
   }
 
   private outside = (e: Event) => { if (this.pop && !this.pop.contains(e.target as Node) && !this.el.contains(e.target as Node)) this.close(); };
-  private esc = (e: KeyboardEvent) => { if (e.key === 'Escape') this.close(); };
+  private esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); this.close(); } };
 
   private close() {
     this.pop?.remove(); this.pop = null;

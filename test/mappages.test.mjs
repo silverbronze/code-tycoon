@@ -8,10 +8,12 @@ test('Analytics is a desktop page in the full app, and on phones too where it is
   assert.equal(full('#/analytics/llm', false).key, 'analytics');
   assert.equal(full('#/analytics/llm', true), null, 'a phone goes on to its home');
   assert.equal(alone('#/analytics/llm', true).key, 'analytics');
+  assert.equal(typeof full('#/analytics', false).go, 'function', 'it goes on to the last project');
+  assert.equal(alone('#/analytics', true).key, 'analytics', 'a phone has no city: all projects');
   for (const h of ['', '#/', '#/task/1', '#/p/x/city']) assert.equal(alone(h, false), null, h);
   let tab = null;
   full('#/analytics/sessions', false).again({ dispose() {}, showTab(t) { tab = t; } });
-  assert.equal(tab, 'sessions', 'another tab of the open page is shown in it');
+  assert.equal(tab, 'usage', 'another tab of the open page is shown in it');
 });
 
 test('the city opens for a project or one of its sessions, never on a phone', () => {

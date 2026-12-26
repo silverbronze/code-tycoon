@@ -28,7 +28,9 @@ const hint = () => `Filters: project:, file:, ran:, in:prompts, since:week, ${pl
 // A button beside the box ends the search, words, filters and all, while the panel is open: Close on the
 // desktop (Esc does the same), Cancel on the phone. onCancel: the phone's (the bar is pinned while the
 // results show), and the words are kept for Back only, not for every visit
-type Opts = { name: string; onCancel?: () => void; onToggle: (on: boolean) => void; onDraw?: () => void; known?: (key: string) => Known | undefined; current?: () => string | null };
+type Opts = { name: string; onCancel?: () => void; onToggle: (on: boolean) => void; onDraw?: () => void; known?: (key: string) => Known | undefined; current?: () => string | null;
+  // home: the project it stands in, searched first, after a reload too; fresh: what was left in the box is dropped
+  home?: string; fresh?: boolean };
 type Kept = { q: string; f: Filters };
 function readKept(s: string | null): Kept {
   if (!s) return { q: '', f: {} };
@@ -74,14 +76,14 @@ export class ChatSearch {
     if (o.onCancel) {
       k = readKept(takeSearch());
       this.list.addEventListener('click', e => { if ((e.target as Element).closest('a.cs-row:not(.cs-go)')) keepSearch(JSON.stringify({ q: this.q, f: this.f })); });
-    } else try { k = readKept(sessionStorage.getItem('vz-search:' + o.name)); } catch { /* blocked: it starts empty */ }
+    } else try { if (o.fresh) sessionStorage.removeItem('vz-search:' + o.name); k = readKept(sessionStorage.getItem('vz-search:' + o.name)); } catch { /* blocked: it starts empty */ }
     // a result opened: the search was worth keeping (the last few are offered when the box opens)
     this.list.addEventListener('click', e => { if ((e.target as Element).closest('a.cs-row:not(.cs-go)')) this.remember(); });
     this.resumed = !!(k.q || !isEmpty(k.f));
     this.off = live.on(m => { if (this.on && ['board', 'board-removed', 'indexed', 'replies', 'connected'].includes(m.type)) this.later(AGAIN); });
     addEventListener('pointerdown', this.away, true);
     // after the owner's constructor: its lists are there to be hidden
-    if (this.resumed) queueMicrotask(() => { this.input.value = k.q; this.f = k.f; this.panel = true; this.typed(0); });
+    if (this.resumed) queueMicrotask(() => { this.input.value = k.q; this.f = k.f; if (o.home && isEmpty(k.f)) { this.f = { pid: o.home }; this.soft = true; } this.panel = true; this.typed(0); });
   }
 
   private get q() { return this.input.value.trim(); }
@@ -153,7 +155,8 @@ export class ChatSearch {
   }
   clear() { this.input.value = ''; this.f = {}; this.soft = false; this.typed(); }
   private edge() { showEl(this.cancelBtn, !!this.input.value || document.activeElement === this.input || this.panel, 'block'); }
-  private cancel() { this.input.blur(); this.input.value = ''; this.shut(); this.o.onCancel?.(); }
+  // the search ends, its words and filters with it (cityview: a pick on the map shows its card instead)
+  cancel() { this.input.blur(); this.input.value = ''; this.shut(); this.o.onCancel?.(); }
   private remember() {
     const f = { ...this.f }; if (this.soft) delete f.pid;
     const q = this.words().text;

@@ -116,10 +116,15 @@ function dataDir() {
 export const DATA_DIR = dataDir();
 // OpenCode's sessions, written out of its database in the same layout (opencode.mjs)
 export const OPENCODE_DIR = path.join(DATA_DIR, 'opencode');
-export const TRANSCRIPT_DIRS = [...new Map([...CLAUDE_PROJECT_DIRS, ...envList('CODETYCOON_TRANSCRIPT_DIRS'), OPENCODE_DIR].map(d => [sameKey(d), d])).values()];
-export const isOpencodeFile = f => !!f && sameKey(path.resolve(f)).startsWith(sameKey(OPENCODE_DIR) + path.sep);
-// the CLI a transcript came from, by its slug (codex.mjs, gemini.mjs, opencode.mjs)
-export const agentOfSlug = slug => /^(codex|gemini):/.exec(slug || '')?.[1] || (/^opencode--/.test(slug || '') ? 'opencode' : 'claude');
+// and Antigravity CLI's, out of its logs (antigravity.mjs)
+export const ANTIGRAVITY_DIR = path.join(DATA_DIR, 'antigravity');
+export const TRANSCRIPT_DIRS = [...new Map([...CLAUDE_PROJECT_DIRS, ...envList('CODETYCOON_TRANSCRIPT_DIRS'), OPENCODE_DIR, ANTIGRAVITY_DIR].map(d => [sameKey(d), d])).values()];
+const inside = (f, dir) => !!f && sameKey(path.resolve(f)).startsWith(sameKey(dir) + path.sep);
+export const isOpencodeFile = f => inside(f, OPENCODE_DIR);
+// the CLI whose session was written out in Claude Code's format: 'opencode', 'antigravity', or null
+export const mirrorOf = f => isOpencodeFile(f) ? 'opencode' : inside(f, ANTIGRAVITY_DIR) ? 'antigravity' : null;
+// the CLI a transcript came from, by its slug (codex.mjs, gemini.mjs, opencode.mjs, antigravity.mjs)
+export const agentOfSlug = slug => /^(codex|gemini):/.exec(slug || '')?.[1] || /^(opencode|antigravity)--/.exec(slug || '')?.[1] || 'claude';
 export const SUMMARIZER_CWD = path.join(DATA_DIR, 'summarizer');
 export const PORT = Number(process.env.CODETYCOON_PORT || 4400);
 // cwd of our own summarizer runs, under either folder name

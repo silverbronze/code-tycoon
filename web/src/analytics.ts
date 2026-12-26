@@ -1,17 +1,26 @@
-// The Analytics page's tabs (overview.ts) and its address, #/analytics[/<tab>]. Pure: tested in test/.
+// Analytics' addresses. #/analytics opens a project: its city, the last one looked at (the user,
+// 2026-12-26: a project first, not the numbers of them all). What is about every project is one step
+// from there, in the menu of the project's name: #/analytics/projects and #/analytics/usage
+// (overview.ts). Pure but for the browser's note of the last city: tested in test/.
 export const TABS = [
-  ['usage', 'Usage', 'Plan limits, this machine, and where this week’s usage went'],
-  ['sessions', 'Sessions', 'What is open now, and how each project’s work turned out this week'],
-  ['llm', 'LLM workings', 'How sessions use context and cache, and what other habits would save'],
-  ['projects', 'Projects & cities', 'Every project; open one to see its city and maps'],
-  ['backup', 'Backup', 'What would be lost if this disk died'],
+  ['projects', 'All projects', 'Open one to see its city and maps.'],
+  ['usage', 'Usage', 'Every project together: plan limits, where the usage went, how sessions run and how they use context.'],
 ] as const;
 export type Tab = typeof TABS[number][0];
-export const tabOf = (s: string | null | undefined): Tab => (TABS.find(t => t[0] === s)?.[0] || 'usage');
 
-// The tab a hash asks for: null when the hash is not an Analytics address. An unknown or missing
-// tab opens the first one.
-export function analyticsHash(hash: string): Tab | null {
+// What a hash asks for: 'last' = the last project's city, null when it is not an Analytics address.
+// Sessions and LLM workings were pages of their own until 2026-12-26: their numbers are in Usage.
+export function analyticsHash(hash: string): Tab | 'last' | null {
   const m = /^#\/analytics(?:\/([\w-]*))?\/?$/.exec(hash);
-  return m ? tabOf(m[1]) : null;
+  return !m ? null : !m[1] ? 'last' : ['usage', 'sessions', 'llm'].includes(m[1]) ? 'usage' : 'projects';
 }
+
+type Proj = { id: string; tracked?: unknown; last_ts?: number | null };
+// the tracked projects, the one worked on last first
+export const byRecent = <P extends Proj>(ps: P[]) => ps.filter(p => p.tracked).sort((a, b) => (b.last_ts || 0) - (a.last_ts || 0));
+// the project Analytics opens: the last one looked at while it is still tracked, else the one worked on last
+export const cityToOpen = (ps: Proj[], kept: string | null) => (ps.find(p => p.tracked && p.id === kept) || byRecent(ps)[0])?.id ?? null;
+
+const KEPT = 'vz-city-last';
+export const keptCity = () => { try { return localStorage.getItem(KEPT); } catch { return null; } };
+export const keepCity = (pid: string) => { try { localStorage.setItem(KEPT, pid); } catch { /* blocked: the one worked on last opens */ } };

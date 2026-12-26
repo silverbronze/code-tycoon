@@ -47,7 +47,8 @@ test('where the search starts and where it can go', () => {
   assert.deepEqual(q.openedOf('#/p/c%3A%2Fx/chat/s1'), { s: 's1' });
   assert.equal(q.openedOf('#/p/c%3A%2Fx/city'), null);
   assert.deepEqual(q.goTo('auc', P).map(g => [g.label, g.what]), [['Auctions', 'Project']]);
-  assert.deepEqual(q.goTo('analy', P).map(g => g.href), ['#/analytics/projects']);
+  assert.deepEqual(q.goTo('analy', P).map(g => g.href), ['#/analytics']);
+  assert.deepEqual(q.goTo('all pr', P).map(g => g.href), ['#/analytics/projects']);
   assert.deepEqual(q.goTo('a', P), [], 'one letter: nowhere yet');
 });
 

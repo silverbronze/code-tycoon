@@ -9,6 +9,8 @@ export function ago(ts: number | null, now = Date.now()) {
   if (s < 86400 * 30) return `${Math.round(s / 86400)}d ago`;
   return new Date(ts).toLocaleDateString();
 }
+// A day with its year: the history of a project runs over several.
+export const dayYear = (ts: number, locale?: string) => new Date(ts).toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric' });
 export function dur(ms: number) {
   const s = Math.max(0, Math.round(ms / 1000));
   if (s < 60) return `${s}s`;

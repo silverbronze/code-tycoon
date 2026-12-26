@@ -358,10 +358,11 @@ export function put(el: Element, ...children: Child[]) {
   return el;
 }
 
+import { dayYear } from './when';
 export { ago, dur } from './when';
 export function clock(ts: number) {
   const d = new Date(ts);
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return dayYear(ts) + ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 export function shortTime(ts: number) {
   const d = new Date(ts), now = new Date();

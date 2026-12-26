@@ -54,7 +54,7 @@ export class ReaderPage {
     if (this.gone || heldBy(this.root, () => this.draw())) return;
     const c = this.c, s = c?.session;
     morph(this.top,
-      h('a', { class: 'chip back', 'data-key': 'back', href: '#/analytics/sessions', onclick: goBack }, '← Back'),
+      h('a', { class: 'chip back', 'data-key': 'back', href: '#/analytics/projects', onclick: goBack }, '← Back'),
       h('h1', { 'data-key': 'title' }, s ? s.title || 'Session ' + this.sid.slice(0, 8) : 'Session'),
       s ? h('p', { 'data-key': 'about' }, [s.project, s.model, s.branch, s.last && 'last active ' + ago(s.last)].filter(Boolean).join(' · ')) : null);
     if (!c) { morph(this.list, this.failed ? h('p', { class: 'rd-note', 'data-key': 'failed' }, 'This session could not be read. Its file may be gone.') : skeleton(8)); if (this.failed) this.ready(this.list); return; }

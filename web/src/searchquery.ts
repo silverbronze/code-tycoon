@@ -2,7 +2,7 @@
 // what the menus pick, what typed words like `file:board.ts` turn into, the chips that show them and
 // the address the server reads them from (server/searchfilter.mjs, same names).
 export type Filters = {
-  pid?: string; since?: string; who?: 'user' | 'text'; where?: 'task' | 'session'; cli?: 'claude' | 'codex' | 'gemini' | 'opencode';
+  pid?: string; since?: string; who?: 'user' | 'text'; where?: 'task' | 'session'; cli?: 'claude' | 'codex' | 'gemini' | 'opencode' | 'antigravity';
   state?: Status; file?: string; ran?: string; docs?: '1'; sort?: 'new';
 };
 export type Status = 'needs' | 'working' | 'unread' | 'done' | 'live' | 'failed' | 'stopped' | 'finished';
@@ -32,6 +32,7 @@ export const MORE: [FilterKey, string, string, string][] = [
   ['cli', 'codex', 'Codex', 'Sessions of Codex CLI'],
   ['cli', 'gemini', 'Gemini CLI', 'Sessions of Gemini CLI'],
   ['cli', 'opencode', 'OpenCode', 'Sessions of OpenCode'],
+  ['cli', 'antigravity', 'Antigravity', 'Sessions of Antigravity CLI'],
   ['docs', '1', 'Wrote a document', 'Left a report, a plan or notes (.md, .html, …)'],
   ['sort', 'new', 'Newest first', 'Instead of the best match'],
 ];
@@ -40,7 +41,7 @@ const WORDS: Record<string, [FilterKey, Record<string, string> | null]> = {
   'project:': ['pid', null], 'file:': ['file', null], 'ran:': ['ran', null],
   'in:': ['who', { prompts: 'user', prompt: 'user', mine: 'user', replies: 'text', reply: 'text', answers: 'text' }],
   'since:': ['since', { today: '1d', '1d': '1d', week: '7d', '7d': '7d', month: '30d', '30d': '30d' }],
-  'cli:': ['cli', { claude: 'claude', codex: 'codex', gemini: 'gemini', opencode: 'opencode' }],
+  'cli:': ['cli', { claude: 'claude', codex: 'codex', gemini: 'gemini', opencode: 'opencode', antigravity: 'antigravity', agy: 'antigravity' }],
   'sort:': ['sort', { new: 'new', newest: 'new' }],
   'is:': ['where', null], // is:task, is:unread, is:doc …: picked by IS below
 };
@@ -144,7 +145,7 @@ export function pidOfHash(hash: string | null | undefined): string | null {
   try { return decodeURIComponent(m[1]); } catch { return null; }
 }
 // the pages Ctrl+K also goes to, by name
-export const PAGES: [string, string][] = [['Home', '#/'], ['Analytics', '#/analytics/projects'], ['Usage', '#/analytics/usage'], ['Sessions (Analytics)', '#/analytics/sessions'], ['Backup', '#/analytics/backup'], ['Terminal', '#/term']];
+export const PAGES: [string, string][] = [['Home', '#/'], ['Analytics', '#/analytics'], ['All projects', '#/analytics/projects'], ['Usage', '#/analytics/usage'], ['Backup', '#/analytics/backup'], ['Terminal', '#/term']];
 export function goTo(q: string, projects: Proj[], max = 3): { label: string; href: string; what: string }[] {
   const s = q.trim().toLowerCase();
   if (s.length < 2 || /\s/.test(s) && s.length < 4) return [];

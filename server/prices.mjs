@@ -27,6 +27,8 @@ const LONG = 272e3;
 // [input, output (thinking included), cached input, long]. long: past 200k prompt tokens Pro costs
 // 2x input and 1.5x output. Gemini 3.8 Flash doubles on 2027-01-01 ($1.50 / $7.50 / $0.15).
 const G = {
+  // Gemini 4: cloud.google.com/vertex-ai/generative-ai/pricing, standard, global (2026-12-25)
+  'gemini-4-neon': [3, 15, 0.15], 'gemini-4-hydrogen': [1.5, 7.5, 0.075], 'gemini-4-carbon': [4, 20, 0.2], 'gemini-4-argon': [4, 20, 0.2],
   'gemini-3.8-flash': [0.75, 3.75, 0.075], 'gemini-3.5-flash-lite': [0.3, 2.5, 0.03],
   'gemini-3.1-pro-preview': [2, 12, 0.2, 200e3], 'gemini-3-flash-preview': [0.5, 3, 0.05],
   'gemini-2.5-pro': [1.25, 10, 0.125, 200e3], 'gemini-2.5-flash': [0.3, 2.5, 0.03], 'gemini-2.5-flash-lite': [0.1, 0.4, 0.01],
@@ -36,7 +38,7 @@ const G_FAMILY = [[/flash-lite/, G['gemini-3.5-flash-lite']], [/flash/, G['gemin
 export function rates(model) {
   // a model run by OpenCode costs what its maker asks; its own free ones are free
   if (/^opencode\/.*free$/i.test(model || '')) return null;
-  const m = String(model || '').toLowerCase().replace(/^opencode\/(?:.+\/)?/, '').replace(/-\d{8}$/, '').replace(/-\d{4}-\d{2}-\d{2}$/, '').replace(/\[.*\]$/, '');
+  const m = String(model || '').toLowerCase().replace(/^(?:opencode\/(?:.+\/)?|antigravity\/)/, '').replace(/-\d{8}$/, '').replace(/-\d{4}-\d{2}-\d{2}$/, '').replace(/\[.*\]$/, '');
   if (/^gemini-/.test(m)) {
     const base = m.replace(/-customtools$/, '');
     return G[m] || G[base] || G_FAMILY.find(([re]) => re.test(m))?.[1] || null;

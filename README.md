@@ -1,6 +1,6 @@
 <p align="center"><img src="brand/logo.svg" alt="Code Tycoon" width="360"></p>
 
-<p align="center"><b>Free, open-source analytics for your Claude Code, Codex, Gemini CLI and OpenCode sessions.</b></p>
+<p align="center"><b>Free, open-source analytics for your Claude Code, Codex, Gemini CLI, OpenCode and Antigravity CLI sessions.</b></p>
 
 <p align="center"><code>npx code-tycoon</code> · runs on your machine · MIT</p>
 
@@ -14,13 +14,13 @@ Code Tycoon reads what is already on your disk: your code, its git history and t
 npx code-tycoon
 ```
 
-It needs Node 22.13 or newer. The app opens on http://127.0.0.1:4400. Pick a project under **Projects & cities** to have its history read.
+It needs Node 22.13 or newer. The app opens on http://127.0.0.1:4400. Pick a project to have its history read; from then on the app opens on the last one you looked at, and its name there opens the others.
 
 ## What it shows
 
 - **Usage**: the share of your weekly plan limit, or dollars at API prices, by day, model and project.
-- **Sessions**: what is open now and how each project's work turned out this week.
-- **LLM workings**: cache hits, cold resumes and oversized contexts, with what each one cost and the habit that avoids it.
+- **Sessions**: how long they run, when you prompt, and the priciest ones.
+- **Tokens and tools**: cache hits, cold resumes and oversized contexts, with what each one cost and the habit that avoids it.
 - **City**: the project as a map of its architecture, with the sessions drawn on the code they touch.
 - **Domain map**: the things the code deals with, how they connect, and the assumptions that no longer hold.
 - **Search**: every message of every session, and a page to read any of them.
@@ -40,6 +40,10 @@ npm run dev      # the API on :4400, the pages on :5173
 npm test
 npm run check    # types, tests and a build
 ```
+
+## Licence
+
+MIT. Others' work built into the pages (the fonts, three.js, GSAP and a few small parts) keeps its own licence, listed in `THIRD-PARTY-NOTICES.md`.
 
 ## The task board
 

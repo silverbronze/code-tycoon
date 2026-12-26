@@ -35,6 +35,13 @@ export function takeSearch(hist: Hist = history): string {
   return q || '';
 }
 
+// Another page in place of this one: Back then leads to where the user came from, past both
+// (location.replace() would drop what this entry knows of that).
+export function goInstead(hash: string) {
+  history.replaceState(history.state, '', hash);
+  dispatchEvent(new HashChangeEvent('hashchange'));
+}
+
 // onclick for a back link: go back in history when there is an in-app page behind, otherwise let
 // the link's own href (the parent page) do its job.
 export function goBack(ev: Event, hist: Hist = history) {

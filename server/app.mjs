@@ -10,7 +10,7 @@ import { WebSocketServer } from 'ws';
 import { db, kvGet, kvSet } from './db.mjs';
 import { planUsage, planUsageNow } from './planshare.mjs';
 import { Worker } from 'node:worker_threads';
-import { PORT, TRANSCRIPT_DIRS, OPENCODE_DIR, transcriptSlug, rel } from './paths.mjs';
+import { PORT, TRANSCRIPT_DIRS, OPENCODE_DIR, ANTIGRAVITY_DIR, transcriptSlug, rel } from './paths.mjs';
 import { CODEX_DIRS, isCodexFile, codexCwd, codexSlug } from './codex.mjs';
 import { startCopies } from './sessioncopy.mjs';
 import { GEMINI_DIR, isGeminiFile, geminiCwd, geminiSlug } from './gemini.mjs';
@@ -154,7 +154,7 @@ export function scheduleRebuild(pid) {
 
 function startOpencode() {
   const w = new Worker(new URL('./opencodeworker.mjs', import.meta.url));
-  w.on('error', e => console.warn('[opencode] sessions are not read:', e.message));
+  w.on('error', e => console.warn('[opencode, antigravity] sessions are not read:', e.message));
   w.unref();
 }
 
@@ -200,14 +200,14 @@ function onTranscriptChange(file) {
     watchCommits(pid => city(pid));
   }, 250));
 }
-fs.mkdirSync(OPENCODE_DIR, { recursive: true });
+for (const d of [OPENCODE_DIR, ANTIGRAVITY_DIR]) fs.mkdirSync(d, { recursive: true });
 for (const dir of TRANSCRIPT_DIRS) {
   if (!fs.existsSync(dir)) continue; // a config folder with no sessions yet: the rescan finds them later
   try {
     fs.watch(dir, { recursive: true }, (_, f) => { if (f && f.endsWith('.jsonl')) onTranscriptChange(path.join(dir, f)); });
   } catch (e) { console.warn('fs.watch unavailable on ' + dir + ', polling only:', e.message); }
 }
-// OpenCode keeps its sessions in a database: a thread writes them out as files (opencode.mjs), which the
+// OpenCode keeps its sessions in a database, Antigravity CLI in logs of its own: a thread writes them out as files (opencode.mjs, antigravity.mjs), which the
 // watch above sees (their folder is made here, so it is there to be watched)
 startOpencode();
 // Codex sessions, archived ones too; if a folder appears later, the periodic rescan below finds its files
@@ -265,9 +265,11 @@ function timeline(pid, since = 0) {
     ev.ts.push(e.ts); ev.s.push(si); ev.a.push(e.agent_id ? aIdx.get(e.agent_id) ?? -1 : -1);
     ev.k.push(KIND_INDEX[e.kind] ?? KIND_INDEX.other); ev.tt.push(tt); ev.ti.push(ti); ev.task.push(e.task_id ? tIdx.get(e.task_id) ?? -1 : -1);
   }
+  // a session the board started has no title of its own: its task's name stands for it
+  const named = new Map(plugs.searchTasks(true).filter(t => t.pid === pid).flatMap(t => t.sids.map(sid => [sid, t.title])));
   return {
     kinds: KINDS,
-    sessions: ss.map(s => ({ id: s.id, title: s.title || s.last_prompt?.slice(0, 60) || s.id.slice(0, 8), first: s.first_ts, last: s.last_ts,
+    sessions: ss.map(s => ({ id: s.id, title: s.title || named.get(s.id) || s.last_prompt?.slice(0, 60) || s.id.slice(0, 8), first: s.first_ts, last: s.last_ts,
       prompts: s.prompts, branch: s.branch, entry: s.entrypoint, model: s.model, cost: +(sessCost.get(s.id) || 0).toFixed(4) })),
     agents: ags.map(a => ({ id: a.id, s: sIdx.get(a.session_id) ?? -1, desc: a.description, type: a.type, first: a.first_ts, last: a.last_ts })),
     tasks: ts.map(t => taskOut(t, taskCost.get(t.id))),

@@ -4,7 +4,7 @@
 //   since    1d | 7d | 30d (or any <n>d): messages from then on
 //   who      user (your prompts) | text (the replies)
 //   where    task (board tasks) | session (sessions of your own)
-//   cli      claude | codex | gemini | opencode
+//   cli      claude | codex | gemini | opencode | antigravity
 //   state    needs | working | unread | done | live | failed | stopped | finished (done, failed or stopped)
 //   file     a part of a path the session read or edited
 //   ran      a part of a command it ran
@@ -12,7 +12,7 @@
 //   sort     new (newest first; else the best match)
 const DAY = 86400e3;
 const ONE = {
-  who: ['user', 'text'], where: ['task', 'session'], cli: ['claude', 'codex', 'gemini', 'opencode'],
+  who: ['user', 'text'], where: ['task', 'session'], cli: ['claude', 'codex', 'gemini', 'opencode', 'antigravity'],
   state: ['needs', 'working', 'unread', 'done', 'live', 'failed', 'stopped', 'finished'], sort: ['new'],
 };
 

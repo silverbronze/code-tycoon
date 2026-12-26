@@ -57,7 +57,8 @@ export function startShell(app: HTMLElement, pages: Page[], around: Around | nul
     if (!f) return;
     if ('go' in f) { const my = ++seq; f.go(() => my === seq); return; }
     const at = f, id = f.id ?? null;
-    if (view && id === viewId && f.key === viewKey) { f.again?.(view); return; }
+    // back on the page on screen: what was still on its way (a `go`, a page's code) is not wanted any more
+    if (view && id === viewId && f.key === viewKey) { seq++; f.again?.(view); return; }
     const my = ++seq;
     const c = f.load ? await code(f.load()) : null;
     if (my === seq) show(at, id, () => at.make(app, c)); // else another route started while this one loaded

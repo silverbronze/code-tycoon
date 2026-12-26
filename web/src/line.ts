@@ -14,6 +14,7 @@ export const BODY_LIMIT = 180e3; // and then for the rest of it
 export const GRACE = 4e3;       // back on screen: how long an answer already on its way may take
 export const WRITE_GRACE = 20e3; // a change is given longer: it may well have gone through
 export const LOST = 'the connection was lost. Check if it went through before you try again';
+export const READ_LOST = 'the connection was lost'; // nothing was changed, so there is nothing to check
 
 const SLOW = /\/api\/suggest\/|\/history\?/;
 type Open = { at: number; write: boolean; answered?: boolean; end: () => void };
@@ -32,7 +33,7 @@ export function guardFetch(orig: typeof fetch, limit?: number, bodyLimit = BODY_
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const ctl = new AbortController(), theirs = init?.signal;
     const write = !/^(GET|HEAD)$/i.test(init?.method ?? (input instanceof Request ? input.method : 'GET'));
-    const o: Open = { at: Date.now(), write, end: () => { open.delete(o); clearTimeout(t); ctl.abort(new Error(LOST)); } };
+    const o: Open = { at: Date.now(), write, end: () => { open.delete(o); clearTimeout(t); ctl.abort(new Error(write ? LOST : READ_LOST)); } };
     let t = setTimeout(o.end, limit ?? (write || SLOW.test(input instanceof Request ? input.url : String(input)) ? LIMIT : READ_LIMIT));
     if (theirs?.aborted) ctl.abort(theirs.reason);
     theirs?.addEventListener('abort', () => ctl.abort(theirs.reason), { once: true });
@@ -51,6 +52,23 @@ export function guardFetch(orig: typeof fetch, limit?: number, bodyLimit = BODY_
       return r;
     } catch (e) { over(); throw e; }
   }) as typeof fetch;
+}
+
+// Something read is asked once more when the line died under it: the next request goes over a new one.
+// Only for reads: a change may have gone through.
+export const twice = <T>(ask: () => Promise<T>): Promise<T> => ask().catch(e => { if (e?.message !== READ_LOST) throw e; return ask(); });
+
+// For what a page asks once and can't do without: after a failure it is asked again by itself, sooner
+// at first, until it came (ok) or the page is gone (stop).
+export class Again {
+  private t: ReturnType<typeof setTimeout> | undefined;
+  private n = 0;
+  constructor(private ask: () => void, private first = 3e3, private most = 30e3) {}
+  get waiting() { return this.t !== undefined; }
+  failed() { clearTimeout(this.t); this.t = setTimeout(() => this.now(), Math.min(this.most, this.first * 2 ** this.n++)); }
+  now() { clearTimeout(this.t); this.t = undefined; this.ask(); }
+  ok() { this.stop(); this.n = 0; }
+  stop() { clearTimeout(this.t); this.t = undefined; }
 }
 
 export const BEAT = 25e3;   // how often it asks

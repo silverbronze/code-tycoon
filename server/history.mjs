@@ -52,8 +52,8 @@ export function history(pid, opts = {}) {
   if (opts.to) { where.push('t.ts <= $to'); args.to = Number(opts.to); }
   if (opts.before) { where.push('t.ts < $before'); args.before = Number(opts.before); }
   if (opts.agent === 'codex' || opts.agent === 'gemini') { where.push('tr.slug LIKE $ag'); args.ag = opts.agent + ':%'; }
-  else if (opts.agent === 'opencode') where.push("tr.slug LIKE 'opencode--%'");
-  else if (opts.agent === 'claude') where.push("tr.slug NOT LIKE 'codex:%' AND tr.slug NOT LIKE 'gemini:%' AND tr.slug NOT LIKE 'opencode--%'");
+  else if (opts.agent === 'opencode' || opts.agent === 'antigravity') { where.push('tr.slug LIKE $ag'); args.ag = opts.agent + '--%'; }
+  else if (opts.agent === 'claude') where.push("tr.slug NOT LIKE 'codex:%' AND tr.slug NOT LIKE 'gemini:%' AND tr.slug NOT LIKE 'opencode--%' AND tr.slug NOT LIKE 'antigravity--%'");
   let rows;
   try {
     rows = db.prepare(`SELECT t.*, s.title stitle, s.model, s.branch, s.entrypoint, s.config, tr.slug,

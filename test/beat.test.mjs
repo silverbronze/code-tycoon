@@ -17,6 +17,6 @@ test('a redrawn running label goes on with the shared fade instead of starting o
 test('labels of running work fade, finished and waiting ones stay still', () => {
   const css = readFileSync(new URL('../web/src/styles.css', import.meta.url), 'utf8');
   const sel = css.match(/([^{}]+)\{ animation: vz-beat/)?.[1] ?? '';
-  for (const c of ['.state.working', '.bd-state:is(.running', '.an-state.working']) assert.ok(sel.includes(c), c);
+  for (const c of ['.state.working', '.bd-state:is(.running']) assert.ok(sel.includes(c), c);
   assert.doesNotMatch(sel, /done|queued|needs-you|paused|idle/);
 });

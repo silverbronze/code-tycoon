@@ -1,8 +1,8 @@
 {
   "name": "code-tycoon",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "type": "module",
-  "description": "Analytics for Claude Code, Codex, Gemini CLI and OpenCode sessions: usage, habits, search and live maps of your code.",
+  "description": "Analytics for Claude Code, Codex, Gemini CLI, OpenCode and Antigravity CLI sessions: usage, habits, search and live maps of your code.",
   "license": "MIT",
   "author": "silverbronze",
   "homepage": "https://github.com/silverbronze/code-tycoon#readme",
@@ -27,7 +27,8 @@
     "server",
     "dist",
     "LICENSE",
-    "README.md"
+    "README.md",
+    "THIRD-PARTY-NOTICES.md"
   ],
   "scripts": {
     "dev": "node scripts/dev.mjs",

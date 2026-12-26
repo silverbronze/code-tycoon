@@ -1,7 +1,7 @@
 // A phone that slept holds dead connections: nothing may wait for them for good (web/src/line.ts).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { guardFetch, cut, Pulse, loadedOr } from '../web/src/line.ts';
+import { guardFetch, cut, Pulse, loadedOr, twice, Again, LOST } from '../web/src/line.ts';
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 // a request on a dead connection: it ends only when it is aborted
@@ -75,4 +75,27 @@ test('a change counts as on its way until it is answered', async () => {
   answer(new Response('{}')); const r = await p;
   assert.equal(writing(), false);
   await r.text();
+});
+
+// regression: the domain map was asked for once; the line dropped, and the page stood with an error (and "Health …") for good
+test('a read cut by a dead line is asked once more, on a new one; nothing else is', async () => {
+  let n = 0;
+  const f = guardFetch((u, o) => n++ ? Promise.resolve(Response.json({ a: 1 })) : silent(u, o));
+  const p = twice(async () => (await f('/a')).json());
+  cut(Date.now());
+  assert.deepEqual(await p, { a: 1 });
+  assert.equal(n, 2);
+  let m = 0;
+  await assert.rejects(twice(async () => { m++; throw new Error('500 /a'); }), /500/);
+  await assert.rejects(twice(async () => { m++; throw new Error(LOST); }), /Check if it went/);
+  assert.equal(m, 2);
+});
+test('a lost read does not say to check whether it went through', async () => {
+  await assert.rejects(guardFetch(silent, 5)('/a'), e => !/Check/.test(e.message));
+});
+test('what a page needs is asked again until it comes, and not after the page is gone', async () => {
+  let n = 0; const a = new Again(() => { if (++n < 3) a.failed(); else a.ok(); }, 5, 10);
+  a.failed(); assert.equal(a.waiting, true);
+  await wait(80); assert.equal(n, 3); assert.equal(a.waiting, false);
+  a.failed(); a.stop(); await wait(30); assert.equal(n, 3);
 });

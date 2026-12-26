@@ -1,6 +1,6 @@
 // What the analytics pages ask the server, and the live line. The harness's calls (tasks, replies,
 // permissions, terminals…) are api.ts, which hands these on too: a public page imports only this file.
-import { BEAT, GRACE, Pulse, WRITE_GRACE, cut } from './line';
+import { BEAT, GRACE, Pulse, WRITE_GRACE, cut, twice } from './line';
 import { onWake } from './wake';
 export interface Project {
   id: string; root: string; name: string; tracked: number; sessions: number; prompts: number;
@@ -50,7 +50,7 @@ export interface AgentT { id: string; s: number; desc: string | null; type: stri
 // One prompt of a project's history (server/history.mjs): a session prompt, a task board task or a reply follow-up.
 // account: the subscription it ran on, null when not known (before Code Tycoon first saw that folder's login).
 export interface HistRow { id: string; s: string | null; ts: number; end: number; prompt: string; title: string | null; account: string | null;
-  config?: string | null; agent: 'claude' | 'codex' | 'gemini' | 'opencode'; session?: string | null; model?: string | null; branch?: string | null;
+  config?: string | null; agent: 'claude' | 'codex' | 'gemini' | 'opencode' | 'antigravity'; session?: string | null; model?: string | null; branch?: string | null;
   machine?: string | null; n?: number[]; files?: number; cost?: number; source: 'session' | 'board' | 'follow-up'; state?: string }
 export interface History { rows: HistRow[]; more: boolean; next: number | null; total: number; first: number | null;
   accounts: { a: string; n: number; first: number; last: number }[]; folders: { label: string; account: string | null; since: number | null }[] }
@@ -249,11 +249,11 @@ export type SearchResult = { q: string; rows: FoundChat[]; total: number; all?: 
 // what the search shows before anything is typed (server/search.mjs searchStart)
 export type SearchStart = { searches: { q: string; f: Record<string, string>; at: number }[]; projects: { pid: string; name: string; at: number | null }[];
   opened: { task: string | null; s: string | null; pid: string | null; project: string | null; title: string | null; state: BoardState | null; ts: number }[] };
-export async function get<T>(url: string): Promise<T> {
+export const get = <T>(url: string): Promise<T> => twice(async () => {
   const r = await fetch(url);
   if (!r.ok) throw Object.assign(new Error(`${r.status} ${url}`), { status: r.status, body: await r.json().catch(() => null) });
   return r.json();
-}
+});
 // One session as a conversation (server/conversation.mjs)
 // a picture a call read or took: its place among the result's images, type and size; the bytes come from api.convImage
 export type ConvImage = { n: number; type: string; w: number; h: number };
@@ -277,6 +277,7 @@ export type Conversation = {
     unindexed?: boolean };
   total: number; messages: ConvMsg[]; ver: string; state: string | null;
   docs?: { path: string; title: string }[]; // once it rests: what it wrote to be read (server/docview.mjs)
+  opened?: string[]; // and the web pages its commands opened on the PC (server/termopen.mjs)
 };
 export const core = {
   // a picture in the result of call ref (server/convimage.mjs)

@@ -5,9 +5,10 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { Stage } from './city/scene';
 import { ink } from './city/env';
 import { core as api, live, type City, type DomainState, type DomainModel, type DEntity, type DFlow, type DAssumption, type Brief, type DriftFile, type EStatus, type OptJob } from './core';
-import { h, put, ago, dur, money, autoGrow } from './util';
+import { skeleton, h, put, ago, dur, money, autoGrow } from './util';
 import { enterSends, SEND_KEY } from './enter';
 import { showEl, swap } from './motion';
+import { Again } from './line';
 import './domain.css';
 
 // The domain map: what the project is about, as floating isles. Every entity
@@ -22,7 +23,10 @@ import './domain.css';
 
 export interface DomainHost {
   onFile(p: string): void;          // open a file in the Inspect tab
-  onLayout(): void;                 // the panel appeared or went: things floating over the map move
+  onPick(on: boolean): void;        // something was picked, or nothing is any more: its card stands where stand() says
+  onList(): void;                   // the lists are wanted: the window opens
+  onMap(): void;                    // the map is wanted: the window makes way
+  onDrift(n: number): void;         // how many places were built for an older setup
 }
 
 const STATUS: Record<EStatus, string> = { solid: 'Solid', shaky: 'Shaky', partial: 'Half built', missing: 'Missing', unknown: 'Unknown' };
@@ -93,6 +97,7 @@ export class DomainMap {
   private tabsEl: HTMLDivElement; private empty: HTMLDivElement;
   private state: DomainState | null = null;
   private model: DomainModel | null = null;
+  private wide = false; private view = ''; private tops = new Map<string, number>(); // what the body shows, and how far each list was read
   private world = new THREE.Group();
   private isles: Isle[] = []; private byId = new Map<string, Isle>();
   private lands: Land[] = []; private bridges: Bridge[] = []; private tethers: Tether[] = [];
@@ -114,11 +119,13 @@ export class DomainMap {
   private visible = false; private span = 120; private fitted = false;
   private frame = { left: 0, top: 0, right: 800, bottom: 600 };
   private timer = 0; private offLive: () => void;
+  private failed = ''; // why the map could not be loaded, while there is none to show
+  private gone = false; private again = new Again(() => this.load(!this.model));
   private ray = new THREE.Raycaster(); private tmpV = new THREE.Vector3();
   // names the user dragged aside: screen offset from where the name would stand, per browser
   private labelMan = new Map<string, { dx: number; dy: number }>();
 
-  constructor(parent: HTMLElement, private pid: string, private city: City, private host: DomainHost) {
+  constructor(parent: HTMLElement, private pid: string, private city: City, side: HTMLElement, private cardSide: HTMLElement, private host: DomainHost) {
     this.el = h('div', { class: 'domain' }) as HTMLDivElement;
     this.canvasBox = h('div', { class: 'dm-stage' }) as HTMLDivElement;
     this.labels = h('div', { class: 'dm-labels' }) as HTMLDivElement;
@@ -128,9 +135,12 @@ export class DomainMap {
     this.headBtns = h('div', { class: 'dm-hbtns' }) as HTMLDivElement;
     this.tabsEl = h('div', { class: 'tabs' }) as HTMLDivElement;
     this.body = h('div', { class: 'dm-body' }) as HTMLDivElement;
-    this.panel = h('div', { class: 'dm-panel glass' },
-      h('div', { class: 'dm-head' }, h('div', { class: 'dm-title' }, 'Domain map'), this.headBtns), this.headInfo, this.tabsEl, this.body) as HTMLDivElement;
-    this.el.append(this.canvasBox, this.labels, this.empty, this.panel, this.tip);
+    // the lists have the city view's window; a card stands in its column while the map is in sight (stand())
+    this.panel = h('div', { class: 'dm-panel' }, h('div', { class: 'dm-head' }, this.headInfo, this.headBtns), this.tabsEl, this.body) as HTMLDivElement;
+    side.append(this.panel);
+    cardSide.append(this.body);
+    this.body.addEventListener('scroll', () => { if (this.body.clientHeight) this.tops.set(this.view, this.body.scrollTop); }, { passive: true });
+    this.el.append(this.canvasBox, this.labels, this.empty, this.tip);
     parent.appendChild(this.el);
     try { for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem('vz-dmlabels:' + pid) || '{}'))) this.labelMan.set(k, v as any); } catch { /* none kept */ }
 
@@ -143,12 +153,13 @@ export class DomainMap {
     c.addEventListener('pointermove', this.onMove);
     c.addEventListener('pointerleave', () => { this.tip.style.opacity = '0'; this.setHover(null, null); });
     this.offLive = live.on(m => {
+      if (m.type === 'connected' && this.again.waiting) this.again.now();
       if (m.type === 'domain' && m.pid === this.pid) this.load(!!m.changed);
       const s = this.solve;
       if (m.type === 'optimize' && m.pid === this.pid && s && m.key === s.key && s.box.isConnected) { s.job = m.job; this.renderSolve(); }
     });
     // only the running clocks tick; a full re-render would take the caret out of the task box
-    this.timer = window.setInterval(() => { for (const el of this.el.querySelectorAll<HTMLElement>('[data-since]')) el.textContent = dur(Date.now() - Number(el.dataset.since)); }, 1000);
+    this.timer = window.setInterval(() => { for (const root of [this.el, this.panel, this.cardSide]) for (const el of root.querySelectorAll<HTMLElement>('[data-since]')) el.textContent = dur(Date.now() - Number(el.dataset.since)); }, 1000);
     this.setVisible(false);
     this.load(true);
   }
@@ -159,28 +170,35 @@ export class DomainMap {
     this.el.style.display = on ? '' : 'none';
     this.canvasBox.style.visibility = on ? '' : 'hidden';
     this.stage.hidden = !on;
-    if (on) { this.stage.resize(); if (!this.fitted && this.isles.length) { this.fit(false); this.fitted = true; } }
+    if (on) { this.stage.resize(); if (this.isles.length && (!this.fitted || this.whole())) { this.fit(false); this.fitted = true; } }
+  }
+  get picked() { return !!this.sel; }
+  unpick() { if (this.sel) this.select(null); }
+  // Where the body stands: in the window with the lists, or by itself in the column beside the map. A flow
+  // is walked on the map only.
+  stand(wide: boolean) {
+    if (wide === this.wide) return;
+    this.wide = wide;
+    (wide ? this.panel : this.cardSide).append(this.body);
+    this.flowPlay(!wide);
+    this.renderPanel();
+    this.body.scrollTop = this.tops.get(this.view) || 0;
   }
   // The part of the screen not covered by the city view's panels, in client coordinates.
   setFrame(r: { left: number; top: number; right: number; bottom: number }) {
+    const was = this.frame, same = was.left === r.left && was.top === r.top && was.right === r.right && was.bottom === r.bottom;
     this.frame = r;
     const box = this.el.getBoundingClientRect();
-    Object.assign(this.panel.style, { left: `${r.left - box.left + 14}px`, right: `${box.right - r.right + 14}px`, top: `${r.top - box.top + 14}px`, bottom: `${box.bottom - r.bottom + 14}px` });
-    const pw = this.panel.offsetWidth || 340;
-    Object.assign(this.empty.style, { left: `${(r.left + pw + 28 + r.right) / 2 - box.left}px`, top: `${(r.top + r.bottom) / 2 - box.top}px` });
+    Object.assign(this.empty.style, { left: `${(r.left + r.right) / 2 - box.left}px`, top: `${(r.top + r.bottom) / 2 - box.top}px`, maxWidth: `${r.right - r.left - 28}px` });
+    // a smaller window or an open timeline must not leave isles under the column: the whole view fits itself anew
+    if (!same && this.visible && this.whole()) this.fit(false);
   }
-  // The whole archipelago in the open part of the screen: right of the panel, inside the frame.
-  // How much of the frame's left the panel takes (0 while there is nothing to show in it).
-  panelWidth() { return this.panel.style.display === 'none' || this.sheet() ? 0 : (this.panel.offsetWidth || 340) + 14; }
-  // On a narrow screen the panel is a sheet along the bottom (domain.css), so the map keeps the width above it.
-  // Where the bottom sheet starts (client y), or null when the panel sits on the left.
-  sheetTop(): number | null { return this.sheet() ? this.panel.getBoundingClientRect().top : null; }
-  private sheet() { return this.panel.style.display !== 'none' && matchMedia('(max-width: 1100px)').matches; }
-  // The open part of the screen in client coordinates: right of the panel, or above it when it is a sheet.
-  private openBox() {
-    const pr = this.panel.getBoundingClientRect(), hidden = this.panel.style.display === 'none', sheet = this.sheet();
-    return { left: Math.max(this.frame.left, hidden || sheet ? 0 : pr.right), right: this.frame.right, top: this.frame.top, bottom: sheet ? Math.min(this.frame.bottom, pr.top) : this.frame.bottom };
+  // Whether the camera still shows the whole map as fit() left it: nobody moved it since.
+  private whole() {
+    const { goal: g, home: o } = this.stage;
+    return this.fitted && Math.abs(g.x - o.x) + Math.abs(g.z - o.z) + Math.abs(g.viewSize - o.viewSize) < 0.01;
   }
+  // The whole archipelago in the open part of the screen.
   fit(animate = true) {
     if (!this.isles.length) return;
     const pts: { p: THREE.Vector3; r: number }[] = [];
@@ -194,7 +212,7 @@ export class DomainMap {
   // part of the screen: right of the panel, inside the frame, less padTop/padX pixels for what hangs off
   // them. Exact for the orthographic camera at the goal angle: points are measured on the screen's axes.
   private frameAll(pts: { p: THREE.Vector3; r: number }[], padTop = 0, padX = 0) {
-    const st = this.stage, cb = this.canvasBox.getBoundingClientRect(), o = this.openBox();
+    const st = this.stage, cb = this.canvasBox.getBoundingClientRect(), o = this.frame;
     const left = o.left + 10 + padX, right = o.right - 10 - padX;
     const top = o.top + 10 + padTop, bottom = o.bottom - 10;
     const openW = Math.max(200, right - left), openH = Math.max(160, bottom - top);
@@ -236,6 +254,8 @@ export class DomainMap {
     if (this.model) { this.buildScene(); this.applyFocus(); }
   }
   dispose() {
+    this.gone = true;
+    this.again.stop();
     clearInterval(this.timer);
     this.offLive();
     this.clear();
@@ -247,7 +267,15 @@ export class DomainMap {
   private busy() { return this.state?.job?.state === 'working' || !!this.state?.briefs.some(b => b.state === 'working'); }
   private async load(rebuild: boolean) {
     let st: DomainState;
-    try { st = await api.domain(this.pid); } catch (e: any) { this.empty.style.display = ''; fill(this.empty, h('div', { class: 'dm-err' }, 'Could not load the domain map: ' + e.message)); return; }
+    try { st = await api.domain(this.pid); } catch (e: any) {
+      if (this.gone) return;
+      this.again.failed();
+      // a map already on screen stays as it is
+      if (!this.model) { this.failed = e.message || 'no answer'; this.renderPanel(); }
+      return;
+    }
+    if (this.gone) return;
+    this.again.ok(); this.failed = '';
     const fresh = rebuild || JSON.stringify(st.model) !== JSON.stringify(this.model);
     this.state = st;
     this.driftBy = new Map(st.drift.map(d => [d.p.toLowerCase(), d]));
@@ -256,9 +284,11 @@ export class DomainMap {
       this.buildScene();
       if (this.visible && this.isles.length) { this.fit(this.fitted); this.fitted = true; }
     }
-    if (this.sel?.k === 'brief' && !st.briefs.some(b => b.id === (this.sel as any).id)) this.sel = null;
+    const lost = this.sel?.k === 'brief' && !st.briefs.some(b => b.id === (this.sel as any).id);
+    if (lost) this.sel = null;
     this.applyFocus();
     this.renderPanel();
+    if (lost) this.host.onPick(false); // its card goes too
   }
 
   // ------------------------------------------------------------------ scene
@@ -412,6 +442,7 @@ export class DomainMap {
       const b = building(c.does, w, hgt, wall, roof, glass);
       b.position.set(Math.cos(a) * rr, 0, Math.sin(a) * rr);
       b.rotation.y = -a;
+      b.traverse(o => { o.userData.file = c.p; }); // pick() finds the file by it
       g.add(b);
       houses.push({ mesh: b, p: c.p, top: hgt });
       tall = Math.max(tall, hgt);
@@ -726,7 +757,7 @@ export class DomainMap {
     const box = this.el.getBoundingClientRect(), cb = this.canvasBox.getBoundingClientRect();
     const ox = cb.left - box.left, oy = cb.top - box.top;
     const taken: { x0: number; y0: number; x1: number; y1: number }[] = [];
-    const covers = [this.panel, ...this.occluders].filter(e => e.offsetParent).map(e => e.getBoundingClientRect()).filter(r => r.width);
+    const covers = [...this.occluders].filter(e => e.offsetParent).map(e => e.getBoundingClientRect()).filter(r => r.width);
     const blocked = (x0: number, y0: number, x1: number, y1: number) =>
       covers.some(c => x1 + box.left > c.left && x0 + box.left < c.right && y1 + box.top > c.top && y0 + box.top < c.bottom)
       || taken.some(r => x1 > r.x0 && x0 < r.x1 && y1 > r.y0 && y0 < r.y1);
@@ -875,7 +906,7 @@ export class DomainMap {
     // signposts of neighbouring quarters would overlap: one that does rises on a longer pole, or leans aside,
     // and where the full list has no room it folds to its heading (the list opens on hover).
     // People first (most flows start with them), then the smallest, so a crowded screen keeps as many as it can.
-    const fr = { x0: this.frame.left - box.left + this.panelWidth(), y0: this.frame.top - box.top, x1: this.frame.right - box.left, y1: this.frame.bottom - box.top };
+    const fr = { x0: this.frame.left - box.left, y0: this.frame.top - box.top, x1: this.frame.right - box.left, y1: this.frame.bottom - box.top };
     type Post = HTMLElement & { _w?: number; _h?: number; _mw?: number; _mh?: number };
     const rankP = (q: (typeof this.posts)[number]) => q.kind === 'person' ? -1 : q.rows.size;
     // signposts are cards: they must never sit over the archipelago, so each isle's screen outline
@@ -970,10 +1001,10 @@ export class DomainMap {
   }
   private onClick(x: number, y: number) {
     const p = this.pick(x, y);
-    if (p.house) { this.host.onFile(p.house); }
     if (p.isle) this.select({ k: 'entity', id: p.isle.e.id }, !p.house);
     else if (p.land) this.select({ k: 'world', id: p.land.w.id });
     else if (this.sel?.k === 'entity' || this.sel?.k === 'world') this.select(null);
+    if (p.house) this.host.onFile(p.house); // last: one section is open at a time, and the file is what was pressed
   }
 
   // ------------------------------------------------------------------ focus
@@ -981,6 +1012,7 @@ export class DomainMap {
     this.sel = s;
     this.applyFocus();
     this.renderPanel();
+    this.host.onPick(!!s);
     // picking never zooms in: the focus already lights what belongs to it. The view only moves
     // (and widens if it must) when some of it is off screen: an isle picked from the panel,
     // a thing of the real world with its isles, a flow with its start and end on the ground ring.
@@ -1002,7 +1034,7 @@ export class DomainMap {
   }
   // Whether all these points (with their radius) are on screen now, right of the panel and inside the frame.
   private inView(pts: { p: THREE.Vector3; r: number }[]) {
-    const cb = this.canvasBox.getBoundingClientRect(), o = this.openBox();
+    const cb = this.canvasBox.getBoundingClientRect(), o = this.frame;
     const left = o.left - cb.left, right = o.right - cb.left;
     const top = o.top - cb.top, bottom = o.bottom - cb.top, px = cb.height / this.stage.viewSize;
     const out = { x: 0, y: 0, visible: false };
@@ -1185,7 +1217,7 @@ export class DomainMap {
     const caption = h('div', { class: 'dm-lb dm-cap' });
     this.labels.append(caption);
     const total = stations.reduce((a, s) => a + s.dwell + s.move, 0);
-    this.flowFx = { f, line: l2, mat, pts, cum, stations, total, t: keep ? keep.t % total : 0, playing: keep ? keep.playing : true, cur: -2, courier, beams, nums, pins, caption };
+    this.flowFx = { f, line: l2, mat, pts, cum, stations, total, t: keep ? keep.t % total : 0, playing: keep ? keep.playing : !this.wide, cur: -2, courier, beams, nums, pins, caption };
     this.walkFlow(0);
   }
   // Move the courier along the timeline: wait at a station, travel to the next.
@@ -1294,15 +1326,20 @@ export class DomainMap {
         `Built ${ago(meta.builtAt)}${meta.model ? ' · ' + meta.model : ''}${meta.lastCost ? ` · last ${meta.kind === 'update' ? 'update' : 'build'} ${money(meta.lastCost)}` : meta.cost ? ' · ' + money(meta.cost) + ' API-equiv.' : ''}${status}`) : null,
       working ? null : auto);
     this.renderEmpty();
-    const shown = m || this.busy() ? '' : 'none';
-    if (this.panel.style.display !== shown) { showEl(this.panel, !shown); this.host.onLayout(); }
-    if (!m) { fill(this.tabsEl); fill(this.body); return; }
+    this.host.onDrift(m ? m.assumptions.filter(a => !a.holds).length : 0);
+    if (!m && (this.failed || !st)) { fill(this.tabsEl); fill(this.body, this.failed ? this.failure() : skeleton(5, 'Loading the domain map')); return; }
+    if (!m) { fill(this.tabsEl); fill(this.body, this.busy() ? null : h('div', { class: 'empty' }, 'Not built yet. It shows what the project is about: who it serves, the flows through it, what drags and what to do next.'),
+      this.busy() ? null : h('button', { class: 'chip go', onclick: () => this.run('build') }, 'Build the domain map')); return; }
     const tabB = (t: Tab, label: string, badge?: number) => h('button', { class: 'tab' + (this.tab === t && !this.sel ? ' on' : ''), onclick: () => { this.tab = t; this.select(null); } },
       label, badge ? h('span', { class: 'tbadge' }, badge) : null);
     const driftN = m.assumptions.filter(a => !a.holds).length;
     fill(this.tabsEl, m.world.length ? tabB('start', 'Start from') : null, tabB('task', 'Next task'), tabB('flows', 'Flows'), tabB('drift', 'Drift', driftN), tabB('map', 'Map'));
     const sel = this.sel;
-    const scroll = this.body.scrollTop;
+    // a refresh keeps the scroll; another list or card starts at its top, and a list gone back to where it was left
+    const view = sel ? sel.k + ':' + sel.id : 'tab:' + this.tab, same = view === this.view;
+    if (!same) { if (this.body.clientHeight) this.tops.set(this.view, this.body.scrollTop); this.view = view; }
+    const scroll = same ? this.body.scrollTop : sel ? 0 : this.tops.get(view) || 0;
+    this.body.className = 'dm-body ' + (sel || this.tab === 'task' ? 'one' : 'many');
     const typing = document.activeElement as HTMLTextAreaElement | null;
     const caret = typing?.classList.contains('dm-ta') ? typing.selectionStart : -1;
     if (sel) fill(this.body, this.card(sel));
@@ -1324,7 +1361,7 @@ export class DomainMap {
   }
   // A signpost's heading: the panel's list of that kind
   private openKind(kind: WKind) {
-    this.tab = 'start'; this.select(null);
+    this.tab = 'start'; this.select(null); this.host.onList();
     [...this.body.querySelectorAll('h3')].find(x => x.textContent === KIND_NAME[kind])?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
   // Everyone and everything in the real world, by kind: pick one to start an investigation from it.
@@ -1340,10 +1377,16 @@ export class DomainMap {
       })))];
   }
 
+  // on the map and in the window, which covers it
+  private failure() {
+    return [h('div', { class: 'dm-err', role: 'alert' }, `Could not load the domain map: ${this.failed}. Trying again by itself.`), h('button', { class: 'chip go', onclick: () => this.again.now() }, 'Try now')];
+  }
   private renderEmpty() {
     const st = this.state, m = this.model, job = st?.job;
-    this.empty.style.display = m ? 'none' : '';
+    this.empty.style.display = m || !st && !this.failed ? 'none' : ''; // before the first answer nobody knows whether there is a map
     if (m) return;
+    if (this.failed) { fill(this.empty, this.failure()); return; }
+    if (!st) return;
     if (job?.state === 'working') {
       fill(this.empty, h('div', { class: 'dm-e-h' }, 'Reading the project…'),
         h('p', {}, `${job.model || 'Your model'} is reading the code read-only and naming what it is about: the entities, how they connect, the flows through them, and where old code is carrying a new setup. A mid-size project takes a few minutes.`),
@@ -1412,7 +1455,7 @@ export class DomainMap {
   private flowsTab() {
     const m = this.model!;
     return [h('p', { class: 'dm-help' }, 'What people and the system do end to end. Pick one to walk it: where it starts, each isle and file it passes, where it ends.'),
-      ...m.flows.map(f => this.flowRow(f))];
+      h('div', { class: 'dm-sect' }, m.flows.map(f => this.flowRow(f)))];
   }
   private flowRow(f: DFlow) {
     const via = f.steps.map(s => this.byId.get(s.e)?.e.name).filter((x, i, a) => x && a[i - 1] !== x);
@@ -1449,7 +1492,7 @@ export class DomainMap {
       this.sect('Isles', (['solid', 'shaky', 'partial', 'missing', 'unknown'] as EStatus[]).filter(s => counts[s]).map(s =>
         h('div', { class: 'dm-leg', title: STATUS_TIP[s] }, h('i', { class: 'st st-' + s }), `${STATUS[s]} · ${counts[s]}`, h('span', { class: 'dim' }, ' ' + STATUS_TIP[s])))),
       this.sect('Buildings are the code', Object.keys(DOES).map(k => h('div', { class: 'dm-leg' }, h('b', {}, DOES[k]), h('span', { class: 'dim' }, ' ' + DOES_TIP[k])))),
-      this.sect('Archipelagos', m.groups.map(g => h('div', { class: 'dm-row', onclick: () => { this.select(null); this.flyToSet(this.isles.filter(s => s.e.group === g.id)); } },
+      this.sect('Archipelagos', m.groups.map(g => h('div', { class: 'dm-row', onclick: (ev: Event) => { if ((ev.target as HTMLElement).closest('.dm-ent')) return; this.select(null); this.host.onMap(); this.flyToSet(this.isles.filter(s => s.e.group === g.id)); } },
         h('div', { class: 'dm-row-t' }, g.name), h('div', { class: 'dm-row-s' }, g.what),
         h('div', { class: 'dm-chips' }, m.entities.filter(e => e.group === g.id).map(e => this.chipE(e.id)))))),
       ...KINDS.map(kind => this.sect('The real world · ' + KIND_NAME[kind], m.world.filter(w => w.kind === kind).map(w => h('div', { class: 'dm-row', onclick: () => this.select({ k: 'world', id: w.id }, true) },
@@ -1459,7 +1502,9 @@ export class DomainMap {
 
   private card(s: NonNullable<Sel>) {
     const m = this.model!;
-    const back = h('button', { class: 'dm-back', onclick: () => this.select(null) }, '← ', { start: 'Start from', task: 'Next task', flows: 'Flows', drift: 'Drift', map: 'Map' }[this.tab]);
+    const toList = h('button', { class: 'dm-back', onclick: () => { this.select(null); this.host.onList(); } }, '← ', { start: 'Start from', task: 'Next task', flows: 'Flows', drift: 'Drift', map: 'Map' }[this.tab]);
+    // in the window the map is out of sight: one press brings it, with this lit on it
+    const back = !this.wide ? toList : h('div', { class: 'dm-nav' }, toList, h('button', { class: 'chip mini', onclick: () => this.host.onMap() }, s.k === 'flow' ? '▶ Play on the map' : 'Show on the map'));
     if (s.k === 'entity') {
       const e = this.byId.get(s.id)?.e; if (!e) return back;
       const rel = m.relations.filter(r => r.a === e.id || r.b === e.id);
@@ -1495,7 +1540,7 @@ export class DomainMap {
       const live = [...this.drones.values()].filter(d => d.isle && ids.has(d.isle.e.id) && d.g.visible);
       const asmRow = (a: DAssumption) => h('div', { class: 'dm-row' + (a.holds ? '' : ' drift'), onclick: () => this.select({ k: 'assumption', id: a.id }, true) },
         h('div', { class: 'dm-row-t' }, a.text, a.holds ? null : h('span', { class: 'pill sev-' + a.severity }, a.severity)));
-      const brief = () => { this.tab = 'task'; this.draft = `${w.name}: `; this.select(null);
+      const brief = () => { this.tab = 'task'; this.draft = `${w.name}: `; this.select(null); this.host.onList();
         const ta = this.body.querySelector<HTMLTextAreaElement>('.dm-ta'); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } };
       return [back, h('div', { class: 'dm-kicker' }, 'Real world · ' + KIND_NAME[w.kind]), h('h2', {}, w.name), h('p', {}, w.what),
         h('div', { class: 'dm-facts' },
@@ -1533,7 +1578,7 @@ export class DomainMap {
       const rest = f.files.filter(p => !shown.has(p));
       return [back, h('div', { class: 'dm-kicker' }, 'Flow'), h('h2', {}, f.name, h('span', { class: 'pill fl-' + f.status }, FLOW[f.status])),
         f.why ? h('p', {}, f.why) : null,
-        h('div', { class: 'dm-flowctl' },
+        this.wide ? null : h('div', { class: 'dm-flowctl' },
           h('button', { class: 'chip mini', title: 'Previous stop', onclick: () => this.flowStep(-1) }, '‹'),
           h('button', { class: 'chip mini dm-play', onclick: () => this.flowPlay() },fx?.playing ? '❚❚ Pause' : '▶ Play'),
           h('button', { class: 'chip mini', title: 'Next stop', onclick: () => this.flowStep(1) }, '›'),
@@ -1628,7 +1673,7 @@ export class DomainMap {
 
   private async dropBrief(b: Brief) {
     await api.dropBrief(this.pid, b.id);
-    this.sel = null;
+    if (this.sel?.k === 'brief' && this.sel.id === b.id) this.select(null);
     this.load(false);
   }
 }

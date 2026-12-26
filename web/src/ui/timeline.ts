@@ -1,4 +1,5 @@
 import type { Timeline as TL, City } from '../core';
+import { dayYear } from '../when';
 
 const KIND_COLORS: Record<string, string> = {
   write: '#111111', read: '#9a9a9a', search: '#9a9a9a', touch: '#b5b5b5', cmd: '#cfcfcf', remote: '#5c5c5c', skill: '#5c5c5c',
@@ -31,6 +32,7 @@ export class TimelineView {
   laneCount = 1;
   focusSession: number | null = null;
   mode: 'actions' | 'cost' = 'actions';
+  slim = false; // a strip: the bars, the commits and the hours, no sessions' lanes
   private packedFor = '';
   private drag = false;
   private dirty = true;
@@ -89,6 +91,8 @@ export class TimelineView {
   invalidate() { this.packedFor = ''; this.dirty = true; }
   setMode(m: 'actions' | 'cost') { this.mode = m; this.dirty = true; }
 
+  setSlim(on: boolean) { this.slim = on; this.dirty = true; }
+
   resize() {
     const r = this.el.getBoundingClientRect();
     this.canvas.width = r.width * this.dpr; this.canvas.height = r.height * this.dpr;
@@ -99,7 +103,7 @@ export class TimelineView {
   private x(t: number) { return (t - this.v0) / (this.v1 - this.v0) * this.canvas.width / this.dpr; }
   private tAt(x: number) { return this.v0 + x / (this.canvas.width / this.dpr) * (this.v1 - this.v0); }
 
-  private get histH() { return 46; }
+  private get histH() { return this.slim ? 20 : 46; }
   private get laneTop() { return this.histH + 18; }
   private viewChanged() { this.dirty = true; this.o.onView(this.v0, this.v1); }
 
@@ -236,7 +240,7 @@ export class TimelineView {
       for (let b = 0; b < bins; b++) if (cost[b]) { const h = Math.sqrt(cost[b] / max) * (this.histH - 4); ctx.fillRect(b * bw, this.histH - h, Math.max(1, bw - 0.6), h); }
       ctx.globalAlpha = 1;
       ctx.font = '10px "JetBrains Mono", monospace'; ctx.fillStyle = '#5c5c5c';
-      ctx.fillText(`$${total.toFixed(total >= 100 ? 0 : 2)} in view · peak bar $${max.toFixed(2)} (API-equiv.)`, 6, 11);
+      if (!this.slim) ctx.fillText(`$${total.toFixed(total >= 100 ? 0 : 2)} in view · peak bar $${max.toFixed(2)} (API-equiv.)`, 6, 11);
     }
     ctx.globalAlpha = 1;
 
@@ -261,7 +265,7 @@ export class TimelineView {
 
     // session lanes; when they do not fit, lanes wrap and overlap
     const lh = this.laneH(), shown = this.lanesShown();
-    d.sessions.forEach((s, i) => {
+    if (!this.slim) d.sessions.forEach((s, i) => {
       if (this.lanes[i] < 0) return;
       const a = Math.max(s.first, this.v0), b = Math.min(Math.max(s.last, s.first + 60e3), this.v1);
       const y = this.laneTop + (this.lanes[i] % shown) * lh;
@@ -294,9 +298,10 @@ export class TimelineView {
   }
 }
 
-function niceTicks(a: number, b: number, n: number) {
-  const steps = [60e3, 5 * 60e3, 15 * 60e3, 3600e3, 3 * 3600e3, 6 * 3600e3, 12 * 3600e3, DAY, 2 * DAY, 7 * DAY, 14 * DAY, 30 * DAY];
-  const step = steps.find(s => (b - a) / s <= Math.max(2, n)) || steps[steps.length - 1];
+// At most n steps between a and b, however long the history: a label with its year needs its room.
+export function niceTicks(a: number, b: number, n: number) {
+  const steps = [60e3, 5 * 60e3, 15 * 60e3, 3600e3, 3 * 3600e3, 6 * 3600e3, 12 * 3600e3, DAY, 2 * DAY, 7 * DAY, 14 * DAY, 30 * DAY, 60 * DAY, 90 * DAY, 180 * DAY, 365 * DAY];
+  const step = steps.find(s => (b - a) / s <= Math.max(2, n)) || Math.ceil((b - a) / Math.max(2, n) / (365 * DAY)) * 365 * DAY;
   const off = new Date().getTimezoneOffset() * 60e3;
   const list: number[] = [];
   for (let t = Math.ceil((a - off) / step) * step + off; t <= b; t += step) list.push(t);
@@ -304,8 +309,8 @@ function niceTicks(a: number, b: number, n: number) {
 }
 function fmtTick(t: number, step: number) {
   const d = new Date(t);
-  if (step >= DAY) return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  if (d.getHours() === 0 && d.getMinutes() === 0) return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  if (step >= DAY) return dayYear(t);
+  if (d.getHours() === 0 && d.getMinutes() === 0) return dayYear(t);
   return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
 export { KIND_COLORS };

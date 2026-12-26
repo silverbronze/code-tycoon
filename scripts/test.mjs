@@ -42,10 +42,10 @@ fs.writeFileSync(gitconfig, '[user]\n\tname = Test\n\temail = test@example.com\n
 const env = {};
 for (const [k, v] of Object.entries(process.env)) if (!/^(CODETYCOON_|VISUALIZER_|CLAUDE_|GEMINI_|CODEX_|OPENCODE|XDG_|GIT_|NODE_OPTIONS$)/i.test(k)) env[k] = v;
 // regression: tests passed here only because claude is on this PATH, and failed on GitHub, which has no
-// CLI (0.5.3 did not publish). A test that needs one sets CODETYCOON_CLAUDE/_CODEX/_GEMINI/_OPENCODE itself.
+// CLI (0.5.3 did not publish). A test that needs one sets CODETYCOON_CLAUDE/_CODEX/_GEMINI/_OPENCODE/_ANTIGRAVITY itself.
 const has = (dir, names) => names.some(n => ['', '.exe', '.cmd'].some(x => fs.existsSync(path.join(dir, n + x))));
 for (const k of Object.keys(env)) if (/^path$/i.test(k)) {
-  env[k] = env[k].split(path.delimiter).filter(d => !d || !has(d, ['claude', 'codex', 'gemini', 'opencode']) || has(d, ['node', 'git'])).join(path.delimiter);
+  env[k] = env[k].split(path.delimiter).filter(d => !d || !has(d, ['claude', 'codex', 'gemini', 'opencode', 'agy']) || has(d, ['node', 'git'])).join(path.delimiter);
 }
 Object.assign(env, {
   HOME: home, USERPROFILE: home, APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'),

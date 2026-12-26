@@ -1,6 +1,7 @@
 // Web addresses in what a session says, as links (the user, 2026-12-21): bare https://… in its
 // words, its prompts and a call's output. One to this app (same host, a #/ route) opens here, in
-// the tab on screen; any other opens in a new browser tab.
+// the tab on screen; so does one that only opens on the PC (localhost), for someone at another
+// device (plugs.pc); any other opens in a new browser tab.
 import { plugs } from './plugs';
 
 export type Part = string | { url: string };
@@ -46,7 +47,7 @@ const here = () => (typeof location === 'object' && location?.origin) || null;
 
 export function urlLink(url: string, body: Node | string = url): HTMLAnchorElement {
   const a = document.createElement('a');
-  const own = ownRoute(url, here());
+  const own = ownRoute(url, here()) || plugs.pc?.(url);
   a.href = own || url;
   if (!own) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
   a.className = 'url-link';

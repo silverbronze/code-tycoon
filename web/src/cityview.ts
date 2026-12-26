@@ -13,13 +13,19 @@ import { DomainMap } from './domain';
 import { applyLayout, hasLayout, resetLayout } from './city/layout';
 import { Pulse } from './pulse';
 import { HealthChip } from './health';
-import { h, skeleton, put, morph, heldBy, ago, dur, clock, shortTime, bytes, tail } from './util';
-import { goBack } from './nav';
+import { h, arrow, skeleton, put, morph, heldBy, ago, dur, clock, shortTime, bytes, tail } from './util';
+import { goBack, goInstead } from './nav';
+import { byRecent, keepCity } from './analytics';
+import { menuOf, openMenu, shutMenu } from './menu';
 import { cityError } from './cityerror';
 import { cost as spend, costLabel, costTip } from './view';
 import { plugs } from './plugs';
 import { openHistory } from './history';
-import { showEl } from './motion';
+import { showEl, unfold } from './motion';
+import { Place } from './place';
+import { CityPanel } from './citypanel';
+import { ChatSearch } from './chatsearch';
+import { chatHash, cityHash } from './routes';
 
 const SPEEDS = [1, 10, 60, 300, 1800, 7200];
 // entry points (schematic top band): what each kind is, in the inspector and tooltip
@@ -47,7 +53,13 @@ type ColorMode = 'district' | 'recent' | 'churn' | 'rework' | 'growth' | 'tested
 type Layer = 'domain' | 'city' | 'schematic';
 const LAYERS: Layer[] = ['domain', 'city', 'schematic'];
 const LAYER_NAME: Record<Layer, string> = { domain: 'Domain', city: 'City', schematic: 'Schematic' };
-type Tab = 'log' | 'inspect' | 'digest' | 'review' | 'insights';
+// what opens in the window over the map (citypanel.ts); the search's results have it too
+type Tab = 'search' | 'domain' | 'log' | 'digest' | 'review' | 'insights' | 'machine';
+const KEPT_TABS: Tab[] = ['domain', 'log', 'digest', 'review', 'insights', 'machine'];
+// what opens in the column, beside the map it is about: a picked place, task or commit; what is picked on
+// the domain map; the session followed. Each is there only while there is one
+type Card = 'inspect' | 'isle' | 'session';
+const SHEET = '(max-width: 760px)'; // the column is a sheet along the bottom
 const CHECK_NAME: Record<string, string> = { test: 'Tests', build: 'Build', types: 'Types', lint: 'Lint' };
 
 export class CityView {
@@ -66,7 +78,6 @@ export class CityView {
   liveSessions = new Map<string, LiveSession>();
   selected: { tt: number; ti: number } | null = null;
   focusSession: string | null = null;
-  logQuery = '';
   changes: Changes | null = null;
   showChanges = false;
   colorMode: ColorMode = 'district';
@@ -79,7 +90,9 @@ export class CityView {
   private pendingFollow: string | null;
   private offLive: (() => void) | null = null;
   private els: Record<string, HTMLElement> = {};
-  private pulse = new Pulse('strip');
+  private pulse = new Pulse('list', true, text => this.side?.note('machine', text));
+  private side!: CityPanel;
+  private search!: ChatSearch;
   private health: HealthChip | null = null;
   private healthData: Health | null = null;
   private mood: Mood | null = null;
@@ -90,7 +103,11 @@ export class CityView {
   private spent = new Map<string, number>(); private spentBase = -1; private tankers = 0;
   review: Review | null = null;
   insightsData: Insights | null = null;
-  private curTab: Tab = 'log';
+  private curTab: Tab | null = null;
+  private card: Card | null = null;
+  private lastCard: Card | null = null;  // what was open before a picked thing took the column
+  private beforeSearch: Tab | null = null; private searchLeft = 0;
+  private places = new Map<Tab, Place>(); // where the reader was in a section's list
   private insightsWanted = false;
   private toastEls = new Map<number, HTMLElement>();
   private timers: number[] = [];
@@ -110,7 +127,7 @@ export class CityView {
   focusWhenReady(sid: string) { if (this.tl) this.openSession(sid); else this.pendingFollow = sid; }
 
   // Opened from elsewhere ("Open session" on a reply, a notification, a session row): the session
-  // itself, not the whole city. Its tasks fill the log and its latest task opens in the side panel.
+  // itself, not the whole city. Its tasks and its latest task open in the column.
   private openSession(sid: string) {
     if (!this.sIndex.has(sid)) return;
     let last: TaskT | null = null;
@@ -127,6 +144,7 @@ export class CityView {
     this.waitText = h('p', { role: again ? 'alert' : null }, words);
     this.root.replaceChildren(h('div', { class: 'loading' },
       h('a', { class: 'chip map-back', href: '#/analytics/projects', onclick: goBack }, '← Back'),
+      h('a', { class: 'chip map-all', href: '#/analytics/projects' }, 'All projects'), // Analytics opens here: the way on when this one does not build
       h('div', { class: 'map-wait' }, again ? null : skeleton(7, 'Building the city'), this.waitText,
         again ? h('button', { class: 'chip go', onclick: again }, 'Try again') : null)));
   }
@@ -149,6 +167,7 @@ export class CityView {
     }
     applyLayout(city);
     if (this.disposed) return;
+    keepCity(this.pid);
     this.root.innerHTML = '';
     this.city = city; this.data = data;
     data.sessions.forEach((s, i) => { this.sIndex.set(s.id, i); this.colors.push(new THREE.Color()); this.colorStr.push(''); });
@@ -158,13 +177,17 @@ export class CityView {
     for (const s of liveRes.sessions) this.liveSessions.set(s.id, s);
     this.assignColors(true);
     this.buildDom();
+    dispatchEvent(new Event('vz-view')); // the mic's slot is here only now (voice.ts)
     this.stage = new Stage(this.els.stage);
     this.world = new World(this.stage, city, this.els.overlay);
     this.world.onMoved = this.onPlaceMoved;
     this.stage.grab = (x, y) => this.layer === 'city' ? this.world.grab(x, y) : null;
     this.actors = new Actors(this.stage, this.world);
     this.makeSchematic();
-    this.domain = new DomainMap(this.root, this.pid, city, { onFile: p => this.openFile(p), onLayout: () => this.placeOccluders() });
+    this.domain = new DomainMap(this.root, this.pid, city, this.els.domain, this.els.isle, {
+      onFile: p => this.openFile(p), onList: () => this.tab('domain'), onMap: () => this.toMap(),
+      onPick: on => { if (this.curTab === 'domain') return; if (on) this.openCard('isle'); else this.dropCard('isle'); },
+      onDrift: n => this.side.note('domain', n ? String(n) : '', true, `${n} ${n === 1 ? 'place' : 'places'} built for an older setup (Drift)`) });
     this.root.insertBefore(this.domain.el, this.els.layers);
     this.makeMood();
     this.sky = new Sky(this.stage);
@@ -176,7 +199,7 @@ export class CityView {
     this.stage.home.viewSize = span * 0.55;
     this.stage.onView = this.paintCompass;
     this.stage.updateCamera();
-    this.stage.onZoom = z => { this.world.setLod(z); this.els.lod.textContent = this.world.lod === 'files' ? 'Files' : 'Modules'; };
+    this.stage.onZoom = z => { this.world.setLod(z); };
     this.stage.onZoom(this.stage.viewSize);
     this.stage.onFrame(this.frame);
     this.stage.renderer.domElement.addEventListener('stage-click', (e: any) => this.onClick(e.detail.x, e.detail.y));
@@ -193,12 +216,16 @@ export class CityView {
       onView: () => { clearTimeout(viewTimer); viewTimer = window.setTimeout(() => this.assignColors(), 300); },
     });
 
+    let wide = false;
+    try { wide = !!localStorage.getItem('vz-tl'); } catch {}
+    this.openTimeline(wide, false);
     this.seek(Date.now());
     this.renderSessions(); this.renderLog();
     this.offLive = live.on(m => this.onMessage(m));
     live.subscribe(this.pid);
     this.placeOccluders();
-    new ResizeObserver(() => this.placeOccluders()).observe(this.root);
+    const sized = new ResizeObserver(() => this.placeOccluders());
+    sized.observe(this.root); sized.observe(this.side.el); sized.observe(this.els.bottom); // the column grows and shrinks with what is open
     this.refreshChanges();
     this.timers.push(window.setInterval(() => this.refreshChanges(), 8000));
     this.loadAlerts();
@@ -208,6 +235,7 @@ export class CityView {
     this.stage.viewSize = span * 0.9; this.stage.updateCamera();
     this.stage.flyTo(0, 0, span * 0.55, 1.8);
     // following a session: its panel opens at once, the camera goes to it once the intro has landed
+    const following = !!this.pendingFollow;
     if (this.pendingFollow) {
       const sid = this.pendingFollow; this.pendingFollow = null;
       this.openSession(sid);
@@ -217,6 +245,10 @@ export class CityView {
     let first: Layer = 'domain';
     try { const v = localStorage.getItem('vz-layer') as Layer; if (LAYERS.includes(v)) first = v; } catch {}
     this.setLayer(first);
+    // the section left open the last time; none at first, so the map has the screen
+    let kept: Tab | null = null;
+    try { const v = localStorage.getItem('vz-side') as Tab; if (KEPT_TABS.includes(v)) kept = v; } catch {}
+    if (kept && !following && this.curTab == null && (kept !== 'domain' || first === 'domain')) this.tab(kept);
   }
 
   private indexFiles() { this.fileIndex = new Map(this.city.files.map((f, i) => [f.p.toLowerCase(), i])); }
@@ -250,7 +282,6 @@ export class CityView {
     e.tags = h('div', { class: 'opt-tags' });
     e.tip = h('div', { class: 'tip' });
     e.toasts = h('div', { class: 'toasts' });
-    e.lod = h('span', {}, 'Files');
     // Layer switch: the tile shows the current layer; clicking it opens a chooser with every layer and the details
     const check = (label: string, title: string, f: (on: boolean) => void, on0 = true) => {
       const b = h('button', { class: 'ly-check' + (on0 ? ' on' : ''), title, onclick: () => { const on = !b.classList.contains('on'); b.classList.toggle('on', on); f(on); } }, h('i', {}), label);
@@ -260,7 +291,10 @@ export class CityView {
     e.layerTile = h('button', { class: 'ly-tile', title: 'Choose map layer (M)', 'aria-haspopup': 'dialog', onclick: () => this.toggleLayerMenu() });
     e.layerTypes = h('div', { class: 'ly-types' }, ...LAYERS.map(w =>
       h('button', { class: 'ly-type' + (w === this.layer ? ' on' : ''), 'data-layer': w, onclick: () => { this.setLayer(w); this.toggleLayerMenu(false); } }, thumb(w), LAYER_NAME[w])));
-    e.cityOpts = h('div', { class: 'ly-opts' }, h('div', { class: 'ly-h' }, 'City details'),
+    e.changesBtn = h('button', { class: 'chip mini toggle', title: 'Mark the uncommitted files in the city, in the colour of the session that wrote them (red: several sessions)', onclick: () => this.toggleChanges() }, 'Mark on the map');
+    e.colorSel = h('select', { class: 'chip sel', title: 'What the building colours show', 'aria-label': 'What the building colours show', onchange: (ev: Event) => { this.colorMode = (ev.target as HTMLSelectElement).value as ColorMode; this.applyColorMode(); } },
+      ...COLOR_MODES.map(([v, l]) => h('option', { value: v }, l)));
+    e.cityOpts = h('div', { class: 'ly-opts' }, h('div', { class: 'ly-h' }, 'City details'), e.colorSel,
       check('Roads', 'Streets between places that work together', on => this.world.showRoads(on)),
       check('Traffic', 'Cars drive the street a session just took', on => this.world.showTraffic(on)),
       check('City mood', 'The city looks like its health: smog for high spend, litter by stale uncommitted files, run-down buildings that keep being rewritten, cones where sessions collided', on => this.mood?.setEnabled(on)),
@@ -272,66 +306,63 @@ export class CityView {
     e.layers = h('div', { class: 'layers' }, e.layerTile,
       h('div', { class: 'ly-panel glass', role: 'dialog', 'aria-label': 'Map layer' }, h('div', { class: 'ly-h' }, 'Map type'), e.layerTypes, e.cityOpts));
     this.paintLayerTile();
-    e.changesBtn = h('button', { class: 'chip toggle', title: 'Mark files with uncommitted changes, in the colour of the session that wrote them (red: several sessions)', onclick: () => this.toggleChanges() }, 'Uncommitted ', h('b', {}, '–'));
-    e.colorSel = h('select', { class: 'chip sel', title: 'What the building colours show', onchange: (ev: Event) => { this.colorMode = (ev.target as HTMLSelectElement).value as ColorMode; this.applyColorMode(); } },
-      ...COLOR_MODES.map(([v, l]) => h('option', { value: v }, l)));
     e.bell = h('button', { class: 'chip icon bell', title: 'Alerts', onclick: () => this.toggleDrawer() }, h('span', { class: 'bell-ico' }), h('span', { class: 'badge' }));
     (e.bell.firstChild as HTMLElement).innerHTML = BELL;
     e.modeBadge = h('span', { class: 'mode live' }, 'LIVE');
     const totalCost = this.data.sessions.reduce((s, x) => s + (x.cost || 0), 0);
-    const header = h('header', { class: 'topbar glass' },
+    this.health = new HealthChip(this.pid, { onData: (d, prev) => { this.side.note('insights', d.score == null ? '' : `Health ${d.score}`); this.onHealth(d, prev); }, onFactor: k => this.openFactor(k) });
+    // no bar over the map: the way back, the name and what belongs to the whole app head the column,
+    // and every number stands in the section it is about
+    const head = h('header', { class: 'cside-top' },
       h('a', { class: 'back', href: '#/analytics/projects', 'aria-label': 'Back', title: 'Back', onclick: goBack }, '←'),
-      h('div', { class: 'ttl' }, h('h1', {}, c.project.name), h('div', { class: 'path' }, c.project.root)),
-      h('div', { class: 'chips' },
-        (this.health = new HealthChip(this.pid, { onData: (d, prev) => this.onHealth(d, prev), onFactor: k => this.openFactor(k) })).el,
-        h('span', { class: 'chip' }, h('b', {}, this.data.sessions.length), ' sessions'),
-        h('span', { class: 'chip' }, h('b', {}, this.data.tasks.length), ' tasks'),
-        h('span', { class: 'chip' }, h('b', {}, c.modules.filter(m => !m.warehouse).length), ' modules'),
-        h('span', { class: 'chip wide' }, h('b', {}, c.externals.filter(x => x.type !== 'local').length), ' outside systems'),
-        h('span', { class: 'chip wide' }, h('b', {}, c.files.length), ' files'),
-        c.project.isGit ? h('span', { class: 'chip wide' }, h('b', {}, c.commits.length), ' commits') : null,
-        totalCost ? h('span', { class: 'chip', title: costTip('all sessions in this project') }, h('b', {}, spend(totalCost)), ' ', costLabel()) : null),
-      h('div', { class: 'spacer' }),
+      h('h1', {}, h('button', { type: 'button', class: 'cside-proj', title: c.project.root + '\nPress for another project, or all of them', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
+        onclick: (ev: Event) => this.pickProject(ev.currentTarget as HTMLElement) }, h('span', {}, c.project.name), arrow(false))),
       h('span', { class: 'vc-slot' }), // the voice mic docks here (voice.ts)
-      plugs.settings?.(true),
-      h('button', { class: 'chip', title: 'Every prompt of this project, from every account, agent and machine: search and export',
-        onclick: () => openHistory(this.pid, c.project.name, id => { const ti = this.taskIndex.get(id); if (ti != null) this.openTask(this.data.tasks[ti]); }) }, 'History'),
-      e.modeBadge,
-      e.bell,
-      c.project.isGit ? e.changesBtn : null,
-      e.colorSel,
-      e.levelChip = h('span', { class: 'chip ghost', title: 'Zoom out for modules, in for files' }, 'Level: ', e.lod),
-      h('button', { class: 'chip icon rot', title: 'Rotate left (Q)', 'aria-label': 'Rotate left', onclick: () => this.viewStage().rotate(-1) }, '⟲'),
-      h('button', { class: 'chip icon rot', title: 'Rotate right (E)', 'aria-label': 'Rotate right', onclick: () => this.viewStage().rotate(1) }, '⟳'),
-      h('button', { class: 'chip icon', title: 'Fit the map', 'aria-label': 'Fit the map', onclick: () => this.layer === 'domain' ? this.domain.fit() : this.stage.flyTo(0, 0, (c.project.w + c.project.h) * 0.55) }, '⤢'));
-    e.header = header;
+      plugs.settings?.(true), e.bell);
+    const facts = (...kids: Parameters<typeof h>[2][]) => h('div', { class: 'cside-facts' }, ...kids);
+    const fact = (n: number, one: string, many = one + 's') => h('span', {}, h('b', {}, n), ' ', n === 1 ? one : many);
 
     e.drawer = h('div', { class: 'drawer glass' });
     e.drawer.style.display = 'none';
 
     // cards are rebuilt on every session update, so the hover highlight is cleared by the list, not the card
-    e.sessions = h('div', { class: 'list', onmouseleave: () => { this.hoverSid = null; this.world.setMarks([]); } });
-    e.sessHead = h('div', { class: 'panel-h' });
-    const left = h('aside', { class: 'panel left glass' }, e.sessHead, e.sessions);
-    e.left = left;
-
-    e.log = h('div', { class: 'list' });
+    e.sessions = h('div', { class: 'cw-cards', onmouseleave: () => { this.hoverSid = null; this.world.setMarks([]); } });
+    // the column: the search, what is picked on the map, then the sections that open over it
+    e.domain = h('div', { class: 'cside-dm' }, facts(fact(c.modules.filter(m => !m.warehouse).length, 'module'), fact(c.files.length, 'file'),
+      fact(c.externals.filter(x => x.type !== 'local').length, 'outside system'), c.project.isGit ? fact(c.commits.length, 'commit') : null));
+    e.log = h('div', { class: 'cw-cards' });
+    e.filterChip = h('div', {});
     e.inspect = h('div', { class: 'list' });
-    e.digest = h('div', { class: 'list' });
-    e.search = h('input', { class: 'search', placeholder: 'Search tasks, prompts…', 'aria-label': 'Search tasks and prompts', oninput: (ev: Event) => { this.logQuery = (ev.target as HTMLInputElement).value.toLowerCase(); this.renderLog(); } }) as HTMLInputElement;
-    e.tabLog = h('button', { class: 'tab on', onclick: () => this.tab('log') }, 'Task log');
-    e.tabInspect = h('button', { class: 'tab', onclick: () => this.tab('inspect') }, 'Inspect');
-    e.tabDigest = h('button', { class: 'tab', onclick: () => { this.tab('digest'); this.loadDigest(); } }, 'Digest');
+    e.digest = h('div', { class: 'cw-cols' });
     e.reviewList = h('div', { class: 'list' });
-    e.insights = h('div', { class: 'list' });
-    e.tabReview = h('button', { class: 'tab', title: 'Uncommitted files, riskiest first', onclick: () => { this.tab('review'); this.loadReview(); } }, 'Review', h('span', { class: 'tbadge' }));
-    e.tabInsights = h('button', { class: 'tab', title: 'This week: what landed, rework, waiting on you, hotspots', onclick: () => { this.tab('insights'); this.loadInsights(); } }, 'Insights');
-    e.filterChip = h('div', { class: 'filter' });
-    const right = h('aside', { class: 'panel right glass' },
-      h('div', { class: 'tabs' }, e.tabLog, e.tabInspect, e.tabReview, e.tabInsights, e.tabDigest),
-      h('div', { class: 'logwrap' }, e.search, e.filterChip, e.log), e.inspect, e.digest, e.reviewList, e.insights);
-    e.right = right;
-    e.inspect.style.display = 'none'; e.digest.style.display = 'none'; e.reviewList.style.display = 'none'; e.insights.style.display = 'none';
+    e.insights = h('div', { class: 'cw-cols' });
+    e.isle = h('div', { class: 'cside-dm' });
+    e.focus = h('div', {});
+    // the search over every message, in this project first; a result opens the session's history. Opened on
+    // a session, the page shows that one, not the results left here before (they come back a moment later, over it)
+    this.search = new ChatSearch({ name: 'city:' + this.pid, home: this.pid, fresh: !!this.pendingFollow, onToggle: on => {
+      if (on) { this.beforeSearch = this.curTab === 'search' ? null : this.curTab; this.tab('search'); }
+      else if (this.curTab === 'search') { this.searchLeft = performance.now(); this.tab(this.beforeSearch); }
+    } });
+    this.search.input.placeholder = 'Search sessions, tasks, prompts';
+    this.side = new CityPanel([head, this.search.bar], [
+      { id: 'search', label: 'Search', title: 'What the search found', body: this.search.list, wide: true, quiet: true },
+      { id: 'inspect', label: 'Picked', title: 'What you picked on the map; press to close it', body: e.inspect, off: true },
+      { id: 'isle', label: 'Picked on the domain map', title: 'What you picked on the domain map; press to close it', body: e.isle, off: true },
+      { id: 'session', label: 'Followed session', title: 'The session the map follows and its tasks; press to stop', body: h('div', { class: 'list' }, e.filterChip, e.focus), off: true },
+      { id: 'domain', wide: true, label: 'Domain map', title: 'What the project is about: who it serves, flows, drift, the next task', body: e.domain },
+      { id: 'log', wide: true, label: 'Sessions', title: 'The open sessions, then the earlier ones', body: h('div', { class: 'cside-dm' },
+        facts(fact(this.data.sessions.length, 'session'), fact(this.data.tasks.length, 'task'), h('button', { class: 'chip mini', title: 'Every prompt of this project, from every account, agent and machine: search and export',
+          onclick: () => openHistory(this.pid, c.project.name, id => { const ti = this.taskIndex.get(id); if (ti != null) this.openTask(this.data.tasks[ti]); }) }, 'All prompts')),
+        e.logList = h('div', { class: 'list' }, e.sessions, e.log)) },
+      { id: 'review', wide: true, label: 'Review', title: 'Uncommitted files, riskiest first', body: h('div', { class: 'cside-dm' }, facts(e.changesBtn), e.reviewList), off: !c.project.isGit },
+      { id: 'insights', wide: true, label: 'Insights', title: 'This week: what landed, rework, waiting on you, hotspots', body: h('div', { class: 'cside-dm' },
+        facts(this.health.el, totalCost ? h('span', { title: costTip('all sessions in this project') }, h('b', {}, spend(totalCost)), ' ', costLabel()) : null), e.insightsList = h('div', { class: 'list' }, e.insights)) },
+      { id: 'digest', wide: true, label: 'Digest', title: 'What was done, day by day', body: e.digestList = h('div', { class: 'list' }, e.digest) },
+      { id: 'machine', wide: true, label: 'This machine', title: 'CPU, RAM, processes and plan limits, all projects', body: h('div', { class: 'list' }, this.pulse.el) },
+    ], id => this.press(id as Tab | Card), () => this.tab(null));
+    for (const [id, el] of [['log', e.logList], ['review', e.reviewList], ['insights', e.insightsList], ['digest', e.digestList]] as const)
+      this.places.set(id, new Place('city:' + this.pid + ':' + id, el));
 
     e.play = h('button', { class: 'ctl play', title: 'Play / pause (space)', 'aria-label': 'Play or pause', onclick: () => this.togglePlay() }, '▶');
     e.speed = h('select', { class: 'ctl', title: 'Playback speed', 'aria-label': 'Playback speed', onchange: (ev: Event) => { this.speed = Number((ev.target as HTMLSelectElement).value); } },
@@ -348,20 +379,48 @@ export class CityView {
     const histSeg = seg([['Actions', () => { this.tl.setMode('actions'); legend.style.opacity = '1'; }], ['Cost', () => { this.tl.setMode('cost'); legend.style.opacity = '0.3'; }]], 0);
     const rangeSeg = seg([['24h', () => this.tl.showSpan(DAY)], ['7d', () => this.tl.showSpan(7 * DAY)], ['All', () => this.tl.showSpan(Infinity)]], 0);
     e.tl = h('div', { class: 'tlhost' });
-    const bottom = h('footer', { class: 'bottombar glass' },
-      h('div', { class: 'controls' },
-        h('button', { class: 'ctl', title: 'Replay from the first session', 'aria-label': 'Replay from the first session', onclick: () => { this.setMode('replay'); this.seek(this.tl.t0); this.speed = Math.max(this.speed, 1800); (e.speed as HTMLSelectElement).value = String(this.speed); this.play(true); } }, '⏮'),
-        e.play, e.speed, e.clock, e.gap, h('div', { class: 'spacer' }), rangeSeg, histSeg, legend, e.goLive),
-      e.tl);
+    // a strip along the bottom: play, where the replay stands, the days as bars. Its arrow opens the rest:
+    // the sessions' lanes, the range, the cost, what the greys mean
+    const rewind = h('button', { class: 'ctl', title: 'Replay from the first session', 'aria-label': 'Replay from the first session', onclick: () => { this.setMode('replay'); this.seek(this.tl.t0); this.speed = Math.max(this.speed, 1800); (e.speed as HTMLSelectElement).value = String(this.speed); this.play(true); } }, '⏮');
+    e.tlMore = h('button', { class: 'ctl tl-more', 'data-opens': 'up', 'aria-expanded': 'false', onclick: () => this.openTimeline(!this.tlOpen) });
+    this.tlRest = [rewind, e.gap, rangeSeg, histSeg, legend];
+    const bottom = h('footer', { class: 'bottombar glass', 'aria-label': 'Timeline' },
+      h('div', { class: 'controls' }, rewind, e.play, e.modeBadge, e.speed, e.clock, e.goLive, e.gap, h('div', { class: 'spacer' }), rangeSeg, histSeg, legend), e.tl, e.tlMore);
     e.bottom = bottom;
 
-    e.pulse = this.pulse.el;
     // compass: needle points north, the ring flattens as the view tilts; click to square the view up again
     e.compassDial = h('span', { class: 'cp-dial' }, h('i', { class: 'cp-n' }), h('i', { class: 'cp-s' }));
     e.compass = h('button', { class: 'compass glass', title: 'Reset view (R)\nRight-drag or Alt+drag: rotate and tilt\nQ / E: quarter turn · PgUp / PgDn: tilt',
       onclick: () => this.stage.resetView() }, h('span', { class: 'cp-ring' }, e.compassDial), h('span', { class: 'cp-label' }, 'Reset view'));
-    this.root.append(e.stage, e.overlay, e.tags, e.layers, e.compass, e.pulse, header, e.drawer, left, right, bottom, e.tip, e.toasts);
+    const turn = (label: string, key: string, sign: string, f: () => void) => h('button', { title: label + key, 'aria-label': label, onclick: f }, sign);
+    e.corner = h('div', { class: 'corner' }, h('div', { class: 'turn glass' },
+      turn('Rotate left', ' (Q)', '⟲', () => this.viewStage().rotate(-1)), turn('Rotate right', ' (E)', '⟳', () => this.viewStage().rotate(1)),
+      turn('Fit the map', '', '⤢', () => this.layer === 'domain' ? this.domain.fit() : this.stage.flyTo(0, 0, (c.project.w + c.project.h) * 0.55))), e.compass);
+    this.root.append(e.stage, e.overlay, e.tags, e.layers, e.corner, e.drawer, this.side.el, this.side.win, bottom, e.tip, e.toasts);
     window.addEventListener('keydown', this.onKey);
+  }
+
+  // The timeline is a strip until its arrow is pressed (kept per browser).
+  private tlOpen = false;
+  private tlRest: HTMLElement[] = []; // only on the open one
+  private openTimeline(on: boolean, keep = true) {
+    const b = this.els.bottom, h0 = b.offsetHeight;
+    this.tlOpen = on;
+    if (keep) try { localStorage.setItem('vz-tl', on ? '1' : ''); } catch {}
+    this.root.classList.toggle('tl-open', on);
+    this.tl.setSlim(!on);
+    this.paintBar();
+    if (keep) unfold(b, h0);
+    this.placeOccluders();
+  }
+  private paintBar() {
+    const e = this.els, on = this.tlOpen, replay = this.mode === 'replay';
+    for (const x of this.tlRest) if ((x.style.display !== 'none') !== on) showEl(x, on);
+    for (const x of [e.speed, e.clock]) if ((x.style.display !== 'none') !== (on || replay)) showEl(x, on || replay); // live, the strip only says so
+    e.tlMore.replaceChildren(arrow(on ? 'down' : 'up'));
+    e.tlMore.setAttribute('aria-expanded', String(on));
+    e.tlMore.title = on ? 'Fold the timeline into a strip' : 'Open the timeline: the sessions, the range, the cost';
+    e.tlMore.setAttribute('aria-label', e.tlMore.title);
   }
 
   // North on screen sits at (90° − azimuth) clockwise from up; the ground disk squashes by sin(elevation).
@@ -378,24 +437,23 @@ export class CityView {
     const e = this.els;
     // the open part of the map, between the panels
     const box = this.root.getBoundingClientRect(), r = (x: HTMLElement) => x.getBoundingClientRect();
-    // the sessions column is hidden on the domain map (its sessions lead the task log there)
-    const frame = { left: e.left.style.display === 'none' ? box.left : r(e.left).right, top: r(e.header).bottom, right: r(e.right).left, bottom: r(e.bottom).top };
+    const side = r(this.side.el), sheet = matchMedia(SHEET).matches;
+    this.root.style.setProperty('--sheet', `${Math.round(side.height)}px`);
+    // the window lies over all of the map: nothing under it takes a press or the focus
+    for (const x of [e.layers, e.corner, this.domain?.el, this.schem?.el]) x?.toggleAttribute('inert', this.curTab != null);
+    // shut, the column is a short list in the corner and the city runs on behind it; the schematic and the
+    // domain map's isles never stand under it, so there the open part always starts beside the column
+    const beside = !sheet && (this.card != null || this.layer !== 'city');
+    const frame = { left: beside ? side.right : box.left, top: box.top, right: box.right, bottom: sheet ? side.top : r(e.bottom).top };
     if (frame.right - frame.left < 200) { frame.left = box.left; frame.right = box.right; }
     this.frameRect = frame;
-    // on the domain layer its panel takes the left of that part; the floating bits move right of it
-    const left = this.layer === 'domain' ? Math.min(frame.left + this.domain.panelWidth(), frame.right - 200) : frame.left;
-    // the machine/session pulse floats at the top of that open part; where that part is too narrow
-    // (tablets, phones) it would wrap into a block over the panels, and the overview shows the same numbers
-    e.pulse.style.display = frame.right - left < 520 ? 'none' : '';
-    Object.assign(e.pulse.style, { top: `${frame.top - box.top + 10}px`, left: `${(left + frame.right) / 2 - box.left}px`, transform: 'translateX(-50%)', maxWidth: `${Math.max(200, frame.right - left - 28)}px` });
-    this.world.occluders = [e.header, e.left, e.right, e.bottom, e.drawer, e.pulse]
+    this.world.occluders = [this.side.el, e.bottom, e.drawer]
       .filter(x => x && x.offsetParent && x.style.display !== 'none').map(x => x.getBoundingClientRect());
-    // the layer switch and compass sit on the open map's bottom edge: the domain panel's top when it is a bottom sheet
-    const sheet = this.layer === 'domain' ? this.domain?.sheetTop() ?? null : null, floor = sheet == null ? frame.bottom : Math.min(frame.bottom, sheet);
-    Object.assign(e.layers.style, { left: `${left - box.left + 14}px`, bottom: `${box.bottom - floor + 14}px` });
-    Object.assign(e.compass.style, { right: `${box.right - frame.right + 14}px`, bottom: `${box.bottom - floor + 14}px` });
+    // the layer switch stands in the open map's top right corner, the compass in the bottom right one
+    Object.assign(e.layers.style, { right: `${box.right - frame.right + 14}px`, top: `${frame.top - box.top + 14}px` });
+    Object.assign(e.corner.style, { right: `${box.right - frame.right + 14}px`, bottom: `${box.bottom - frame.bottom + 14}px` });
     this.schem?.setFrame(frame);
-    if (this.domain) this.domain.occluders = [e.pulse, e.layers, e.compass].filter(Boolean);
+    if (this.domain) this.domain.occluders = [this.side.el, e.layers, e.corner].filter(Boolean);
     this.domain?.setFrame(frame);
   }
 
@@ -404,7 +462,7 @@ export class CityView {
     const old = this.schem;
     old?.dispose();
     this.schem = new Schematic(this.root, this.city, {
-      onPick: r => { this.select(r ? { tt: r[0], ti: r[1] } : null, false, true); if (!r && this.curTab === 'inspect') this.tab('log'); },
+      onPick: r => { this.select(r ? { tt: r[0], ti: r[1] } : null); if (!r) this.dropCard('inspect'); },
       onHover: (r, x, y) => this.showTip(r ? { tt: r[0], ti: r[1] } : null, x, y),
     });
     if (old) this.schem.takeView(old);
@@ -414,24 +472,23 @@ export class CityView {
   }
   setLayer(which: Layer) {
     if (which === this.layer) return;
-    const anchor = this.layer !== 'domain' && which !== 'domain' ? this.layerAnchor() : null;
+    // the schematic's first look is the whole of it, beside the column, unless a place is picked
+    const whole = which === 'schematic' && !this.schem.fitted && !this.selected;
+    const anchor = this.layer !== 'domain' && which !== 'domain' && !whole ? this.layerAnchor() : null;
     this.layer = which;
     try { localStorage.setItem('vz-layer', which); } catch {}
     const e = this.els, schem = which === 'schematic', notCity = which !== 'city';
+    if (notCity) this.placeOccluders(); // the frame first: the schematic and the domain map fit themselves to it as they open
     this.schem.setVisible(schem);
     this.domain.setVisible(which === 'domain');
     this.stage.hidden = notCity;
     e.stage.style.visibility = e.overlay.style.visibility = e.tags.style.visibility = notCity ? 'hidden' : '';
-    e.compass.style.visibility = schem ? 'hidden' : '';
-    // the domain map's own panel takes the left; the open sessions lead the task log instead
-    // '' (not 'flex') so the stylesheet decides: .panel is flex, and hidden on phones
-    showEl(e.left, which !== 'domain');
-    this.renderLog();
-    e.levelChip.style.display = notCity ? 'none' : '';
+    e.corner.style.visibility = schem ? 'hidden' : '';
+    if (which !== 'domain' && this.curTab === 'domain') this.tab(null); // it is about the map that left
     e.cityOpts.style.display = notCity ? 'none' : '';
-    e.colorSel.style.display = notCity ? 'none' : '';
     e.layerTypes.querySelectorAll('.ly-type').forEach(b => b.classList.toggle('on', (b as HTMLElement).dataset.layer === which));
     this.paintLayerTile();
+    this.isleCard();
     this.placeOccluders();
     this.els.tip.style.opacity = '0';
     if (schem && this.selected) this.schem.setSelected(this.placeRef(this.selected));
@@ -475,7 +532,7 @@ export class CityView {
     if (!this.els.layers.contains(ev.target as Node)) this.toggleLayerMenu(false);
   };
   private viewStage() { return this.layer === 'domain' ? this.domain.stage : this.stage; }
-  // A file picked on the domain map opens in the Inspect tab.
+  // A file picked on the domain map opens in the column.
   private openFile(p: string) {
     const i = this.fileIndex.get(p.toLowerCase());
     if (i != null) this.select({ tt: 0, ti: i });
@@ -486,26 +543,89 @@ export class CityView {
     return s.tt === 1 || s.tt === 3 || s.tt === 4 ? [s.tt, s.ti] : null;
   }
 
+  // Another project in this one's place, so ← still leads to where the user came from
+  private pickProject(by: HTMLElement) {
+    if (menuOf(by)) { shutMenu(); return; }
+    const all = (hash: string, label: string, close: () => void) => h('button', { type: 'button', onclick: () => { close(); location.hash = hash; } }, label);
+    const fill = openMenu(by, [], this.pid, 'Projects', '', pid => { if (pid !== this.pid) goInstead(cityHash(pid)); }, { wait: 'Loading the projects', cls: 'city-projs',
+      foot: close => h('div', { class: 'city-all' }, all('#/analytics/projects', 'All projects', close), all('#/analytics/usage', 'Usage of all projects', close)) });
+    api.projects().then(r => {
+      const ps = byRecent(r.projects);
+      fill(ps.map(p => [p.id, p.name, [p.needs && `${p.needs} waiting on you`, p.open && `${p.open} open`, p.last_ts && 'active ' + ago(p.last_ts)].filter(Boolean).join(' · ')]), this.pid, ps.length > 8 ? 'Find a project' : undefined);
+    }, () => fill([], this.pid));
+  }
+
   private onKey = (ev: KeyboardEvent) => {
     if ((ev.target as HTMLElement)?.closest('input,textarea,select,[data-prompt]')) return;
     if (ev.code === 'Space') { ev.preventDefault(); this.togglePlay(); }
     if (ev.key === 'Escape' && this.els.layers.classList.contains('open')) { this.toggleLayerMenu(false); return; }
-    if (ev.key === 'Escape') { this.select(null); this.focusOn(null); this.toggleDrawer(false); }
+    if (ev.key === 'Escape') {
+      if (this.els.drawer.style.display !== 'none') { this.toggleDrawer(false); return; }
+      if (this.curTab) { this.tab(null); return; } // the map comes back first, with what is picked on it
+      const had = this.card === 'inspect' || !!this.focusSession;
+      this.select(null); this.dropCard('inspect'); this.focusOn(null); this.hideTies();
+      if (!had) this.domain.unpick();
+    }
     if (ev.key === 'l' || ev.key === 'L') this.goLive();
-    if (ev.key === 'm' || ev.key === 'M') this.toggleLayerMenu();
+    if (ev.key === 'm' || ev.key === 'M') { this.tab(null); this.toggleLayerMenu(); }
   };
 
-  private tab(which: Tab) {
+  // A heading was pressed. The domain map's also brings its map.
+  private press(id: Tab | Card) {
+    if (id === 'inspect') { if (this.card === id) { this.select(null); this.dropCard(id); } else this.openCard(id); return; }
+    if (id === 'isle') { if (this.card === id) this.domain.unpick(); else this.openCard(id); return; }
+    if (id === 'session') { if (this.card === id) this.focusOn(null); else this.openCard(id); return; }
+    if (this.curTab === id) { if (performance.now() - this.searchLeft > 600) this.tab(null); return; } // the press that left the search has just put it back
+    if (id === 'domain') this.setLayer('domain');
+    this.tab(id);
+  }
+  // Open a section in the window over the map (null: the map again) and load what it shows.
+  private tab(which: Tab | null) {
+    const was = this.curTab;
+    if (which === was) return;
     this.curTab = which;
-    this.els.tabLog.classList.toggle('on', which === 'log');
-    this.els.tabInspect.classList.toggle('on', which === 'inspect');
-    this.els.tabDigest.classList.toggle('on', which === 'digest');
-    this.els.tabReview.classList.toggle('on', which === 'review');
-    this.els.tabInsights.classList.toggle('on', which === 'insights');
-    const { log, inspect, digest, reviewList, insights } = this.els;
-    const tabs: [HTMLElement, Tab][] = [[log.parentElement as HTMLElement, 'log'], [inspect, 'inspect'], [digest, 'digest'], [reviewList, 'review'], [insights, 'insights']];
-    for (const [el, t] of tabs) showEl(el, which === t);
-    if (which !== 'digest' && this.tiesShown) { this.tiesShown = null; this.world.showTies(null); }
+    this.side.showWide(which);
+    this.domain?.stand(which === 'domain'); // after it: the window leaves with what it shows, and a list on the page takes its scroll back
+    this.root.classList.toggle('win-open', which != null);
+    if (was === 'search') this.search.cancel();
+    if (which !== 'search') try { localStorage.setItem('vz-side', which || ''); } catch {}
+    if (which && which !== 'digest') this.hideTies();
+    if (which === 'review') { if (this.review) this.renderReview(); this.loadReview(); }
+    else if (which === 'insights') { if (this.insightsData) this.renderInsights(); this.loadInsights(); }
+    else if (which === 'digest') this.loadDigest();
+    if (which) this.places.get(which)?.again();
+    this.isleCard();
+    this.placeOccluders();
+  }
+  private hideTies() { if (this.tiesShown) { this.tiesShown = null; this.world.showTies(null); } }
+  // What was asked for is on the map: the window makes way. city: only the city itself shows it.
+  private toMap(city = false) { if (city) this.setLayer('city'); this.tab(null); }
+
+  // Open a card in the column; a window that is open stays (what was pressed in it shows beside it).
+  private openCard(which: Card) {
+    if (this.curTab && matchMedia(SHEET).matches) this.tab(null); // a narrow window has no room for both
+    this.side.offer(which, true);
+    if (which === 'inspect' && this.card !== 'inspect') this.lastCard = this.card;
+    this.card = which;
+    this.side.show(which);
+    this.placeOccluders();
+  }
+  // It is about nothing any more: it goes, and what was open before a picked thing comes back.
+  private dropCard(which: Card) {
+    if (this.card === which) {
+      const l = which === 'inspect' ? this.lastCard : null;
+      this.card = l === 'session' && this.focusSession || l === 'isle' && this.islePicked() ? l : null;
+      this.side.show(this.card);
+    }
+    this.side.offer(which, false);
+    this.placeOccluders();
+  }
+  // What is picked on the domain map stands beside that map, or in its window while that is open.
+  private islePicked() { return this.layer === 'domain' && this.curTab !== 'domain' && !!this.domain?.picked; }
+  private isleCard() {
+    if (!this.islePicked()) this.dropCard('isle');
+    else if (!this.card) this.openCard('isle');
+    else this.side.offer('isle', true);
   }
 
   // ---------------------------------------------------------------- colours
@@ -566,7 +686,6 @@ export class CityView {
     const r = await api.changes(this.pid).catch(() => null);
     if (!r || this.disposed) return;
     this.changes = r;
-    const b = this.els.changesBtn?.querySelector('b'); if (b) b.textContent = String(r.files.length);
     if (this.curTab === 'review' || Date.now() - this.reviewAt > 30e3) this.loadReview(true);
     this.updatePins();
     if (this.mode === 'live') this.renderSessions();
@@ -578,6 +697,7 @@ export class CityView {
     this.showChanges = !this.showChanges;
     this.els.changesBtn.classList.toggle('on', this.showChanges);
     this.updatePins();
+    if (this.showChanges) this.toMap(true);
   }
   private updatePins() {
     if (!this.world) return;
@@ -689,10 +809,10 @@ export class CityView {
   }
   // A health factor opens the view that explains it.
   private openFactor(key: string) {
-    if (key === 'tidiness') { this.tab('review'); this.loadReview(); }
-    else if (key === 'shipping' || key === 'efficiency') { this.tab('insights'); this.loadInsights(); }
+    if (key === 'tidiness') this.tab('review');
+    else if (key === 'shipping' || key === 'efficiency') this.tab('insights');
     else if (key === 'harmony') this.toggleDrawer(true);
-    else if (key === 'stability') { this.colorMode = 'rework'; (this.els.colorSel as HTMLSelectElement).value = 'rework'; this.applyColorMode(); this.loadInsights(); }
+    else if (key === 'stability') { this.colorMode = 'rework'; (this.els.colorSel as HTMLSelectElement).value = 'rework'; this.applyColorMode(); this.loadInsights(); this.toMap(true); }
   }
 
   private reviewAt = 0;
@@ -703,8 +823,7 @@ export class CityView {
     const r = await api.review(this.pid).catch(() => null);
     if (!r || this.disposed) return;
     this.review = r; this.reviewAt = Date.now();
-    const badge = this.els.tabReview.querySelector('.tbadge') as HTMLElement;
-    badge.textContent = r.high ? String(r.high) : ''; badge.style.display = r.high ? 'inline-block' : 'none';
+    this.side.note('review', r.high ? String(r.high) : r.files.length ? `${r.files.length} uncommitted` : '', !!r.high, r.high ? `${r.high} risky ${r.high === 1 ? 'file' : 'files'} of ${r.files.length} uncommitted` : '');
     if (this.curTab === 'review') this.renderReview();
   }
   private renderReview() {
@@ -755,7 +874,7 @@ export class CityView {
     const fileRow = (i: number, p: string, n: string) => h('div', { class: 'frow link', 'data-key': 'f:' + p, onclick: () => this.select({ tt: 0, ti: i }, true) }, h('span', { class: 'fp' }, p), h('span', { class: 'n' }, n));
     // morph() (util.ts): unchanged rows stay the same elements, so a refresh keeps hover and scroll
     morph(e,
-      h('div', { class: 'sect' }, h('h3', {}, 'This week vs last week'),
+      h('div', { class: 'sect cw-all' }, h('h3', {}, 'This week vs last week'),
         h('div', { class: 'kpis' },
           kpi('Cost per landed task', w.perLanded == null ? '–' : spend(w.perLanded), w.perLanded, p.perLanded, 'down', costTip('per task whose edits reached a commit')),
           kpi('Tasks landed', `${w.landed} of ${w.writing}`, w.writing ? w.landed / w.writing : null, p.writing ? p.landed / p.writing : null, 'up', 'Tasks that wrote files and whose edits reached a commit'),
@@ -779,7 +898,7 @@ export class CityView {
         h('button', { class: 'chip mini', 'data-key': 'map', onclick: () => this.openFactor('stability') }, 'Show on map')) : null,
       d.growing.length ? h('div', { class: 'sect' }, h('h3', {}, 'Growing fast (30 days)'),
         d.growing.map(x => fileRow(x.i, x.p, `+${x.g} lines · ${bytes(x.size)}`)),
-        h('button', { class: 'chip mini', 'data-key': 'map', onclick: () => { this.colorMode = 'growth'; (this.els.colorSel as HTMLSelectElement).value = 'growth'; this.applyColorMode(); } }, 'Show on map')) : null,
+        h('button', { class: 'chip mini', 'data-key': 'map', onclick: () => { this.colorMode = 'growth'; (this.els.colorSel as HTMLSelectElement).value = 'growth'; this.applyColorMode(); this.toMap(true); } }, 'Show on map')) : null,
       d.prompts ? this.promptSection(d.prompts) : null,
       this.depSection(d.deps),
       h('div', { class: 'sub dim' }, `Updated ${ago(d.at)}. Advice only: none of these numbers feed the health score.`));
@@ -829,6 +948,7 @@ export class CityView {
     this.els.modeBadge.textContent = m === 'live' ? 'LIVE' : 'REPLAY';
     this.els.modeBadge.className = 'mode ' + m;
     this.els.goLive.classList.toggle('show', m === 'replay');
+    this.paintBar();
     if (m === 'live') this.play(false);
     this.renderSessions();
   }
@@ -1012,9 +1132,7 @@ export class CityView {
         const prev = this.liveSessions.get(s.id);
         const isNew = !prev || (prev.state === 'ended') !== (s.state === 'ended');
         this.liveSessions.set(s.id, s);
-        // the task log leads with the open sessions: a new state re-sorts it, a new action is written in place
-        if (!prev || prev.state !== s.state || isStuck(prev) !== isStuck(s) || !!prev.health !== !!s.health) this.renderLog();
-        else { const a = this.els.log?.querySelector(`.task.live[data-sid="${CSS.escape(s.id)}"] .lact`); if (a) a.textContent = this.liveAction(s); }
+        if (isNew) this.renderLog(); // open sessions stand over the earlier ones
         this.onSessionHealth(s);
         if (s.title) { const si = this.sIndex.get(s.id); if (si != null) this.data.sessions[si].title = s.title; }
         if (this.mode === 'live') {
@@ -1174,7 +1292,8 @@ export class CityView {
     if (heldBy(this.els.sessions, () => this.renderSessions())) return; // a click in progress
     const list = this.sessionsAt();
     const e = this.els;
-    morph(e.sessHead, h('span', {}, this.mode === 'live' ? 'Open sessions' : 'At this moment'), h('span', { class: 'count' }, list.length));
+    const need = list.filter(s => s.live && (s.live.state === 'needs-you' || isStuck(s.live))).length;
+    this.side.note('log', need ? `${need} waiting on you` : list.length ? `${list.length} ${this.mode === 'live' ? 'open' : 'at this moment'}` : '', !!need);
     // built off-page, then morph(): unchanged cards stay the same elements (util.ts), so the
     // hovered card and its mouseenter survive a refresh
     const out: HTMLElement[] = [];
@@ -1211,23 +1330,27 @@ export class CityView {
       const last = this.lastEventOf(s.si);
       if (last) actionText = last.label ? `${VERB[last.kind] || last.kind} ${last.label}` : last.kind === 'cmd' ? 'Running a command' : VERB[last.kind] || last.kind;
     }
+    const id8 = s.id.slice(0, 8), own = meta && meta.title !== id8 ? meta.title : L?.title; // without a name its prompt stands for it
+    const name = own || promptText || id8;
     const fp = L ? this.footprint(s.id) : [];
     const card = h('div', { class: 'scard' + (this.focusSession === s.id ? ' focus' : ''), 'data-key': 's:' + s.id, style: { '--c': color },
-      onclick: () => this.focusOn(this.focusSession === s.id ? null : s.id),
+      onclick: () => this.focusOn(this.focusSession === s.id ? null : s.id, true),
       onmouseenter: () => { this.hoverSid = s.id; this.markSession(s.id); } },
-      h('div', { class: 'stitle' }, meta?.title || L?.title || s.id.slice(0, 8)),
+      h('div', { class: 'sc-top' }, h('div', { class: 'stitle' }, name),
+        h('a', { class: 'sc-open', href: chatHash(this.pid, s.id), title: 'Read the whole session', onclick: (ev: Event) => ev.stopPropagation() }, 'History')),
       h('div', { class: 'row' },
         L ? h('span', { class: 'state ' + state }, stateLabel(state)) : null,
         meta?.entry === 'codex' ? h('span', { class: 'via', title: 'An OpenAI Codex CLI session' }, 'Codex') : null,
         meta?.entry === 'gemini' ? h('span', { class: 'via', title: 'A Google Gemini CLI session' }, 'Gemini') : null,
         meta?.entry === 'opencode' ? h('span', { class: 'via', title: 'An OpenCode session' }, 'OpenCode') : null,
+        meta?.entry === 'antigravity' ? h('span', { class: 'via', title: 'A Google Antigravity CLI session' }, 'Antigravity') : null,
         meta?.entry?.includes('@') ? h('span', { class: 'via', title: 'Running on ' + meta.entry.split('@').pop() + ', sent here by its uplink' }, meta.entry.split('@').pop()) : null,
         h('span', { class: 'since' }, L ? dur(Date.now() - L.since) : 'last action ' + dur(this.t - s.lastTs) + ' before'),
         L && L.agents.length ? h('span', { class: 'agents' }, `+${L.agents.length} subagent${L.agents.length > 1 ? 's' : ''}`) : null,
         meta?.cost ? h('span', { class: 'cost', title: costTip('this session so far') }, spend(meta.cost)) : null,
         L && !L.hooks ? h('span', { class: 'nohooks', title: 'State inferred from the transcript; hooks give instant updates' }, 'transcript') : null),
       actionText ? h('div', { class: 'action' + (L?.needs ? ' needs' : '') }, actionText) : null,
-      promptText ? h('div', { class: 'prompt' }, promptText) : null,
+      promptText && promptText !== name ? h('div', { class: 'prompt' }, promptText) : null,
       L?.health ? this.healthLine(L.health) : null,
       fp.length ? h('div', { class: 'fprint' },
         h('div', { class: 'fp-h' }, `${fp.length} uncommitted file${fp.length > 1 ? 's' : ''}`, fp.some(f => f.shared) ? h('span', { class: 'shared' }, ' · some shared with other sessions') : null),
@@ -1293,64 +1416,39 @@ export class CityView {
     const e = this.els;
     if (!e.log) return;
     if (heldBy(e.log, () => this.renderLog())) return; // a click in progress
-    const q = this.logQuery;
-    const tasks = this.data.tasks;
-    const out: HTMLElement[] = [];
-    const si0 = this.focusSession ? this.sIndex.get(this.focusSession)! : -1;
-    morph(e.filterChip, this.focusSession ? h('span', { class: 'fchip', 'data-key': 'fchip', style: { '--c': this.colorStr[si0] } }, 'Session: ' + (this.data.sessions[si0]?.title || ''), h('button', { onclick: () => this.focusOn(null) }, '×')) : null);
-    const limitT = this.mode === 'live' ? Infinity : this.t;
-    // live: each open session's current task leads the log, marked with what the session is doing
-    // (the sessions column is hidden on the domain map, so this is where they show there)
-    const now = this.liveNow();
-    const pinned = new Set(now.map(x => x.t));
-    if (now.length) {
-      out.push(h('div', { class: 'sgroup working' }, 'Now', h('span', {}, now.length)));
-      for (const x of now) if (!q || ((x.t.title || '') + ' ' + x.t.prompt).toLowerCase().includes(q)) out.push(this.taskRow(x.t, x.s));
-      out.push(h('div', { class: 'sgroup' }, 'Earlier'));
-    }
-    for (let i = tasks.length - 1; i >= 0 && out.length < 250; i--) {
-      const t = tasks[i];
-      if (t.ts > limitT || pinned.has(t)) continue;
-      if (this.focusSession && t.s !== this.focusSession) continue;
-      if (q && !((t.title || '') + ' ' + t.prompt).toLowerCase().includes(q)) continue;
-      out.push(this.taskRow(t));
-    }
-    // morph() (util.ts): unchanged rows stay the same elements, so the log keeps hover and
+    const out: HTMLElement[] = [], ss = this.data.sessions, limitT = this.mode === 'live' ? Infinity : this.t;
+    this.renderFocus();
+    const open = new Set(this.sessionsAt().map(s => s.id));
+    const past = ss.map((s, i) => ({ s, i })).filter(x => !open.has(x.s.id) && x.s.first <= limitT).sort((a, b) => b.s.last - a.s.last);
+    if (past.length) out.push(h('div', { class: 'sgroup' }, 'Earlier', h('span', {}, past.length)));
+    for (const { s } of past.slice(0, 150)) out.push(h('div', { class: 'sline', 'data-key': 'e:' + s.id },
+      h('a', { href: chatHash(this.pid, s.id), title: s.title }, h('b', {}, s.title), h('span', {}, shortTime(s.last), s.cost ? ' · ' + spend(s.cost) : '')),
+      h('button', { class: 'chip mini', title: 'Show it on the map: where it worked, its tasks, its place in the timeline', onclick: () => this.focusOn(s.id) }, 'Map')));
+    if (past.length > 150) out.push(h('div', { class: 'empty' }, 'Older ones: use the search.'));
+    // morph() (util.ts): unchanged rows stay the same elements, so the list keeps hover and
     // scroll while sessions work
-    if (!out.length) out.push(h('div', { class: 'empty' }, q ? 'No task matches.' : 'No tasks yet.'));
     morph(e.log, ...out);
   }
 
-  // The open sessions' current tasks (live only), the ones that need you first, then working, then your turn.
-  private liveNow(): { t: TaskT; s: LiveSession }[] {
-    if (this.mode !== 'live') return [];
-    const rank = (s: LiveSession) => s.state === 'needs-you' ? 0 : isStuck(s) ? 1 : s.state === 'working' ? 2 : 3;
-    const out: { t: TaskT; s: LiveSession }[] = [];
-    for (const s of this.liveSessions.values()) {
-      if (!['needs-you', 'working', 'waiting'].includes(s.state)) continue;
-      if (this.focusSession && s.id !== this.focusSession) continue;
-      let best: TaskT | null = null;
-      for (let i = this.data.tasks.length - 1; i >= 0; i--) { const t = this.data.tasks[i]; if (t.s === s.id && (!best || t.ts > best.ts)) best = t; }
-      if (best) out.push({ t: best, s });
-    }
-    return out.sort((a, b) => rank(a.s) - rank(b.s) || b.s.lastSeen - a.s.lastSeen);
+  // The followed session: its tasks, each opens beside the map.
+  private renderFocus() {
+    const e = this.els, sid = this.focusSession;
+    if (!sid) return; // its card is on its way out, with what it shows
+    if (heldBy(e.focus, () => this.renderFocus())) return;
+    const out: HTMLElement[] = [], tasks = this.data.tasks, limitT = this.mode === 'live' ? Infinity : this.t, si0 = this.sIndex.get(sid)!;
+    morph(e.filterChip, h('span', { class: 'fchip', 'data-key': 'fchip', style: { '--c': this.colorStr[si0] } }, this.data.sessions[si0]?.title || '', h('button', { 'aria-label': 'Stop following', title: 'Stop following', onclick: () => this.focusOn(null) }, '×')));
+    for (let i = tasks.length - 1; i >= 0 && out.length < 250; i--) if (tasks[i].s === sid && tasks[i].ts <= limitT) out.push(this.taskRow(tasks[i]));
+    if (!out.length) out.push(h('div', { class: 'empty' }, 'No tasks of its own are listed. ', h('a', { href: chatHash(this.pid, sid) }, 'Read the whole session')));
+    morph(e.focus, ...out);
   }
-  private liveAction(L: LiveSession) {
-    if (L.needs?.msg) return L.needs.msg;
-    return L.action ? `${VERB[L.action.kind] || 'Using'} ${L.action.path ? tail(L.action.path, 2) : L.action.target || L.action.detail || L.action.tool}` : '';
-  }
-  private taskRow(t: TaskT, L?: LiveSession) {
+
+  private taskRow(t: TaskT) {
     const si = this.sIndex.get(t.s) ?? -1;
     const active = t.ts <= this.t && this.t <= (t.end || t.ts) + 60e3;
     const [r, w, c, x, a] = t.n;
-    const st = L ? (L.state !== 'needs-you' && isStuck(L) ? 'stuck' : L.state) : null, act = L ? this.liveAction(L) : '';
-    return h('div', { class: 'task' + (active ? ' active' : '') + (L ? ' live ' + st : ''), 'data-key': 't:' + t.id, 'data-sid': L ? L.id : null, style: { '--c': si >= 0 ? this.colorStr[si] : '#888' }, onclick: () => this.openTask(t) },
-      h('div', { class: 'row' }, h('span', { class: 'dot' }),
-        L ? h('span', { class: 'state ' + (st === 'stuck' ? 'needs-you' : st), title: st === 'stuck' ? 'Editing the same file again and again, a check failing 3+ times in a row, or a task costing 4× your usual' : '' }, st === 'stuck' ? 'Stuck?' : stateLabel(st!)) : null,
-        h('span', { class: 'when' }, shortTime(t.ts)), h('span', { class: 'len' }, L ? dur(Date.now() - L.since) : dur((t.end || t.ts) - t.ts))),
+    return h('div', { class: 'task' + (active ? ' active' : ''), 'data-key': 't:' + t.id, style: { '--c': si >= 0 ? this.colorStr[si] : '#888' }, onclick: () => this.openTask(t) },
+      h('div', { class: 'row' }, h('span', { class: 'dot' }), h('span', { class: 'when' }, shortTime(t.ts)), h('span', { class: 'len' }, dur((t.end || t.ts) - t.ts))),
       h('div', { class: t.title ? 'ttitle' : 'ttitle pending' }, t.title || t.prompt.slice(0, 120)),
-      L ? h('div', { class: 'lact' + (L.needs ? ' needs' : '') }, act) : null,
-      L?.health ? this.healthLine(L.health) : null,
       h('div', { class: 'counts' }, w ? h('span', { class: 'w' }, `✎ ${w}`) : null, r ? h('span', { class: 'r' }, `◉ ${r}`) : null,
         c ? h('span', { class: 'c' }, `⌘ ${c}`) : null, x ? h('span', { class: 'x' }, `⇡ ${x}`) : null, a ? h('span', { class: 'a' }, `⧉ ${a}`) : null,
         t.cost ? h('span', { class: 'm', title: costTip('this task') }, spend(t.cost)) : null,
@@ -1369,9 +1467,9 @@ export class CityView {
   private taskBadges(id: string) {
     const f = this.flags[id]; if (!f) return [];
     return [
-      f.u ? h('span', { class: 'tb bad', title: 'Wrote code but no test, type check or build passed afterwards in this task' }, 'untested') : null,
-      f.d >= 3 ? h('span', { class: 'tb warn', title: 'Wrote into this many areas of the city; wide tasks are harder to review' }, `${f.d} areas`) : null,
-      f.r >= 2 ? h('span', { class: 'tb warn', title: `${f.r} of the ${f.f} files it wrote were rewritten by another task within 3 days` }, `reworked ${f.r}`) : null,
+      f.u ? h('span', { class: 'tk-b bad', title: 'Wrote code but no test, type check or build passed afterwards in this task' }, 'untested') : null,
+      f.d >= 3 ? h('span', { class: 'tk-b warn', title: 'Wrote into this many areas of the city; wide tasks are harder to review' }, `${f.d} areas`) : null,
+      f.r >= 2 ? h('span', { class: 'tk-b warn', title: `${f.r} of the ${f.f} files it wrote were rewritten by another task within 3 days` }, `reworked ${f.r}`) : null,
     ];
   }
 
@@ -1405,7 +1503,7 @@ export class CityView {
   }
 
   private async openTask(t: TaskT) {
-    this.tab('inspect');
+    this.openCard('inspect');
     const e = this.els.inspect;
     const si = this.sIndex.get(t.s) ?? -1;
     e.innerHTML = '';
@@ -1441,7 +1539,7 @@ export class CityView {
 
   // A commit: the session that committed it, the tasks that wrote its files, the files.
   private async openCommit(hash: string) {
-    this.tab('inspect');
+    this.openCard('inspect');
     const e = this.els.inspect;
     e.innerHTML = '';
     e.appendChild(skeleton(4, 'Loading commit'));
@@ -1484,14 +1582,14 @@ export class CityView {
     const go = (delta: number) => { this.digestDay = startOfDay(this.digestDay + delta * DAY + DAY / 2); this.tiesShown = null; this.world.showTies(null); this.loadDigest(); };
     const tieList = (list: Tie[], which: 'day' | 'week') => list.length ? h('div', { class: 'sect' },
       h('h3', {}, which === 'day' ? `New connections (${list.length})` : `New connections this week (${list.length})`,
-        h('button', { class: 'chip mini' + (this.tiesShown === which ? ' on' : ''), onclick: () => { this.tiesShown = this.tiesShown === which ? null : which; this.world.showTies(this.tiesShown ? list : null); this.renderDigest(); } }, this.tiesShown === which ? 'Hide on map' : 'Show on map')),
+        h('button', { class: 'chip mini' + (this.tiesShown === which ? ' on' : ''), onclick: () => { this.tiesShown = this.tiesShown === which ? null : which; this.world.showTies(this.tiesShown ? list : null); this.renderDigest(); if (this.tiesShown) this.toMap(true); } }, this.tiesShown === which ? 'Hide on map' : 'Show on map')),
       ...list.map(t => h('div', { class: 'frow link tie', 'data-key': 'tie:' + t.an + '>' + t.bn, onclick: () => this.select({ tt: t.a[0], ti: t.a[1] }, true) },
         h('span', { class: 'fp' }, `${t.an} → ${t.bn}`), h('span', { class: 'n' }, `${t.why} · ${shortTime(t.born)}`)))) : null;
     // morph() (util.ts): unchanged rows stay the same elements, so a refresh keeps hover and scroll
     morph(e,
-      h('div', { class: 'dg-nav', 'data-key': 'dg-nav' }, h('button', { class: 'chip icon', onclick: () => go(-1) }, '‹'), h('b', {}, label),
+      h('div', { class: 'dg-nav cw-all', 'data-key': 'dg-nav' }, h('button', { class: 'chip icon', onclick: () => go(-1) }, '‹'), h('b', {}, label),
         h('button', { class: 'chip icon', disabled: d.from >= today, onclick: () => go(1) }, '›')),
-      h('div', { class: 'stats' }, stat('Tasks', d.tasks.length), stat('Sessions', d.sessions.length), stat('Commits', d.commits.length), stat(costLabel() === 'of week' ? 'Of week' : 'API-equiv.', spend(d.cost))),
+      h('div', { class: 'stats cw-all' }, stat('Tasks', d.tasks.length), stat('Sessions', d.sessions.length), stat('Commits', d.commits.length), stat(costLabel() === 'of week' ? 'Of week' : 'API-equiv.', spend(d.cost))),
       this.dayHealth(d.from),
       h('div', { class: 'sect' }, h('h3', {}, 'Recap'),
         d.summary ? h('div', { class: 'ptext recap' }, d.summary)
@@ -1520,14 +1618,14 @@ export class CityView {
   }
 
   // ---------------------------------------------------------------- inspect
-  // keepTab: a click on the map leaves Review / Insights / Digest open; Inspect fills behind it.
-  private async select(s: { tt: number; ti: number } | null, fly = false, keepTab = false) {
+  // Its card stands in the column: beside the map, or beside the window it was pressed in.
+  private async select(s: { tt: number; ti: number } | null, fly = false) {
     this.selected = s;
     const en = s?.tt === 4 ? this.city.entries?.[s.ti] : undefined; // an entry point (schematic only): the city shows its module
     this.world.showSelection(en ? { tt: 1, ti: en.m } : s);
     this.schem?.setSelected(s ? this.placeRef(s) : null);
     if (!s) return;
-    if (!keepTab || this.curTab === 'log') this.tab('inspect');
+    this.openCard('inspect');
     const e = this.els.inspect;
     e.innerHTML = '';
     const c = this.city;
@@ -1711,7 +1809,8 @@ export class CityView {
       }));
   }
 
-  focusOn(sid: string | null) {
+  // stay: pressed in the window's list, which stays; else the map is what was asked for
+  focusOn(sid: string | null, stay = false) {
     this.focusSession = sid;
     if (sid && !this.sIndex.has(sid)) this.focusSession = null;
     if (this.focusSession) this.assignColors();
@@ -1722,7 +1821,10 @@ export class CityView {
       const s = this.data.sessions[this.sIndex.get(this.focusSession)!];
       if (s && this.mode === 'replay') this.tl.zoomTo(s.first, s.last);
     }
-    this.renderSessions(); this.renderLog(); this.tab('log');
+    this.renderSessions(); this.renderLog();
+    if (!this.focusSession) { this.dropCard('session'); return; }
+    this.openCard('session');
+    if (!stay) this.tab(null);
   }
   private flyToSession(sid: string) {
     const p = this.actors.focusPos(sid);
@@ -1738,8 +1840,8 @@ export class CityView {
     const folly = this.world.follyAt(x, y); // rides on open ground do a trick instead
     if (folly) { folly.poke(); return; }
     const hit = this.world.pick(x, y);
-    this.select(hit, false, true);
-    if (!hit && this.curTab === 'inspect') this.tab('log');
+    this.select(hit);
+    if (!hit) this.dropCard('inspect');
   }
 
   private hoverT = 0;
@@ -1846,11 +1948,14 @@ export class CityView {
   dispose() {
     this.disposed = true;
     window.removeEventListener('keydown', this.onKey);
+    shutMenu();
     document.removeEventListener('pointerdown', this.onLayerOutside, true);
     for (const t of this.timers) clearInterval(t);
     clearTimeout(this.changesSoon);
     this.offLive?.();
     this.pulse.dispose();
+    this.search?.dispose();
+    for (const p of this.places.values()) p.dispose();
     this.health?.dispose();
     this.mood?.dispose();
     this.sky?.dispose();

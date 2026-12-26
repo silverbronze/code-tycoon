@@ -5,6 +5,7 @@
 //                model for its default level); nothing is sent to a model
 //   Codex        `codex debug models` (else ~/.codex/models_cache.json), defaults from config.toml
 //   Gemini CLI   `gemini models list -o json`; it has no effort setting, so no levels
+//   Antigravity  `agy models`: a line per model and level, put together again here
 //   OpenCode     1.x `opencode models --verbose`, 2.x its own server for a moment (listOpencode)
 // Kept in <data dir>/models.json and refreshed in the background: when the CLI or its settings
 // file changes, and every few hours. Until the first answer llm.mjs uses its built-in list.
@@ -208,6 +209,26 @@ async function listOpencode(cmd) {
     throw new Error('no model list');
   } finally { p.kill(); }
 }
+// "gemini-4-neon-high	Gemini 4 Neon (High)": one model with the levels it is listed at. Which of them it
+// takes when none is named, the list does not say
+export function parseAntigravity(text) {
+  const by = new Map();
+  for (const l of String(text).split(/\r?\n/)) {
+    const m = /^([a-z\d][\w.-]*)(?:\t| {2,}| (?=[A-Z]))\s*(\S.*)$/.exec(l);
+    if (!m) continue;
+    const lv = /-(none|low|medium|high|xhigh|max)$/.exec(m[1])?.[1], id = 'antigravity/' + (lv ? m[1].slice(0, -lv.length - 1) : m[1]);
+    if (!by.has(id)) by.set(id, { id, label: lv ? m[2].replace(/\s*\([^()]*\)\s*$/, '') : m[2].trim(), of: [] });
+    if (lv) by.get(id).of.push(lv);
+  }
+  if (!by.size) throw new Error('no model list');
+  return [...by.values()].map(({ of, ...m }, i) => ({ ...m, desc: null, efforts: levels(EFFORT_ORDER.filter(e => of.includes(e))), effort: null, more: i >= 8 }));
+}
+// Signed out, anything else it is asked for opens Google's sign-in page in the browser and waits: ask this first
+export const antigravitySignedIn = cmd => run(cmd, ['login', '--status']).then(() => true, () => false);
+const listAntigravity = async cmd => {
+  if (!await antigravitySignedIn(cmd)) throw Object.assign(new Error('not signed in'), { signedOut: true });
+  return parseAntigravity(await run(cmd, ['models']));
+};
 const listGemini = async cmd => parseGemini(await run(cmd, ['models', 'list', '-o', 'json']));
 
 // ------------------------------------------------------------------ the kept lists
@@ -226,11 +247,12 @@ export function findModel(prov, id) {
 
 const mtime = f => { try { return Math.round(fs.statSync(f).mtimeMs); } catch { return 0; } };
 const settingsOf = { claude: path.join(CLAUDE_DIR, 'settings.json'), codex: path.join(CODEX_HOME, 'config.toml'), gemini: null,
+  antigravity: path.join(os.homedir(), '.gemini', 'antigravity-cli', 'settings.json'),
   // a provider signed in to or out of (1.x): other models
   opencode: path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'opencode', 'auth.json') };
 const LIST = {
   claude: cmd => { let s = {}; try { s = JSON.parse(fs.readFileSync(settingsOf.claude, 'utf8')); } catch {} return listClaude(cmd, s); },
-  codex: listCodex, gemini: listGemini, opencode: listOpencode,
+  codex: listCodex, gemini: listGemini, opencode: listOpencode, antigravity: listAntigravity,
 };
 const going = new Map(), failed = new Map();
 // Ask the CLI again when its list is old. Resolves when the list is there (or the try failed);
@@ -243,7 +265,7 @@ export function refreshModels(prov, cmd) {
     prov === 'codex' ? mtime(path.join(CODEX_HOME, 'auth.json')) : 0].join('|'), have = load()[prov];
   if (have?.sig === sig && Date.now() - have.at < TTL) return Promise.resolve();
   if (Date.now() - (failed.get(prov) || 0) < RETRY) return Promise.resolve();
-  const p = LIST[prov](cmd).then(models => { if (models.length) setCatalog(prov, models, sig); else failed.set(prov, Date.now()); }, () => { failed.set(prov, Date.now()); })
+  const p = LIST[prov](cmd).then(models => { if (models.length) setCatalog(prov, models, sig); else failed.set(prov, Date.now()); }, e => { if (!e?.signedOut) failed.set(prov, Date.now()); }) // signed out: asked again as soon as somebody looks
     .finally(() => going.delete(prov));
   going.set(prov, p);
   return p;

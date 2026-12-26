@@ -23,7 +23,7 @@ const WEIGHT = { title: 2.5, user: 1.4, text: 1 };
 // mid: the message's id where the file writes a message again as it grows (Gemini).
 export function messagesIn(lines, agent = 'claude') {
   const out = [];
-  if (agent === 'claude' || agent === 'opencode') { // OpenCode's are written in Claude Code's format (opencode.mjs)
+  if (['claude', 'opencode', 'antigravity'].includes(agent)) { // the last two are written in Claude Code's format (opencode.mjs, antigravity.mjs)
     // a tool's result is most of the file and never a message: not worth parsing
     for (const m of parseConversation(lines.filter(l => !l.includes('"tool_use_id":')))) {
       if (m.k === 'user' || m.k === 'handoff') out.push({ role: 'user', ts: m.ts, text: m.text });

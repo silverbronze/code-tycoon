@@ -131,7 +131,7 @@ function renderMenu(anchor: HTMLElement) {
     h('div', { class: 'vw-seg' }, ...([['auto', plan ? 'Auto (% of plan)' : 'Auto (dollars)'], ['plan', '% of plan'], ['api', 'API dollars']] as [Prefs['usage'], string][])
       .map(([v, l]) => h('button', { class: p.usage === v ? 'on' : '', disabled: v === 'plan' && !plan, title: v === 'plan' && !plan ? 'No subscription login found: Claude Code here runs on an API key' : '',
         onclick: () => { view.set(x => { x.usage = v; }); renderMenu(anchor); } }, l))),
-    h('div', { class: 'vw-h' }, 'Projects & cities'),
+    h('div', { class: 'vw-h' }, 'All projects'),
     ...SECTION_LABEL.map(([k, l, t]) => check(p.sections[k], l, t, x => { x.sections[k] = !x.sections[k]; })),
     h('div', { class: 'vw-h' }, 'On each project card'),
     ...CARD_LABEL.filter(([k]) => plugs.card || k !== 'sync').map(([k, l, t]) => check(p.card[k], l, t, x => { x.card[k] = !x.card[k]; })),

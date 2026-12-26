@@ -4,7 +4,7 @@
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { db, DB_FILE, kvGet, kvSet } from './db.mjs';
-import { DATA_DIR, claudeIds, findTranscript, agentOfSlug, isOpencodeFile } from './paths.mjs';
+import { DATA_DIR, claudeIds, findTranscript, agentOfSlug, mirrorOf } from './paths.mjs';
 import { sessions as live } from './live.mjs';
 import { plugs } from './plugs.mjs';
 import { narrows, STATUS, isFinished, MARK_FOR, asMarked } from './searchfilter.mjs';
@@ -43,7 +43,7 @@ export function sources() {
       const s = out.get(sid);
       if (s) { s.group = key; continue; }
       const f = fileOf(sid);
-      if (f) out.set(sid, { key: sid, group: key, pid: t.pid, ts: t.updated, title: null, files: [{ file: f, agent: isOpencodeFile(f) ? 'opencode' : 'claude' }] });
+      if (f) out.set(sid, { key: sid, group: key, pid: t.pid, ts: t.updated, title: null, files: [{ file: f, agent: mirrorOf(f) || 'claude' }] });
     }
   }
   return [...out.values()];

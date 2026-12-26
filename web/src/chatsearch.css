@@ -57,8 +57,8 @@ a.cs-row:hover { background: rgba(0, 0, 0, 0.05); }
 .cs-cancel { flex: none; height: 46px; margin-right: -8px; padding: 0 8px 0 14px; border: 0; background: none; font: 600 16px var(--ui); color: var(--text); cursor: pointer; }
 .cs-cancel:active { opacity: 0.5; }
 /* the desktop's Close, as tall as its box */
-:is(.side, .hist-page) .cs-cancel { height: 36px; margin-right: -4px; padding: 0 4px 0 12px; font-size: 13px; }
-:is(.side, .hist-page) .cs-cancel:hover { text-decoration: underline; }
+:is(.side, .hist-page, .cside) .cs-cancel { height: 36px; margin-right: -4px; padding: 0 4px 0 12px; font-size: 13px; }
+:is(.side, .hist-page, .cside) .cs-cancel:hover { text-decoration: underline; }
 .phone .cs-in { height: 46px; padding: 0 46px 0 14px; border-radius: 12px; font-size: 16px; }
 .phone .cs-x { width: 46px; font-size: 22px; }
 .phone .cs-list { gap: 8px; margin-top: 4px; }

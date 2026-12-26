@@ -93,7 +93,7 @@ export function fromV2(type, id, d) {
 
 // ------------------------------------------------------------------ messages -> transcript lines
 // Only what is finished is written, once: `have` holds the ids of the lines already there and gets the new
-// ones. s: { id, cwd, version, sub }. over: nothing more comes for this message (a later one is there, or
+// ones. s: { id, cwd, version, sub, entry, cli } (entry, cli: another CLI's, antigravity.mjs). over: nothing more comes for this message (a later one is there, or
 // it rested for long): what is unfinished in it is written as it is.
 export function transcriptLines(s, m, have, over = false) {
   const out = [], iso = t => new Date(t || m.ts || 0).toISOString();
@@ -101,7 +101,7 @@ export function transcriptLines(s, m, have, over = false) {
     if (have.has(id)) return;
     have.add(id);
     // the order of the keys matters: transcript.mjs finds a tool result by the head of its line
-    out.push(JSON.stringify({ type: o.type, ...o, uuid: id, sessionId: s.id, cwd: s.cwd, version: s.version, entrypoint: 'opencode', ...(s.sub ? { isSidechain: true, agentId: s.sub } : {}), timestamp: iso(ts) }));
+    out.push(JSON.stringify({ type: o.type, ...o, uuid: id, sessionId: s.id, cwd: s.cwd, version: s.version, entrypoint: s.entry || 'opencode', ...(s.sub ? { isSidechain: true, agentId: s.sub } : {}), timestamp: iso(ts) }));
   };
   if (m.role === 'user') {
     const text = String(m.text || '').trim();
@@ -121,7 +121,7 @@ export function transcriptLines(s, m, have, over = false) {
     const ended = b.status === 'completed' || b.status === 'error';
     // its input still comes in
     if (!ended && b.status !== 'running' && !over) { settled = false; break; }
-    const calls = claudeCalls(b.tool, b.input, s.cwd), idOf = i => i ? `${b.id}:${i}` : b.id;
+    const calls = b.calls || claudeCalls(b.tool, b.input, s.cwd), idOf = i => i ? `${b.id}:${i}` : b.id;
     say(`${m.id}:${b.id}`, b.ts, calls.map((c, i) => ({ type: 'tool_use', id: idOf(i), ...c })), { stop_reason: 'tool_use' });
     if (!ended) { settled &&= over; continue; }
     const text = String(b.out ?? ''), cut = text.length > CLIP ? text.slice(0, CLIP) + `\n… ${text.length - CLIP} more characters` : text;
@@ -129,7 +129,7 @@ export function transcriptLines(s, m, have, over = false) {
   }
   if (settled && (m.ended || over)) {
     const aborted = m.error && /abort|interrupt|cancel/i.test(m.error);
-    say(m.id, m.ended || m.ts, m.error ? [{ type: 'text', text: aborted ? 'Stopped.' : 'OpenCode stopped: ' + m.error }] : [],
+    say(m.id, m.ended || m.ts, m.error ? [{ type: 'text', text: aborted ? 'Stopped.' : `${s.cli || 'OpenCode'} stopped: ${m.error}` }] : [],
       { stop_reason: m.finish === 'tool-calls' && !m.error ? 'tool_use' : 'end_turn', ...(m.usage && m.model ? { usage: m.usage } : {}) });
   }
   return out;
